@@ -148,6 +148,8 @@ class Agent:
         self._stop = asyncio.Event()
         self._last_tick = 0.0
         self._last_claim = 0.0
+        self.busy_since: float | None = None
+        self.tick_errors = 0
 
     # -- von Unterklassen zu überschreiben ---------------------------------------------------
     async def handle(self, task: Task) -> StepResult:
@@ -190,6 +192,9 @@ class Agent:
                     "errors": self.errors,
                     "restarts": self.restarts,
                     "stub": self.is_stub,
+                    # Beginn des laufenden Versuchs: Daran erkennt der Watchdog hängende Agenten,
+                    # auch wenn dieses Lebenszeichen selbst weiterläuft.
+                    "busy_since": self.busy_since,
                 }
             ),
             ex=120,
@@ -222,15 +227,25 @@ class Agent:
             while not self._stop.is_set():
                 self._set("bereit")
                 now = time.monotonic()
-                if self.spec.replicas > 1 and now - self._last_claim > ctx.settings.claim_idle_ms / 1000:
+                # Liegengebliebene Nachrichten anderer Consumer derselben Gruppe übernehmen (totes
+                # Replikat, entfernter oder umbenannter Consumer). Einmal beim Start, dann regelmäßig.
+                if now - self._last_claim > min(ctx.settings.claim_idle / 1000, 60.0):
                     self._last_claim = now
                     for msg_id, fields in await ctx.bus.claim_stale(
-                        self.stream, self.group, self.consumer, ctx.settings.claim_idle_ms
+                        self.stream, self.group, self.consumer, ctx.settings.claim_idle
                     ):
                         await self._process(msg_id, fields)
                 if self.tick_interval_s > 0 and now - self._last_tick >= self.tick_interval_s:
                     self._last_tick = now
-                    await self.tick()
+                    try:
+                        await self.tick()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # ein Fehler im Takt darf den Agenten nicht beenden
+                        self.errors += 1
+                        self.tick_errors += 1
+                        log.exception("%s: tick() fehlgeschlagen", self.name)
+                        self._set("bereit", f"tick-Fehler: {type(exc).__name__}: {exc}"[:200])
                 block = ctx.read_block_ms
                 if self.tick_interval_s > 0:
                     block = max(1, min(block, int(self.tick_interval_s * 1000)))
@@ -273,7 +288,7 @@ class Agent:
                     ts_real=time.time(),
                 )
             )
-        await ctx.bus.ack(self.stream, self.group, msg_id)
+        await ctx.bus.ack(self.stream, self.group, msg_id, delete=True)
         await ctx.bus.clear_delivery(self.stream, msg_id)
 
     async def _publish_done(self, task: Task, outcome: str, note: str) -> None:
@@ -313,15 +328,23 @@ class Agent:
         existing = ctx.store.get_step(task.case_id, task.step)
         if existing is not None:
             await self._publish_done(task, existing["outcome"], existing["note"])
-            await ctx.bus.ack(self.stream, self.group, msg_id)
+            await ctx.bus.ack(self.stream, self.group, msg_id, delete=True)
             await ctx.bus.clear_delivery(self.stream, msg_id)
             return
 
-        self._set("arbeitet", f"{task.case_id} {task.step}")
+        # Der Fall ist inzwischen beendet (abgebrochen oder abgeschlossen): keine Arbeit, keine Kosten.
+        state = ctx.store.get_case_state(task.case_id)
+        if state is not None and state["status"] in ("abgeschlossen", "abgebrochen"):
+            await ctx.bus.ack(self.stream, self.group, msg_id, delete=True)
+            await ctx.bus.clear_delivery(self.stream, msg_id)
+            return
+
         started = time.monotonic()
         attempt = 0
         while True:
             attempt += 1
+            self._set("arbeitet", f"{task.case_id} {task.step}")
+            self.busy_since = time.time()
             try:
                 result = await asyncio.wait_for(self.handle(task), timeout=ctx.settings.step_timeout_s)
                 if not isinstance(result, StepResult):
@@ -331,15 +354,20 @@ class Agent:
                 break
             except Defer as wait:
                 # Erst zurückstellen, dann bestätigen: lieber doppelt als verloren.
+                self.busy_since = None
                 await ctx.bus.schedule(task, wait.due_sim)
-                await ctx.bus.ack(self.stream, self.group, msg_id)
+                await ctx.bus.ack(self.stream, self.group, msg_id, delete=True)
                 await ctx.bus.clear_delivery(self.stream, msg_id)
                 self._set("bereit")
                 return
             except LLMUnavailable as exc:
                 # Kein Fehler des Schritts: warten, ohne einen Versuch zu verbrauchen.
                 attempt -= 1
+                self.busy_since = None
                 self._set("gedrosselt", exc.reason)
+                # Warten auf Budget oder Rate ist keine gescheiterte Zustellung: Zähler zurücksetzen,
+                # sonst landet die Nachricht nach mehreren Neustarts grundlos im Dead Letter.
+                await ctx.bus.clear_delivery(self.stream, msg_id)
                 await beat_safe(self)
                 await asyncio.sleep(min(max(exc.retry_after, 0.05), 10.0))
                 if self._stop.is_set():
@@ -362,6 +390,7 @@ class Agent:
                     task.step,
                     reason,
                 )
+                self.busy_since = None
                 if attempt >= ctx.settings.max_retries:
                     await self._dead_letter(msg_id, raw, f"{attempt} Versuche: {reason}"[:800], task)
                     self._set("bereit")
@@ -370,7 +399,8 @@ class Agent:
                 delay = ctx.settings.retry_base_s * (2 ** (attempt - 1))
                 await asyncio.sleep(delay + random.uniform(0, delay / 2))  # noqa: S311 - Jitter, keine Kryptografie
 
-        ctx.store.save_step(
+        self.busy_since = None
+        saved = ctx.store.save_step(
             task.case_id,
             task.step,
             self.name,
@@ -382,8 +412,13 @@ class Agent:
             trace_id=task.trace_id,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
-        await self._publish_done(task, result.outcome, result.note)
-        await ctx.bus.ack(self.stream, self.group, msg_id)
+        if saved:
+            await self._publish_done(task, result.outcome, result.note)
+        else:
+            # Ein anderes Replikat war schneller: Es zählt das gespeicherte Ergebnis, nicht das eigene.
+            stored = ctx.store.get_step(task.case_id, task.step)
+            await self._publish_done(task, stored["outcome"], stored["note"])
+        await ctx.bus.ack(self.stream, self.group, msg_id, delete=True)
         await ctx.bus.clear_delivery(self.stream, msg_id)
         self.processed += 1
         self._set("bereit")

@@ -20,6 +20,7 @@ Schlüssel (Vertrag für die Betriebsagenten):
 from __future__ import annotations
 
 import json
+import math
 import time
 from datetime import UTC, datetime
 
@@ -29,25 +30,49 @@ DEFAULT_BURST = 10.0
 BREAKER_THRESHOLD = 5
 BREAKER_OPEN_S = 30.0
 
+MAX_WAIT_S = 2.0
+MIN_THROTTLE_S = 0.2
+
+# Nimmt immer ein Token, auch auf Vorschuss: Der Bucket darf ins Minus, die Wartezeit ist die
+# Schuld geteilt durch die Rate. Wer warten muss, hat sein Token also schon bezahlt. Wird die
+# Wartezeit zu lang, wird nichts abgebucht und der Aufrufer bekommt die Wartezeit zurück.
 _BUCKET_LUA = """
 local d = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
 local rate = tonumber(ARGV[1])
 local cap = tonumber(ARGV[2])
 local now = tonumber(ARGV[3])
+local max_wait = tonumber(ARGV[4])
 local tokens = tonumber(d[1])
 local ts = tonumber(d[2])
 if tokens == nil then tokens = cap end
 if ts == nil then ts = now end
 tokens = math.min(cap, tokens + math.max(0, now - ts) * rate)
+local after = tokens - 1
 local wait = 0
-if tokens >= 1 then
-  tokens = tokens - 1
-else
-  wait = (1 - tokens) / rate
+local taken = 1
+if after < 0 then
+  wait = -after / rate
+  if wait > max_wait then
+    taken = 0
+    after = tokens
+  end
 end
-redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'ts', tostring(now))
+redis.call('HSET', KEYS[1], 'tokens', tostring(after), 'ts', tostring(now))
 redis.call('EXPIRE', KEYS[1], 3600)
-return tostring(wait)
+return {tostring(wait), taken}
+"""
+
+# Prüfen und Reservieren in einem Schritt: Viele gleichzeitige Aufrufe können das Budget
+# nicht überziehen, weil jeder seine Obergrenze vorab atomar bucht.
+_RESERVE_LUA = """
+local spent = tonumber(redis.call('GET', KEYS[1]) or '0')
+if spent == nil then return 0 end
+local amount = tonumber(ARGV[1])
+local budget = tonumber(ARGV[2])
+if spent + amount > budget then return 0 end
+redis.call('INCRBYFLOAT', KEYS[1], amount)
+redis.call('EXPIRE', KEYS[1], 259200)
+return 1
 """
 
 
@@ -100,12 +125,17 @@ class Limits:
         return f"budget:spent:{self.day()}"
 
     async def spent(self) -> float:
-        return _num(await self.redis.get(self.budget_key()))
+        """Heute gebuchte Kosten. Ein unlesbarer Zähler zählt als ausgeschöpft (fail-closed)."""
+        raw = await self.redis.get(self.budget_key())
+        if raw is None:
+            return 0.0
+        value = _num(raw, math.inf)
+        return value if math.isfinite(value) and value >= 0 else math.inf
 
     async def budget_level(self) -> str:
         """normal | drossel (ab 80 %) | stopp (ab 100 %)."""
-        if self.daily_budget <= 0:
-            return "stopp"
+        if not math.isfinite(self.daily_budget) or self.daily_budget <= 0:
+            return "stopp"  # 0, negativ, nan oder inf: kein gültiges Budget, also kein Aufruf
         share = await self.spent() / self.daily_budget
         if share >= 1.0:
             return "stopp"
@@ -122,7 +152,22 @@ class Limits:
         return level
 
     async def throttle_delay(self) -> float:
-        return _num(await self.redis.get("budget:delay"), 2.0)
+        # Der Regler kann die Verzögerung erhöhen, aber nicht abschalten.
+        return max(MIN_THROTTLE_S, _num(await self.redis.get("budget:delay"), 2.0))
+
+    async def reserve(self, amount_usd: float) -> bool:
+        """Reserviert einen Betrag gegen das Tagesbudget. False, wenn er nicht mehr hineinpasst."""
+        if not math.isfinite(self.daily_budget) or self.daily_budget <= 0:
+            return False
+        if await self.spent() == math.inf:
+            return False
+        return bool(await self.redis.eval(_RESERVE_LUA, 1, self.budget_key(), amount_usd, self.daily_budget))
+
+    async def settle(self, reserved_usd: float, actual_usd: float) -> None:
+        """Ersetzt eine Reservierung durch die tatsächlichen Kosten."""
+        diff = actual_usd - reserved_usd
+        if diff != 0:
+            await self.redis.incrbyfloat(self.budget_key(), diff)
 
     async def book(self, cost_usd: float) -> float:
         key = self.budget_key()
@@ -137,14 +182,17 @@ class Limits:
         return max(0.01, _num(cfg.get("rate"), DEFAULT_RATE)), max(1.0, _num(cfg.get("burst"), DEFAULT_BURST))
 
     async def take_token(self) -> float:
-        """Nimmt ein Token. Gibt 0 zurück oder die Wartezeit in Sekunden, wenn keines frei ist.
-        Während eines Backoff-Fensters nach 429/529 wird RateLimited ausgelöst."""
+        """Nimmt ein Token und gibt die Wartezeit zurück, die der Aufrufer davor einhalten muss
+        (0 = sofort). Ist der Bucket zu weit im Minus oder läuft ein Backoff-Fenster nach
+        429/529, wird RateLimited ausgelöst und kein Token genommen."""
         now = self._time()
         backoff_until = _num(await self.redis.get("rl:backoff_until"))
         if backoff_until > now:
             raise RateLimited("Backoff nach 429/529", retry_after=backoff_until - now)
         rate, burst = await self.rate_config()
-        wait = await self.redis.eval(_BUCKET_LUA, 1, "rl:bucket", rate, burst, now)
+        wait, taken = await self.redis.eval(_BUCKET_LUA, 1, "rl:bucket", rate, burst, now, MAX_WAIT_S)
+        if not int(taken):
+            raise RateLimited("Aufrufrate ausgeschöpft", retry_after=_num(wait))
         return _num(wait)
 
     async def report_rate_limit(self, model: str, status: int, retry_after: float) -> None:
@@ -159,21 +207,36 @@ class Limits:
 
     # -- Circuit Breaker -------------------------------------------------------------------
     async def breaker_check(self, model: str) -> None:
-        open_until = _num(await self.redis.get(f"cb:{model}:open_until"))
+        """Offen: kein Aufruf. Danach halb offen: genau ein Probeaufruf darf durch; scheitert
+        er, öffnet der Breaker sofort wieder, gelingt er, schließt er."""
         now = self._time()
+        open_until = _num(await self.redis.get(f"cb:{model}:open_until"))
         if open_until > now:
             raise CircuitOpen(f"Circuit Breaker für {model} offen", retry_after=open_until - now)
+        if await self.redis.get(f"cb:{model}:half"):
+            if not await self.redis.set(f"cb:{model}:probe", "1", nx=True, ex=int(BREAKER_OPEN_S)):
+                raise CircuitOpen(
+                    f"Circuit Breaker für {model} halb offen, Probeaufruf läuft", retry_after=2.0
+                )
 
     async def breaker_success(self, model: str) -> None:
-        await self.redis.delete(f"cb:{model}:fails")
+        await self.redis.delete(f"cb:{model}:fails", f"cb:{model}:half", f"cb:{model}:probe")
+
+    async def _open(self, model: str) -> None:
+        await self.redis.set(f"cb:{model}:open_until", self._time() + BREAKER_OPEN_S, ex=600)
+        await self.redis.set(f"cb:{model}:half", "1", ex=3600)
+        await self.redis.delete(f"cb:{model}:fails", f"cb:{model}:probe")
 
     async def breaker_failure(self, model: str) -> bool:
-        """Zählt einen Fehler. True, wenn der Breaker dadurch öffnet."""
+        """Zählt einen Fehler. True, wenn der Breaker dadurch öffnet. Gezählt werden Fehler in
+        Folge je Modell; ein Erfolg setzt den Zähler zurück."""
+        if await self.redis.get(f"cb:{model}:half"):
+            await self._open(model)  # Probeaufruf gescheitert
+            return True
         fails = int(await self.redis.incr(f"cb:{model}:fails"))
         await self.redis.expire(f"cb:{model}:fails", 300)
         if fails >= BREAKER_THRESHOLD:
-            await self.redis.set(f"cb:{model}:open_until", self._time() + BREAKER_OPEN_S, ex=600)
-            await self.redis.delete(f"cb:{model}:fails")
+            await self._open(model)
             return True
         return False
 

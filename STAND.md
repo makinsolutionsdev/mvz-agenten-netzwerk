@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **1 – Grundgerüst gebaut und getestet, Prüfung durch B01 und B02 läuft** (2026-12-17)
+Aktuelle Phase: **1 – Grundgerüst gebaut, von B01 und B02 geprüft, 38 Befunde bearbeitet; Nachprüfung der Behebung offen. Phase 2 wartet auf Freigabe** (2026-12-17)
 
 ---
 
@@ -27,53 +27,98 @@ Aktuelle Phase: **1 – Grundgerüst gebaut und getestet, Prüfung durch B01 und
 ## Phase 1 – Grundgerüst (Lead, sequenziell)
 
 ### T10 Gerüst und Werkzeuge
-- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: `pyproject.toml`, Makefile mit allen 7 Zielen, Dockerfile, Compose mit Redis,
   Healthchecks, `restart: unless-stopped`; `make test` läuft im Container.
 - Nachweis: `make test` (ruff + pytest im Container, Python 3.12); `docker compose up -d --build`: 10 Dienste `healthy`. `make chaos` und `make eval` sind bewusst Platzhalter mit Fehlermeldung bis Phase 4.
 
 ### T11 Nachrichten, Bus, Speicher, Uhr
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: Pydantic-Nachrichten mit Pflichtfeldern; Streams mit Consumer Groups, XACK nach
   Validierung, XAUTOCLAIM; SQLite mit allen 9 Tabellen; Uhr mit `TIME_FACTOR`; Tests dazu.
-- Nachweis: `tests/test_bus_store.py`; Suite zusätzlich gegen echtes Redis: `make test-int` (77 bestanden).
+- Nachweis: `tests/test_bus_store.py`; Suite zusätzlich gegen echtes Redis: `make test-int` (115 bestanden, Stand nach Nacharbeit).
 
 ### T12 Agenten-Basisklasse
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: Ablauf lesen → Heartbeat → Idempotenz → bearbeiten → validieren → speichern →
   Ereignis → ack; Retry mit Backoff und Jitter (max. 3), danach Dead-Letter mit Grund;
   sauberes Herunterfahren; Tests für Dublette, Absturz vor ack, Dead-Letter.
 - Nachweis: `tests/test_agent.py` (Dublette, Wiederholung, Dead Letter, Absturz vor ack, Absturz nach Speichern, Drosselung, Zurückstellen).
 
 ### T13 llm.call mit Mock
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: einziger SDK-Import im Projekt; Kosten- und Rate-Abfrage; Prompt Caching;
   Ausgabe per Tool-Schema, Pydantic-validiert; vollständiges Logging nach `llm_calls`;
   Circuit Breaker pro Modell; `LLM_MODE=mock` deterministisch; kein temperature/top_p/top_k (Test).
 - Nachweis: `tests/test_llm.py`, `tests/test_regeln.py`. Live-Pfad nur gegen eine Attrappe getestet, NICHT gegen die echte API (kein Key vorhanden) – siehe A03.
 
 ### T14 Playbook-Engine und Registry
-- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: Schema; Startvalidierung gegen Schema und Registry (Fehler verhindert Start, Test);
   Zustandsmaschine in SQLite; on_fail/on_reject/on_timeout; Registry mit allen 40 Zeilen;
   40 lauffähige Stubs.
 - Nachweis: `tests/test_playbook.py`, `tests/test_netzwerk.py`. 38 von 40 Agenten laufen als Stub (gekennzeichnet); echte Grundformen: watchdog, gen-ueberweisung-diktat.
 
 ### T15 Watchdog-Grundform und Abnahme Phase 1
-- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: gebaut und getestet, wartet auf Prüfung
+- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: EIN Überweisungsfall läuft im Mock Ende-zu-Ende über sein Playbook; ein beendeter
   Agent wird neu gestartet, seine Nachricht geht nicht verloren (automatisierter Test).
 - Nachweis: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende` und `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`. Zusätzlich von Hand im laufenden Compose-Netz: Agent per `kill` beendet → Watchdog-Neustart nach 8,1 s; Prozess per `crash` beendet → Docker-Neustart; danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`).
 
 ### T16 Prüfung Kern
-- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: offen
+- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: Prüfung erledigt; Behebung durch B00, Nachprüfung offen
 - Akzeptanz: Befundliste zu Bus, Basisklasse, Idempotenz, DLQ; Versuch, Verlust oder Dublette zu erzeugen.
-- Befunde: –
+- Ergebnis: 14 Befunde, 2 zugesagte Garantien per Test widerlegt (B01-1 Nachrichtenverlust, B01-5 grundloser Dead Letter). Gehalten haben: Idempotenz je (Fall, Schritt), Absturz vor ack, Absturz nach Speichern, Dead Letter nach 3 Versuchen, Live-Lauf mit 141 Fällen ohne Verlust.
+- Regressionstests: `tests/test_haertung.py` (Testname trägt die Befundnummer).
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| B01-1 | `release_due`: erneut zurückgestellte Nachricht ging beim Aufräumen verloren | behoben (eindeutige Einträge), Test |
+| B01-2 | Gezielt getöteter Watchdog wurde nie wieder gestartet | behoben (Supervisor startet ihn nach Frist neu), Test + live: zurück nach 16,4 s |
+| B01-3 | `docker compose kill -s SIGKILL` wird von `unless-stopped` nicht neu gestartet; Watchdog stapelte Befehle | teilweise: Watchdog stapelt nicht mehr und meldet `ops.alert` „prozess-ausgefallen“. **Offen:** Der Container selbst bleibt nach einem Kill über Docker aus (Docker-Verhalten); Abstürze von innen startet Docker neu |
+| B01-4 | `up --build` scheiterte, weil 9 Dienste dasselbe Image parallel bauten | behoben (nur `engine` baut), live geprüft mit `make mock` |
+| B01-5 | Zustellzähler stieg bei jedem Neustart während Drosselung → Dead Letter ohne Fehler | behoben, Test |
+| B01-6 | Zweites Replikat übernahm laufende Nachricht nach 15 s; verlorenes Speicher-Rennen meldete eigenes statt gespeichertes Ergebnis | behoben (Übernahme erst nach Timeout × Versuche + 60 s; gespeichertes Ergebnis zählt), Test |
+| B01-7 | Übernahme liegengebliebener Nachrichten nur bei mehr als einem Replikat | behoben, Test |
+| B01-8 | Fehler in `tick()` beendete den Agenten; Neustarts ohne Abstand und ohne Meldung | behoben (Fehler gefangen und gezählt; Watchdog mit wachsendem Abstand und `ops.alert` ab 3 Neustarts in 5 min), Test für `tick()`. **Ungeprüft:** Abstand und Alarm des Watchdogs haben noch keinen eigenen Test → Auftrag an B08 (T25) |
+| B01-9 | Lebenszeichen lief weiter, während `handle` hing | behoben im Kern (Heartbeat trägt `busy_since`, Watchdog startet Hänger neu), Test für das Feld. **Ungeprüft:** Hänger-Neustart Ende-zu-Ende → T25. Healthcheck prüft weiterhin nur die Supervisor-Schleife |
+| B01-10 | Fall gespeichert, Ereignis nie gesendet (Absturz dazwischen) → Fall verwaist | behoben (Engine holt Fälle ohne Zustand nach 30 s nach), Test |
+| B01-11 | Agenten-Streams wuchsen unbegrenzt | behoben für Agenten-Streams (Löschen nach ack; live: Länge 0). **Offen:** `stream:events` wird nicht gekürzt (957 Einträge nach 2 min bei hoher Last) → mit Dashboard/Audit in Phase 2 klären, wer nachlesen muss |
+| B01-12 | SQLite `busy_timeout` länger als die Frist für Lebenszeichen | behoben (5 s) |
+| B01-13 | Ein defektes Agentenmodul riss die ganze Gruppe mit | behoben (Agent wird als „ausgefallen“ geführt), Test |
+| B01-14 | Generator: Zähler und Zufallsfolge beginnen nach Neustart von vorn | **offen**, gehört zu T28 (B11) |
 
 ### T17 Prüfung Ablauf
-- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: offen
+- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: Prüfung erledigt; Behebung durch B00, Nachprüfung offen
 - Akzeptanz: Befundliste zu Schema, Engine, `llm.call`.
-- Befunde: –
+- Ergebnis: 24 Befunde. Gegenprobe mit den 24 Originaltests des Prüfers nach der Behebung: 14 bestehen, 9 schlagen fehl, 1 hängt. Durchsicht der 10 durch B00 (nicht unabhängig, daher Nachprüfung nötig): In allen 10 Fällen prüft der Test die alte Form, nicht die Eigenschaft – z. B. erwartet er ein Tag `</fall_daten>`, das es wegen der Zufallskennung nicht mehr gibt, oder dass ein ungültiges Playbook geladen wird, das jetzt beim Start abgelehnt wird. Der hängende Test ruft die Fristenprüfung innerhalb der neuen Sperre auf (im Betrieb läuft sie in einer eigenen Task und wartet).
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| B02-1 | Absturz nach „angelegt“ ließ den Fall für immer liegen | behoben, Test |
+| B02-2 | Zustand wurde vor Freigabe-Eintrag und Ereignis geschrieben | behoben (Wirkung vor Zustand), Test |
+| B02-3 | Ausdrücke konnten zur Laufzeit abstürzen | behoben, Test |
+| B02-4 | Ein nicht verarbeitbares Ereignis hielt die Engine in einer Schleife an; Playbook-Version nie geprüft | behoben (Fall wird eskaliert, Ereignis bestätigt; geändertes Playbook → Eskalation), Tests |
+| B02-5 | Fehlendes Playbook verschluckte Ereignisse still | behoben (Eskalation; `abbrechen` geht ohne Playbook), Tests |
+| B02-6 | Token-Bucket begrenzte gleichzeitige Aufrufe nicht | behoben, Test |
+| B02-7 | Tagesbudget ließ sich gleichzeitig überziehen | behoben (Reservieren vor dem Aufruf, Abrechnen danach), Test mit 100 gleichzeitigen Aufrufen |
+| B02-8 | Striktes Schema verlor Felder mit Namen wie `title`/`format` | behoben; freie dict-Felder und Tupel werden abgelehnt, Test |
+| B02-9 | Frist und rechtzeitiges Ergebnis konnten sich überholen | behoben (eine Sperre, Zustand darunter neu gelesen), Test |
+| B02-10 | Aufträge beendeter Fälle wurden noch ausgeführt | behoben an zwei Stellen (Engine verwirft Zurückgestellte, Agent prüft vor der Arbeit), Tests |
+| B02-11 | `wiederholen` führte einen gespeicherten Schritt nie neu aus | behoben (neue Schritt-Kennung `…#n`, altes Ergebnis bleibt nachvollziehbar), Test |
+| B02-12 | Behandler-Aufträge hatten keine Frist | behoben (1 simulierter Tag, dann Eskalation), Test |
+| B02-13 | Freigabe schloss jeden wartenden Fall ab und übersprang Schritte | behoben (Freigabe einer Eskalation setzt beim nächsten Schritt fort), Test |
+| B02-14 | Abgebrochener Aufruf wurde als „ok“ geloggt | behoben, Test |
+| B02-15 | Circuit Breaker ohne Halb-offen; 401/403/404 nicht gezählt | behoben, Test für Halb-offen. **Ungeprüft:** Zählung von 401/403/404 hat keinen eigenen Test |
+| B02-16 | SDK wiederholte und wartete nach eigenen Vorgaben | behoben (`max_retries=0`, eigenes Zeitlimit), Test |
+| B02-17 | Thinking zählt in `max_tokens` | Vorgabe auf 16000 erhöht. **Ungeprüft** gegen die echte API (siehe A06) |
+| B02-18 | Mehrere passende Playbooks blieben unbemerkt | gleicher Auslöser → Startfehler; Überschneidung → erstes Playbook + `ops.alert`, Tests. Überschneidungen sind statisch nicht erkennbar |
+| B02-19 | `timeout: 0s` wurde akzeptiert | behoben, Test |
+| B02-20 | Tag-ähnliche Varianten konnten den Datenblock scheinbar schließen | behoben (Zufallskennung je Aufruf im Tag), Test. Unicode-Verwechslungszeichen werden nicht eigens entschärft; Schutz ist die Kennung |
+| B02-21 | `nan` als Budget, unlesbarer Zähler, Verzögerung 0 | behoben (fail-closed), Test. **Offen:** kein Abgleich des Zählers aus `llm_calls` nach Redis-Verlust (siehe A07) |
+| B02-22 | Zwei widersprüchliche Ergebnis-Aufrufe: der erste gewann still | behoben (beide abgelehnt, eine Nachfrage), Test |
+| B02-23 | Mock-Modellnamen sahen wie echte IDs aus | behoben (neutrale Namen) |
+| B02-24 | Preisstufe über 100K Prompt-Tokens fehlte | behoben |
 
 ## Phase 2 – Breite (parallel)
 
@@ -252,11 +297,13 @@ wäre. Geprüfte Annahmen wandern mit Nachweis ins Entscheidungslog oder werden 
 
 | Nr. | Datum | Von | Annahme | Betrifft | Prüfweg | Status |
 |---|---|---|---|---|---|---|
-| A01 | 2026-12-17 | B00 | Hook-Ereignisse `SubagentStart`, `SubagentStop`, `TaskCompleted` und das Feld `cleanupPeriodDays` existieren in dieser Form | T01 | Claude-Code-Dokumentation lesen, Hook mit Testaufruf auslösen | **geprüft 2026-12-17**: Felder stehen im Einstellungsschema von Claude Code; PreToolUse- und PostToolUse-Hooks haben in der Session nachweislich ausgelöst. SubagentStart/SubagentStop/TaskCompleted lösen erst mit dem ersten Subagenten aus – Kontrolle in `docs/dev-activity.jsonl` nach T16/T17 |
+| A01 | 2026-12-17 | B00 | Hook-Ereignisse `SubagentStart`, `SubagentStop`, `TaskCompleted` und das Feld `cleanupPeriodDays` existieren in dieser Form | T01 | Claude-Code-Dokumentation lesen, Hook mit Testaufruf auslösen | **geprüft 2026-12-17**: Felder stehen im Einstellungsschema von Claude Code; PreToolUse- und PostToolUse-Hooks haben in der Session nachweislich ausgelöst. SubagentStart/SubagentStop/TaskCompleted lösen erst mit dem ersten Subagenten aus – Kontrolle nach T16/T17 am 2026-12-17: `docs/dev-activity.jsonl` enthält 2 Einträge SubagentStart und 5 SubagentStop (gezählt per Suche im Log); `TaskCompleted` kam bisher nicht vor und bleibt ungeprüft |
 | A02 | 2026-12-17 | B00 | Modell-IDs und Preise je Token für die Kostenrechnung | T13, T24 | offizielle Modell- und Preisseite; Preise als Konfiguration mit Quellenangabe und Abrufdatum, nicht im Code | **teilweise geprüft 2026-12-17**: IDs und Preise aus der Modelltabelle der Claude-API-Referenz (Stand 2026-11-03), abgelegt in `config/preise.yaml` mit Quelle. Offen: Cache-Lesepreis für das Worker-Modell nicht dokumentiert gefunden (vorsichtig angesetzt); Abgleich mit der Preisseite vor dem Live-Dauerlauf |
 | A03 | 2026-12-17 | B00 | Verhalten der Messages API bei Prompt Caching, erzwungenem Tool-Aufruf sowie 429/529 | T13 | offizielle API-Dokumentation; Live-Test, sobald ein Key vorliegt | **teilweise geprüft 2026-12-17**: laut API-Referenz umgesetzt (siehe E09). Offen: kein einziger echter API-Aufruf bisher – Live-Stichprobe, sobald ein Key vorliegt |
-| A04 | 2026-12-17 | B00 | `fakeredis` bildet Streams, Consumer Groups und XAUTOCLAIM ausreichend ab | T11 | Test gegen fakeredis und gegen echtes Redis vergleichen | **geprüft 2026-12-17**: dieselbe Suite besteht gegen fakeredis (`make test`) und gegen echtes Redis 7 (`make test-int`), je 77 Tests |
+| A04 | 2026-12-17 | B00 | `fakeredis` bildet Streams, Consumer Groups und XAUTOCLAIM ausreichend ab | T11 | Test gegen fakeredis und gegen echtes Redis vergleichen | **geprüft 2026-12-17**: dieselbe Suite besteht gegen fakeredis (`make test`) und gegen echtes Redis 7 (`make test-int`), zuletzt je 115 Tests. Einschränkung, von der Gegenprobe gefunden: ein Test mit 200 gleichzeitigen Redis-Aufrufen bestand nur gegen fakeredis (echter Client erlaubt 100 Verbindungen je Prozess) – deshalb läuft die Suite immer auf beiden |
 | A05 | 2026-12-17 | B00 | Fachregeln (EBM-Ausschlüsse, Alters-/Geschlechtsbezug, Diagnosepflicht, KIM-Ablauf, Überweisungsfristen) sind bewusst vereinfachte Beispiele ohne Anspruch auf fachliche Richtigkeit | T20–T22, T42, T45, T46 | nicht prüfbar im Projektrahmen; wird in der README unter „Grenzen“ offengelegt | Annahme bleibt |
+| A06 | 2026-12-17 | B00 | `effort` und Thinking verhalten sich live so, dass 16000 `max_tokens` für ein strukturiertes Ergebnis reichen | T13 | Live-Stichprobe mit Key; `stop_reason` und Tokenverbrauch im Log prüfen | offen (kein echter API-Aufruf bisher) |
+| A07 | 2026-12-17 | B00 | Redis behält den Budgetzähler über den Tag (Compose-Volume). Geht er verloren, beginnt er bei 0, obwohl `llm_calls` die Kosten kennt | T24 | Auftrag an B07: Zähler beim Start aus `llm_calls` abgleichen, Test | offen |
 
 ## Wünsche an den Lead
 

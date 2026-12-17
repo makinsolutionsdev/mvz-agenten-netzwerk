@@ -56,11 +56,18 @@ _ALLOWED = (
 _NAMES = {"case", "results", "true", "false", "null", "True", "False", "None"}
 
 
+MAX_EXPR_LEN = 300
+
+
 def parse_expr(expr: str) -> ast.Expression:
+    if len(expr) > MAX_EXPR_LEN:
+        raise PlaybookError(f"Ausdruck zu lang ({len(expr)} Zeichen, erlaubt {MAX_EXPR_LEN})")
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError as exc:
-        raise PlaybookError(f"Ausdruck nicht lesbar: {expr!r} ({exc.msg})") from exc
+        raise PlaybookError(f"Ausdruck nicht lesbar: {expr[:80]!r} ({exc.msg})") from exc
+    except (RecursionError, MemoryError, ValueError) as exc:
+        raise PlaybookError(f"Ausdruck nicht lesbar: {expr[:80]!r} ({type(exc).__name__})") from exc
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED):
             raise PlaybookError(f"Nicht erlaubt in Ausdruck {expr!r}: {type(node).__name__}")
@@ -72,6 +79,8 @@ def parse_expr(expr: str) -> ast.Expression:
 
 
 def _get(container: Any, key: Any) -> Any:
+    if isinstance(key, bool) or not isinstance(key, (str, int)):
+        return None  # Listen o. Ä. als Schlüssel: kein Wert statt Absturz
     if isinstance(container, dict):
         return container.get(key)
     if (
@@ -113,9 +122,9 @@ def _ev(node: ast.AST, env: dict[str, Any]) -> Any:
                 elif isinstance(op, ast.NotEq):
                     ok = left != right
                 elif isinstance(op, ast.In):
-                    ok = left in (right or [])
+                    ok = isinstance(right, (list, tuple, str, dict)) and left in right
                 elif isinstance(op, ast.NotIn):
-                    ok = left not in (right or [])
+                    ok = not (isinstance(right, (list, tuple, str, dict)) and left in right)
                 elif isinstance(op, ast.Lt):
                     ok = left < right
                 elif isinstance(op, ast.LtE):
@@ -134,7 +143,15 @@ def _ev(node: ast.AST, env: dict[str, Any]) -> Any:
 
 
 def evaluate(expr: str, case: dict[str, Any], results: dict[str, Any] | None = None) -> bool:
-    return bool(_ev(parse_expr(expr), {"case": case, "results": results or {}}))
+    """Wertet einen Ausdruck aus. Fehlende Werte ergeben False. Ein Ausdruck, der sich trotz
+    Startprüfung nicht auswerten lässt, löst PlaybookError aus (die Engine eskaliert den Fall)."""
+    tree = parse_expr(expr)
+    try:
+        return bool(_ev(tree, {"case": case, "results": results or {}}))
+    except PlaybookError:
+        raise
+    except Exception as exc:
+        raise PlaybookError(f"Ausdruck {expr[:80]!r} nicht auswertbar: {type(exc).__name__}: {exc}") from exc
 
 
 # -- Modell --------------------------------------------------------------------------------
@@ -216,6 +233,8 @@ def load_playbooks(directory: str, agents: set[str], schema_path: str | None = N
             if "timeout" in item:
                 try:
                     timeout_s = parse_duration(item["timeout"])
+                    if timeout_s <= 0:
+                        errors.append(f"{where}: timeout muss größer 0 sein")
                 except ValueError as exc:
                     errors.append(f"{where}: {exc}")
             handlers = {key: item[key] for key in OUTCOME_KEYS if key in item}
@@ -232,6 +251,15 @@ def load_playbooks(directory: str, agents: set[str], schema_path: str | None = N
             steps=tuple(steps),
             human_review=bool(raw.get("human_review", False)),
         )
+    # Gleichlautende Auslöser sind sicher ein Fehler und fallen schon beim Start auf. Überschneidungen
+    # verschieden formulierter Auslöser lassen sich nicht statisch erkennen; die meldet die Engine
+    # zur Laufzeit als ops.alert und wählt deterministisch das erste Playbook.
+    seen: dict[str, str] = {}
+    for pb in playbooks.values():
+        key = " ".join(pb.trigger.split())
+        if key in seen:
+            errors.append(f"{pb.name}: derselbe Auslöser wie {seen[key]} ({key})")
+        seen.setdefault(key, pb.name)
     if errors:
         raise PlaybookError("Playbooks ungültig, Start abgebrochen:\n- " + "\n- ".join(errors))
     return playbooks

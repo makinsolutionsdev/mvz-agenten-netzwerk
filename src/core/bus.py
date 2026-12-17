@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 from redis.exceptions import ResponseError
@@ -93,8 +94,12 @@ class Bus:
         messages = reply[1] if len(reply) > 1 else []
         return self._rows([(stream, messages)])
 
-    async def ack(self, stream: str, group: str, msg_id: str) -> None:
+    async def ack(self, stream: str, group: str, msg_id: str, delete: bool = False) -> None:
+        """Bestätigt eine Nachricht. `delete=True` entfernt sie danach aus dem Stream; das ist nur
+        bei Agenten-Streams richtig (genau eine Gruppe je Stream), damit sie nicht endlos wachsen."""
         await self.redis.xack(stream, group, msg_id)
+        if delete:
+            await self.redis.xdel(stream, msg_id)
 
     # -- Zustellzähler (Schutz vor Nachrichten, die den Prozess immer wieder töten) ---------
     async def count_delivery(self, stream: str, msg_id: str) -> int:
@@ -132,14 +137,19 @@ class Bus:
 
     # -- Zurückgestellte Aufträge ----------------------------------------------------------
     async def schedule(self, task: Task, due_sim: float) -> None:
-        await self.redis.zadd(DELAYED, {task.model_dump_json(): due_sim})
+        # Jede Zurückstellung ist ein eigener Eintrag (eigene Kennung). So kann das Aufräumen
+        # einer alten Zurückstellung nie eine neue desselben Auftrags löschen.
+        entry = json.dumps({"id": uuid.uuid4().hex, "task": task.model_dump(mode="json")})
+        await self.redis.zadd(DELAYED, {entry: due_sim})
 
-    async def release_due(self, now_sim: float, limit: int = 100) -> int:
+    async def release_due(self, now_sim: float, limit: int = 100, skip=None) -> int:
         """Fällige Aufträge in ihre Streams legen. Erst XADD, dann ZREM: lieber doppelt als verloren,
-        Dubletten fängt die Idempotenz der Agenten ab."""
+        Dubletten fängt die Idempotenz der Agenten ab. `skip(task)` → True verwirft den Auftrag
+        (z. B. weil der Fall inzwischen beendet ist)."""
         due = await self.redis.zrangebyscore(DELAYED, "-inf", now_sim, start=0, num=limit)
         for raw in due:
-            task = Task.model_validate(json.loads(_decode(raw)))
-            await self.send_task(task)
+            task = Task.model_validate(json.loads(_decode(raw))["task"])
+            if skip is None or not skip(task):
+                await self.send_task(task)
             await self.redis.zrem(DELAYED, raw)
         return len(due)

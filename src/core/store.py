@@ -150,11 +150,11 @@ class Store:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self.db = sqlite3.connect(path, timeout=15, isolation_level=None, check_same_thread=False)
+        self.db = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.execute("PRAGMA busy_timeout=15000")
+        self.db.execute("PRAGMA busy_timeout=5000")  # bewusst kürzer als die Heartbeat-Frist
         self.db.executescript(SCHEMA)
 
     def close(self) -> None:
@@ -238,6 +238,21 @@ class Store:
 
     def get_case_state(self, case_id: str) -> dict[str, Any] | None:
         return self.one("SELECT * FROM case_state WHERE case_id=?", (case_id,))
+
+    def cases_without_state(self, older_than_real: float) -> list[dict[str, Any]]:
+        """Fälle, die gespeichert, aber nie von der Engine übernommen wurden (Ereignis ging verloren)."""
+        return self.query(
+            "SELECT c.case_id, c.trace_id, c.type, c.source FROM cases c LEFT JOIN case_state s"
+            " ON s.case_id=c.case_id WHERE s.case_id IS NULL AND c.created_real<?",
+            (older_than_real,),
+        )
+
+    def count_steps_like(self, case_id: str, prefix: str) -> int:
+        row = self.one(
+            "SELECT COUNT(*) AS n FROM steps WHERE case_id=? AND (step=? OR step LIKE ?)",
+            (case_id, prefix, prefix + "#%"),
+        )
+        return int(row["n"]) if row else 0
 
     def cases_past_deadline(self, now_sim: float) -> list[dict[str, Any]]:
         return self.query(

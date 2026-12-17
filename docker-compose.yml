@@ -1,6 +1,6 @@
 # Ein Prozess pro Agentengruppe, je Agent ein asyncio-Task. Zielrechner: Mac mit Docker Desktop.
+# Das Image wird genau einmal gebaut (Dienst engine); alle anderen Dienste nutzen es nur.
 x-agent: &agent
-  build: .
   image: medic-center:dev
   restart: unless-stopped
   env_file:
@@ -35,6 +35,7 @@ services:
 
   engine:
     <<: *agent
+    build: .
     command: ["python", "-m", "src.core.runner", "--engine"]
     healthcheck:
       test: ["CMD", "python", "-m", "src.core.health", "engine"]

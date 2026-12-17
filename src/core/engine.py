@@ -4,14 +4,18 @@ Die Engine ist kein Agent und ruft kein Modell auf. Sie liest `stream:events`, s
 nächsten Schritt im Playbook nach und legt den Auftrag in den Stream des zuständigen Agenten.
 Der Normalfall braucht deshalb keinen Orchestrator.
 
-Robustheit:
-- Erst Auftrag senden (XADD), dann Zustand schreiben. Stirbt die Engine dazwischen, wird das
-  auslösende Ereignis erneut zugestellt und der Auftrag doppelt gesendet; die Idempotenz der
-  Agenten (case_id + step) fängt das ab.
+Robustheit (jede Regel ist per Test belegt, siehe tests/test_engine_haertung.py):
+- Wirkung vor Zustand: Erst Auftrag senden, Freigabe-Eintrag schreiben und Ereignis melden, zuletzt
+  den Zustand ändern. Stirbt die Engine dazwischen, wird das auslösende Ereignis erneut zugestellt
+  und die Wirkung wiederholt. Das ist unschädlich: Agenten sind idempotent (case_id + step),
+  Freigabe-Einträge eindeutig je Fall, Beobachter vertragen doppelte Ereignisse.
 - Ereignisse, die nicht zum aktuellen Schritt eines Falls passen (Dubletten, Nachzügler nach
   einem Timeout), werden ignoriert.
 - Unbehandelte Ausgänge (Fehler, Ablehnung, Timeout, Dead Letter) führen zur Eskalation an
-  einen Menschen, nie zu stillem Weiterlaufen.
+  einen Menschen, nie zu stillem Weiterlaufen. Dasselbe gilt, wenn die Engine selbst mit einem
+  Ereignis nicht umgehen kann (fehlendes Playbook, nicht auswertbarer Ausdruck, Programmfehler):
+  Der Fall wird eskaliert, das Ereignis bestätigt, die Engine läuft weiter.
+- Ereignisverarbeitung und Fristenprüfung laufen nie gleichzeitig (eine Sperre).
 """
 
 from __future__ import annotations
@@ -35,6 +39,11 @@ log = logging.getLogger("engine")
 GROUP = group_name("engine")
 DEFAULT_HANDLER = {"action": "eskalation"}
 HB_KEY = "hb:engine"
+HANDLER_TIMEOUT_S = 86400.0  # simulierte Sekunden: Auch ein Behandler darf nicht ewig schweigen
+ORPHAN_GRACE_S = 30.0  # echte Sekunden, bevor ein Fall ohne Zustand nachgeholt wird
+OPEN = ("angelegt", "laeuft")
+WAITING = ("wartet_auf_freigabe", "eskaliert", "wartet_auf_rueckfrage")
+DONE = ("abgeschlossen", "abgebrochen")
 
 
 class Engine:
@@ -43,7 +52,9 @@ class Engine:
         self.playbooks = playbooks
         self.consumer = consumer
         self.processed = 0
+        self.errors = 0
         self._stop = asyncio.Event()
+        self._lock = asyncio.Lock()
 
     def stop(self) -> None:
         self._stop.set()
@@ -72,15 +83,30 @@ class Engine:
                 await timers
 
     async def _consume(self, msg_id: str, fields: dict[str, str]) -> None:
+        """Verarbeitet ein Ereignis. Kein Ereignis darf die Engine anhalten: Scheitert die
+        Verarbeitung, wird der Fall an einen Menschen eskaliert und das Ereignis bestätigt."""
+        raw = fields.get("data", "")
         try:
-            event = Event.model_validate_json(fields.get("data", ""))
+            event = Event.model_validate_json(raw)
         except ValidationError as exc:
             self.ctx.store.add_dead_letter(
-                EVENTS, msg_id, "engine", f"Ungültiges Ereignis: {exc}"[:500], str(fields)
+                EVENTS, msg_id, "engine", f"Ungültiges Ereignis: {exc}"[:500], raw[:4000]
             )
             await self.ctx.bus.ack(EVENTS, GROUP, msg_id)
             return
-        await self.process_event(event)
+        try:
+            await self.process_event(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.errors += 1
+            reason = f"Engine konnte {event.type} nicht verarbeiten: {type(exc).__name__}: {exc}"[:500]
+            log.exception("Ereignis %s für Fall %s nicht verarbeitbar", event.type, event.case_id)
+            self.ctx.store.add_dead_letter(
+                EVENTS, msg_id, "engine", reason, raw[:4000], event.case_id, event.step
+            )
+            with contextlib.suppress(Exception):
+                await self._escalate_raw(event.case_id, reason)
         await self.ctx.bus.ack(EVENTS, GROUP, msg_id)
         self.processed += 1
 
@@ -95,30 +121,66 @@ class Engine:
             await asyncio.sleep(self.ctx.extras.get("engine_tick_s", 0.5))
 
     async def tick(self) -> None:
-        """Fällige zurückgestellte Aufträge freigeben, Fristen prüfen, Lebenszeichen senden."""
+        """Fällige zurückgestellte Aufträge freigeben, Fristen prüfen, verwaiste Fälle nachholen,
+        Lebenszeichen senden."""
         now = self.ctx.clock.now()
-        await self.ctx.bus.release_due(now)
+        await self.ctx.bus.release_due(now, skip=self._case_done)
         for state in self.ctx.store.cases_past_deadline(now):
-            await self._on_timeout(state)
+            try:
+                async with self._lock:
+                    await self._on_timeout(state["case_id"])
+            except Exception as exc:
+                log.exception("Frist für Fall %s nicht behandelbar", state["case_id"])
+                await self._escalate_raw(
+                    state["case_id"], f"Fristbehandlung gescheitert: {type(exc).__name__}: {exc}"
+                )
+        # Fall gespeichert, aber das Ereignis case.created kam nie an (Absturz des Erzeugers dazwischen).
+        grace = self.ctx.extras.get("orphan_grace_s", ORPHAN_GRACE_S)
+        for case in self.ctx.store.cases_without_state(time.time() - grace):
+            await self.ctx.bus.publish(
+                Event(
+                    case_id=case["case_id"],
+                    trace_id=case["trace_id"],
+                    playbook="",
+                    step="",
+                    type=m.CASE_CREATED,
+                    agent="engine",
+                    data={"type": case["type"], "nachgeholt": True},
+                    ts_sim=now,
+                    ts_real=time.time(),
+                )
+            )
         await self.ctx.redis.set(
             HB_KEY,
-            json.dumps({"ts": time.time(), "processed": self.processed, "playbooks": len(self.playbooks)}),
+            json.dumps(
+                {
+                    "ts": time.time(),
+                    "processed": self.processed,
+                    "errors": self.errors,
+                    "playbooks": len(self.playbooks),
+                }
+            ),
             ex=120,
         )
 
+    def _case_done(self, task: Task) -> bool:
+        state = self.ctx.store.get_case_state(task.case_id)
+        return state is not None and state["status"] in DONE
+
     # -- Ereignisse --------------------------------------------------------------------------
     async def process_event(self, event: Event) -> None:
-        if event.type == m.CASE_CREATED:
-            await self._on_case_created(event)
-        elif event.type == m.STEP_COMPLETED:
-            await self._on_step_done(event, event.outcome or "fail")
-        elif event.type == m.STEP_DEAD_LETTER:
-            await self._on_step_done(event, "error")
-        elif event.type == m.REVIEW_DECIDED:
-            await self._on_review(event)
-        elif event.type == m.ORCHESTRATOR_COMMAND:
-            await self._on_command(event)
-        # alle anderen Ereignisse sind für Beobachter (Audit, Dashboard, Orchestrator)
+        async with self._lock:
+            if event.type == m.CASE_CREATED:
+                await self._on_case_created(event)
+            elif event.type == m.STEP_COMPLETED:
+                await self._on_step_done(event, event.outcome or "fail")
+            elif event.type == m.STEP_DEAD_LETTER:
+                await self._on_step_done(event, "error")
+            elif event.type == m.REVIEW_DECIDED:
+                await self._on_review(event)
+            elif event.type == m.ORCHESTRATOR_COMMAND:
+                await self._on_command(event)
+            # alle anderen Ereignisse sind für Beobachter (Audit, Dashboard, Orchestrator)
 
     async def _emit(
         self, type_: str, case: dict[str, Any], playbook: str, step: str, data: dict | None = None
@@ -137,18 +199,58 @@ class Engine:
             )
         )
 
+    async def _escalate_raw(self, case_id: str, reason: str) -> None:
+        """Eskalation ohne Playbook-Bezug: für alles, womit die Engine selbst nicht umgehen kann."""
+        store = self.ctx.store
+        case = store.get_case(case_id)
+        if case is None:
+            return
+        state = store.get_case_state(case_id)
+        if state is not None and state["status"] in DONE:
+            return
+        now = self.ctx.clock.now()
+        playbook = state["playbook"] if state else ""
+        store.add_human_review(
+            case_id,
+            reason=f"Eskalation (engine): {reason}"[:500],
+            created_sim=now,
+            trace_id=case["trace_id"],
+            playbook=playbook,
+        )
+        await self._emit(
+            m.CASE_ESCALATED,
+            case,
+            playbook,
+            state["step_id"] if state else "",
+            {"anlass": "engine", "grund": reason[:300]},
+        )
+        fields = {"status": "eskaliert", "deadline_sim": None, "handler": "", "detail": reason[:500]}
+        if state is None:
+            fields["playbook"] = ""
+        store.set_case_state(case_id, now_sim=now, **fields)
+
     async def _on_case_created(self, event: Event) -> None:
         store = self.ctx.store
         case = store.get_case(event.case_id)
         if case is None:
             log.warning("case.created für unbekannten Fall %s", event.case_id)
             return
-        if store.get_case_state(event.case_id) is not None:
+        state = store.get_case_state(event.case_id)
+        if state is not None and state["status"] != "angelegt":
             return  # Dublette
-        env = case_env(case)
-        playbook = next((pb for pb in self.playbooks.values() if pb.matches(env)), None)
         now = self.ctx.clock.now()
-        if playbook is None:
+        if state is not None:
+            # Die Engine starb zwischen „angelegt“ und dem ersten Auftrag: hier fortsetzen.
+            playbook = self.playbooks.get(state["playbook"])
+            if playbook is None:
+                await self._escalate_raw(event.case_id, f"Playbook {state['playbook']!r} gibt es nicht mehr")
+                return
+            await self._advance(case, playbook, 0)
+            return
+        env = case_env(case)
+        matching = [pb for pb in self.playbooks.values() if pb.matches(env)]
+        if not matching:
+            await self._emit(m.CASE_NO_PLAYBOOK, case, "", "", {"type": case["type"]})
             store.set_case_state(
                 event.case_id,
                 now_sim=now,
@@ -156,8 +258,21 @@ class Engine:
                 status="ohne_playbook",
                 detail=f"Falltyp {case['type']}",
             )
-            await self._emit(m.CASE_NO_PLAYBOOK, case, "", "", {"type": case["type"]})
             return
+        playbook = matching[0]
+        if len(matching) > 1:
+            # Deterministisch (Dateiname), aber nie still: Das ist ein Fehler in den Playbooks.
+            await self.ctx.emit(
+                m.OPS_ALERT,
+                "engine",
+                {
+                    "art": "mehrere-playbooks",
+                    "treffer": [pb.name for pb in matching],
+                    "gewaehlt": playbook.name,
+                },
+                case_id=case["case_id"],
+                trace_id=case["trace_id"],
+            )
         store.set_case_state(
             event.case_id,
             now_sim=now,
@@ -167,71 +282,80 @@ class Engine:
         )
         await self._advance(case, playbook, 0)
 
-    def _load(self, case_id: str) -> tuple[dict, dict, Playbook] | None:
+    async def _load(self, case_id: str, want: tuple[str, ...]) -> tuple[dict, dict, Playbook, Step] | None:
+        """Fall, Zustand, Playbook und aktuellen Schritt laden. Passt der Zustand nicht zu `want`,
+        gibt es None. Fehlt das Playbook oder der Schritt (Playbook geändert), wird eskaliert."""
         store = self.ctx.store
         state = store.get_case_state(case_id)
         case = store.get_case(case_id)
-        if state is None or case is None:
+        if state is None or case is None or state["status"] not in want:
             return None
         playbook = self.playbooks.get(state["playbook"])
         if playbook is None:
+            await self._escalate_raw(case_id, f"Playbook {state['playbook']!r} gibt es nicht mehr")
             return None
-        return case, state, playbook
+        if playbook.version != state["playbook_version"] or not 0 <= state["step_index"] < len(
+            playbook.steps
+        ):
+            await self._escalate_raw(
+                case_id,
+                f"Playbook {playbook.name} wurde geändert (Fall begann mit Version {state['playbook_version']}, "
+                f"jetzt {playbook.version}); Fortsetzung braucht eine Entscheidung",
+            )
+            return None
+        return case, state, playbook, playbook.steps[state["step_index"]]
 
     async def _on_step_done(self, event: Event, outcome: str) -> None:
-        loaded = self._load(event.case_id)
+        state = self.ctx.store.get_case_state(event.case_id)
+        if state is None or state["status"] != "laeuft" or state["step_id"] != event.step:
+            return  # Dublette oder Nachzügler
+        loaded = await self._load(event.case_id, ("laeuft",))
         if loaded is None:
             return
-        case, state, playbook = loaded
-        if state["status"] != "laeuft" or state["step_id"] != event.step:
-            return  # Dublette oder Nachzügler
-        step = playbook.steps[state["step_index"]]
+        case, state, playbook, step = loaded
         in_handler = bool(state["handler"])
         if outcome == "ok":
-            if in_handler:
-                then = self._handler_for(step, state["detail"]).get("then", "weiter")
-                if then == "ende":
-                    await self._complete(case, playbook)
-                    return
+            if in_handler and step.handlers.get(state["detail"], {}).get("then", "weiter") == "ende":
+                await self._complete(case, playbook)
+                return
             await self._advance(case, playbook, step.index + 1)
             return
         kind = {"fail": "on_fail", "reject": "on_reject", "error": "on_error"}.get(outcome, "on_fail")
         reason = event.data.get("reason") or event.data.get("note") or outcome
         if in_handler:
             # Auch die Behandlung ist gescheitert: an einen Menschen.
+            reason = f"Behandlung durch {state['handler']} gescheitert: {reason}"
+            await self._apply(case, playbook, step, DEFAULT_HANDLER, kind, reason)
+            return
+        await self._apply(case, playbook, step, step.handlers.get(kind, DEFAULT_HANDLER), kind, reason)
+
+    async def _on_timeout(self, case_id: str) -> None:
+        state = self.ctx.store.get_case_state(case_id)  # unter der Sperre neu lesen
+        now = self.ctx.clock.now()
+        if (
+            state is None
+            or state["status"] != "laeuft"
+            or state["deadline_sim"] is None
+            or state["deadline_sim"] > now
+        ):
+            return
+        loaded = await self._load(case_id, ("laeuft",))
+        if loaded is None:
+            return
+        case, state, playbook, step = loaded
+        await self._emit(m.STEP_TIMEOUT, case, playbook.name, state["step_id"], {"agent": state["agent"]})
+        if state["handler"]:
             await self._apply(
                 case,
                 playbook,
                 step,
                 DEFAULT_HANDLER,
-                kind,
-                f"Behandlung durch {state['handler']} gescheitert: {reason}",
+                "on_timeout",
+                f"Behandler {state['handler']} antwortet nicht",
             )
             return
-        await self._apply(case, playbook, step, step.handlers.get(kind, DEFAULT_HANDLER), kind, reason)
-
-    @staticmethod
-    def _handler_for(step: Step, kind: str) -> dict[str, Any]:
-        return step.handlers.get(kind, {})
-
-    async def _on_timeout(self, state: dict[str, Any]) -> None:
-        loaded = self._load(state["case_id"])
-        if loaded is None:
-            return
-        case, state, playbook = loaded
-        if state["status"] != "laeuft" or state["deadline_sim"] is None:
-            return
-        step = playbook.steps[state["step_index"]]
-        self.ctx.store.set_case_state(case["case_id"], now_sim=self.ctx.clock.now(), deadline_sim=None)
-        await self._emit(m.STEP_TIMEOUT, case, playbook.name, state["step_id"], {"agent": state["agent"]})
-        await self._apply(
-            case,
-            playbook,
-            step,
-            step.handlers.get("on_timeout", DEFAULT_HANDLER),
-            "on_timeout",
-            "Frist abgelaufen",
-        )
+        handler = step.handlers.get("on_timeout", DEFAULT_HANDLER)
+        await self._apply(case, playbook, step, handler, "on_timeout", "Frist abgelaufen")
 
     # -- Übergänge ---------------------------------------------------------------------------
     async def _advance(self, case: dict[str, Any], playbook: Playbook, index: int) -> None:
@@ -254,9 +378,14 @@ class Engine:
         agent: str,
         handler_kind: str | None,
         payload: dict,
+        repeat: bool = False,
     ) -> None:
         now = self.ctx.clock.now()
         sid = step_id(step.index, step.agent, agent if handler_kind else None)
+        if repeat:
+            # Wiederholung auf Anordnung: eigene Schritt-Kennung, damit der Agent wirklich neu arbeitet
+            # und nicht nur sein altes Ergebnis erneut meldet. Das alte Ergebnis bleibt nachvollziehbar.
+            sid = f"{sid}#{self.ctx.store.count_steps_like(case['case_id'], sid) + 1}"
         task = Task(
             case_id=case["case_id"],
             trace_id=case["trace_id"],
@@ -267,7 +396,8 @@ class Engine:
             created_sim=now,
         )
         await self.ctx.bus.send_task(task)
-        deadline = now + step.timeout_s if (step.timeout_s and not handler_kind) else None
+        await self._emit(m.STEP_DISPATCHED, case, playbook.name, sid, {"agent": agent})
+        timeout_s = HANDLER_TIMEOUT_S if handler_kind else step.timeout_s
         self.ctx.store.set_case_state(
             case["case_id"],
             now_sim=now,
@@ -277,9 +407,8 @@ class Engine:
             status="laeuft",
             handler=agent if handler_kind else "",
             detail=handler_kind or "",
-            deadline_sim=deadline,
+            deadline_sim=now + timeout_s if timeout_s else None,
         )
-        await self._emit(m.STEP_DISPATCHED, case, playbook.name, sid, {"agent": agent})
 
     async def _apply(
         self,
@@ -303,19 +432,13 @@ class Engine:
         detail = f"{step.agent}: {grund}"[:500]
         common = {"now_sim": now, "deadline_sim": None, "handler": "", "detail": detail}
         if action == "rueckfrage":
+            data = {"to": handler.get("to", ""), "grund": grund[:300], "mock": True}
+            await self._emit(m.CASE_RUECKFRAGE, case, playbook.name, sid, data)
             store.set_case_state(case["case_id"], status="wartet_auf_rueckfrage", **common)
-            await self._emit(
-                m.CASE_RUECKFRAGE,
-                case,
-                playbook.name,
-                sid,
-                {"to": handler.get("to", ""), "grund": grund, "mock": True},
-            )
         elif action == "abbruch":
+            await self._emit(m.CASE_ABORTED, case, playbook.name, sid, {"grund": grund[:300]})
             store.set_case_state(case["case_id"], status="abgebrochen", **common)
-            await self._emit(m.CASE_ABORTED, case, playbook.name, sid, {"grund": grund})
         else:
-            store.set_case_state(case["case_id"], status="eskaliert", **common)
             store.add_human_review(
                 case["case_id"],
                 reason=f"Eskalation ({kind}): {detail}",
@@ -323,20 +446,15 @@ class Engine:
                 trace_id=case["trace_id"],
                 playbook=playbook.name,
             )
-            await self._emit(
-                m.CASE_ESCALATED,
-                case,
-                playbook.name,
-                sid,
-                {"anlass": kind, "grund": grund, "agent": step.agent},
-            )
+            data = {"anlass": kind, "grund": grund[:300], "agent": step.agent}
+            await self._emit(m.CASE_ESCALATED, case, playbook.name, sid, data)
+            store.set_case_state(case["case_id"], status="eskaliert", **common)
 
     async def _complete(self, case: dict[str, Any], playbook: Playbook) -> None:
         store = self.ctx.store
         now = self.ctx.clock.now()
         common = {"now_sim": now, "deadline_sim": None, "handler": "", "detail": ""}
         if playbook.human_review:
-            store.set_case_state(case["case_id"], status="wartet_auf_freigabe", **common)
             store.add_human_review(
                 case["case_id"],
                 reason="Freigabe laut Playbook",
@@ -345,50 +463,73 @@ class Engine:
                 playbook=playbook.name,
             )
             await self._emit(m.CASE_REVIEW_PENDING, case, playbook.name, "")
+            store.set_case_state(case["case_id"], status="wartet_auf_freigabe", **common)
         else:
-            store.set_case_state(case["case_id"], status="abgeschlossen", **common)
             await self._emit(m.CASE_COMPLETED, case, playbook.name, "")
+            store.set_case_state(case["case_id"], status="abgeschlossen", **common)
 
     # -- Mensch und Orchestrator -------------------------------------------------------------
     async def _on_review(self, event: Event) -> None:
-        """Entscheidung eines Menschen aus der Freigabe-Queue: data.entscheidung = freigegeben | abgelehnt."""
-        loaded = self._load(event.case_id)
-        if loaded is None:
-            return
-        case, state, playbook = loaded
-        if state["status"] not in ("wartet_auf_freigabe", "eskaliert", "wartet_auf_rueckfrage"):
+        """Entscheidung eines Menschen: data.entscheidung = freigegeben | abgelehnt.
+
+        - Fall wartet am Ende auf Freigabe: freigegeben schließt ab.
+        - Fall wurde unterwegs eskaliert oder wartet auf Rückfrage: freigegeben heißt „das Hindernis
+          ist geklärt“, der Ablauf geht mit dem nächsten Schritt weiter. Es wird nichts übersprungen.
+        - Alles andere als „freigegeben“ bricht ab (fail-closed)."""
+        store = self.ctx.store
+        state = store.get_case_state(event.case_id)
+        case = store.get_case(event.case_id)
+        if state is None or case is None or state["status"] not in WAITING:
             return
         now = self.ctx.clock.now()
-        if event.data.get("entscheidung") == "freigegeben":
-            self.ctx.store.set_case_state(
-                case["case_id"], now_sim=now, status="abgeschlossen", detail="durch Mensch freigegeben"
-            )
-            await self._emit(m.CASE_COMPLETED, case, playbook.name, "", {"freigabe": "mensch"})
-        else:
-            self.ctx.store.set_case_state(
+        approved = event.data.get("entscheidung") == "freigegeben"
+        playbook = self.playbooks.get(state["playbook"])
+        if not approved:
+            await self._emit(m.CASE_ABORTED, case, state["playbook"], "", {"grund": "durch Mensch abgelehnt"})
+            store.set_case_state(
                 case["case_id"], now_sim=now, status="abgebrochen", detail="durch Mensch abgelehnt"
             )
-            await self._emit(m.CASE_ABORTED, case, playbook.name, "", {"grund": "durch Mensch abgelehnt"})
+        elif state["status"] == "wartet_auf_freigabe" or playbook is None:
+            await self._emit(m.CASE_COMPLETED, case, state["playbook"], "", {"freigabe": "mensch"})
+            store.set_case_state(
+                case["case_id"], now_sim=now, status="abgeschlossen", detail="durch Mensch freigegeben"
+            )
+        else:
+            await self._advance(case, playbook, state["step_index"] + 1)
 
     async def _on_command(self, event: Event) -> None:
         """Eingriff des Orchestrators: data.command = abbrechen | eskalieren | wiederholen."""
-        loaded = self._load(event.case_id)
-        if loaded is None:
-            return
-        case, state, playbook = loaded
-        if state["status"] in ("abgeschlossen", "abgebrochen"):
+        store = self.ctx.store
+        state = store.get_case_state(event.case_id)
+        case = store.get_case(event.case_id)
+        if state is None or case is None or state["status"] in DONE:
             return
         command = event.data.get("command")
         grund = str(event.data.get("grund", "Orchestrator"))[:300]
-        step = playbook.steps[max(state["step_index"], 0)]
         if command == "abbrechen":
-            await self._apply(
-                case, playbook, step, {"action": "abbruch", "grund": grund}, "orchestrator", grund
+            # Geht immer, auch ohne Playbook.
+            await self._emit(m.CASE_ABORTED, case, state["playbook"], state["step_id"], {"grund": grund})
+            store.set_case_state(
+                case["case_id"],
+                now_sim=self.ctx.clock.now(),
+                status="abgebrochen",
+                deadline_sim=None,
+                handler="",
+                detail=grund,
             )
         elif command == "eskalieren":
-            await self._apply(
-                case, playbook, step, {"action": "eskalation", "grund": grund}, "orchestrator", grund
-            )
+            await self._escalate_raw(case["case_id"], grund)
         elif command == "wiederholen":
-            # Aktuellen Schritt neu senden. Liegt schon ein Ergebnis vor, meldet der Agent es erneut.
-            await self._dispatch(case, playbook, step, step.agent, None, {"anlass": "wiederholung"})
+            loaded = await self._load(event.case_id, ("laeuft", "eskaliert", "wartet_auf_rueckfrage"))
+            if loaded is None:
+                return
+            case, state, playbook, step = loaded
+            await self._dispatch(
+                case,
+                playbook,
+                step,
+                step.agent,
+                None,
+                {"anlass": "wiederholung", "grund": grund},
+                repeat=True,
+            )

@@ -181,11 +181,12 @@ async def test_kritiker_ablehnung_eskaliert_an_menschen(settings, redis):
     assert _status(ctx, case_id) == "eskaliert"
     review = ctx.store.query("SELECT * FROM human_review WHERE case_id=?", (case_id,))
     assert len(review) == 1 and review[0]["status"] == "offen" and "Kritiker" in review[0]["reason"]
-    # Entscheidung eines Menschen schließt den Fall
+    # Freigabe durch einen Menschen: Der Ablauf geht mit dem nächsten Schritt weiter, nichts wird übersprungen
     await _feed(
         ctx, engine, case_id, "", type_=m.REVIEW_DECIDED, outcome=None, data={"entscheidung": "freigegeben"}
     )
-    assert _status(ctx, case_id) == "abgeschlossen"
+    state = ctx.store.get_case_state(case_id)
+    assert (state["status"], state["step_id"]) == ("laeuft", "6:ueb-versand-kim-mock")
 
 
 async def test_dead_letter_ohne_behandlung_eskaliert(settings, redis):

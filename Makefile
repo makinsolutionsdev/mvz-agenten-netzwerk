@@ -7,7 +7,7 @@ RUN_TEST = $(COMPOSE) --profile test run --rm --no-deps test
 setup: ## Image bauen, .env aus Vorlage anlegen, ruff für die Hooks lokal bereitstellen
 	@test -f .env || cp .env.example .env
 	@test -x .venv/bin/ruff || (python3 -m venv .venv && .venv/bin/pip -q install ruff)
-	$(COMPOSE) build
+	$(COMPOSE) build engine
 
 test: ## ruff + pytest im Mock-Modus (fakeredis, keine API-Kosten)
 	$(RUN_TEST) sh -c "ruff check . && ruff format --check . && pytest -q"
@@ -19,11 +19,13 @@ lint:
 	$(RUN_TEST) sh -c "ruff check . && ruff format --check ."
 
 mock: ## ganzes Netzwerk im Mock-Modus starten
-	LLM_MODE=mock $(COMPOSE) up -d --build
+	$(COMPOSE) build engine
+	LLM_MODE=mock $(COMPOSE) up -d
 	@echo "Dashboard: http://localhost:$${DASHBOARD_PORT:-8080}"
 
 up: ## ganzes Netzwerk mit den Einstellungen aus .env starten
-	$(COMPOSE) up -d --build
+	$(COMPOSE) build engine
+	$(COMPOSE) up -d
 
 down:
 	$(COMPOSE) down

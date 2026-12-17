@@ -75,7 +75,9 @@ class Supervisor:
         self.group = group
         self.agents: dict[tuple[str, int], Agent] = {}
         self.tasks: dict[tuple[str, int], asyncio.Task] = {}
-        self.killed: set[tuple[str, int]] = set()
+        self.killed: dict[tuple[str, int], float] = {}
+        self.failed: dict[str, str] = {}
+        self._last_self_heal = 0.0
         self._stop = asyncio.Event()
         self._last_status = 0.0
 
@@ -84,13 +86,19 @@ class Supervisor:
 
     def _start(self, name: str, replica: int, restarts: int = 0) -> None:
         spec = self.ctx.registry.get(name)
-        cls, is_stub = resolve_class(spec)
-        agent = cls(self.ctx, spec, replica)
+        try:
+            cls, is_stub = resolve_class(spec)
+            agent = cls(self.ctx, spec, replica)
+        except Exception as exc:  # defektes Agentenmodul darf nicht die ganze Gruppe mitreißen
+            log.exception("Agent %s lässt sich nicht starten", name)
+            self.failed[name] = f"Start fehlgeschlagen: {type(exc).__name__}: {exc}"[:300]
+            return
+        self.failed.pop(name, None)
         agent.is_stub = is_stub or cls.is_stub
         agent.restarts = restarts
         self.agents[(name, replica)] = agent
         self.tasks[(name, replica)] = asyncio.create_task(agent.run(), name=f"agent-{name}-{replica}")
-        self.killed.discard((name, replica))
+        self.killed.pop((name, replica), None)
 
     async def _cancel(self, key: tuple[str, int]) -> None:
         task = self.tasks.get(key)
@@ -117,7 +125,7 @@ class Supervisor:
         """Agenten hart beenden, ohne Neustart (für Chaos-Tests). Den Neustart ordnet der Watchdog an."""
         key = (name, replica)
         if key in self.agents:
-            self.killed.add(key)
+            self.killed[key] = time.monotonic()
             await self._cancel(key)
             log.warning("Agent %s beendet (kill)", name)
 
@@ -137,6 +145,10 @@ class Supervisor:
             os._exit(1)
 
     def _write_status(self) -> None:
+        for name, detail in self.failed.items():
+            self.ctx.store.set_agent_status(
+                name, self.group, "ausgefallen", last_seen_real=time.time(), detail=detail
+            )
         for (name, replica), agent in self.agents.items():
             if replica != 0:
                 continue
@@ -176,14 +188,7 @@ class Supervisor:
                 item = await ctx.redis.blpop(control_key(self.group), timeout=block_s)
                 if item:
                     await self._command(item[1])
-                for key, task in list(self.tasks.items()):
-                    if (
-                        key[0] == SELF_HEALING
-                        and task.done()
-                        and key not in self.killed
-                        and not self._stop.is_set()
-                    ):
-                        await self.restart(key[0], key[1], "Watchdog-Task beendet")
+                await self._heal_watchdog()
                 await ctx.redis.set(
                     proc_key(self.group), json.dumps({"ts": time.time(), "agents": len(self.tasks)}), ex=120
                 )
@@ -192,6 +197,25 @@ class Supervisor:
                     self._write_status()
         finally:
             await self.shutdown()
+
+    async def _heal_watchdog(self) -> None:
+        """Der Watchdog ist der einzige Agent, den der Supervisor ohne Befehl neu startet, auch nach
+        einem gezielten `kill` (dann nach kurzer Frist) und auch, wenn er hängt. Zwischen zwei
+        Neustarts liegt eine Pause, damit ein defekter Watchdog keine Schleife dreht."""
+        stale_s = self.ctx.settings.stale_after_s
+        pause = self.ctx.extras.get("self_heal_pause_s", max(1.0, stale_s))
+        now = time.monotonic()
+        for key, task in list(self.tasks.items()):
+            if key[0] != SELF_HEALING or self._stop.is_set() or now - self._last_self_heal < pause:
+                continue
+            agent = self.agents[key]
+            killed_at = self.killed.get(key)
+            dead = task.done() and (killed_at is None or now - killed_at > 2 * stale_s)
+            limit = self.ctx.settings.step_timeout_s + 30
+            hung = not task.done() and agent.busy_since is not None and time.time() - agent.busy_since > limit
+            if dead or hung:
+                self._last_self_heal = now
+                await self.restart(key[0], key[1], "Watchdog ausgefallen" if dead else "Watchdog hängt")
 
     async def shutdown(self, grace_s: float = 30.0) -> None:
         """Sauberes Beenden: laufende Schritte zu Ende bringen, dann stoppen."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -11,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _f(name: str, default: float) -> float:
-    return float(os.environ.get(name) or default)
+    value = float(os.environ.get(name) or default)
+    if not math.isfinite(value):
+        raise ValueError(f"{name} muss eine endliche Zahl sein")
+    return value
 
 
 def _i(name: str, default: int) -> int:
@@ -38,11 +42,19 @@ class Settings:
     step_timeout_s: float = 120.0
     heartbeat_s: float = 2.0
     stale_after_s: float = 8.0
-    claim_idle_ms: int = 15000
+    claim_idle_ms: int = 0  # 0 = automatisch: länger als ein Schritt mit allen Versuchen dauern kann
     max_deliveries: int = 6
     playbook_dir: str = str(ROOT / "playbooks")
     registry_path: str = str(ROOT / "src" / "agents" / "registry.yaml")
     prices_path: str = str(ROOT / "config" / "preise.yaml")
+
+    @property
+    def claim_idle(self) -> int:
+        """Leerlaufzeit in ms, nach der Nachrichten eines anderen Consumers übernommen werden.
+        Muss größer sein als die längste mögliche Bearbeitung, sonst arbeiten zwei Replikate doppelt."""
+        if self.claim_idle_ms > 0:
+            return self.claim_idle_ms
+        return int((self.step_timeout_s * self.max_retries + 60) * 1000)
 
     def model_for(self, tier: str) -> str:
         model = {
@@ -70,7 +82,7 @@ def load_settings(**overrides) -> Settings:
         "cases_per_hour": _f("CASES_PER_HOUR", 30),
         "time_factor": _f("TIME_FACTOR", 168),
         "backpressure_max_len": _i("BACKPRESSURE_MAX_LEN", 200),
-        "llm_max_tokens": _i("LLM_MAX_TOKENS", 8000),
+        "llm_max_tokens": _i("LLM_MAX_TOKENS", 16000),
         "llm_effort": os.environ.get("LLM_EFFORT", ""),
         "step_timeout_s": _f("STEP_TIMEOUT_S", 120.0),
     }
