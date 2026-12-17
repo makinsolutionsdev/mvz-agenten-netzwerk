@@ -1,0 +1,20 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"standort_code": "S01", "fachrichtung_code": "HAUS"},
+  {"standort_code": "S01", "fachrichtung_code": "KARD"},
+  {"standort_code": "S01", "fachrichtung_code": "ORTH"},
+  {"standort_code": "S01", "fachrichtung_code": "GYN"},
+  {"standort_code": "S02", "fachrichtung_code": "HAUS"},
+  {"standort_code": "S02", "fachrichtung_code": "DERM"},
+  {"standort_code": "S02", "fachrichtung_code": "NEUR"},
+  {"standort_code": "S02", "fachrichtung_code": "GAST"},
+  {"standort_code": "S03", "fachrichtung_code": "HAUS"},
+  {"standort_code": "S03", "fachrichtung_code": "KARD"},
+  {"standort_code": "S03", "fachrichtung_code": "URO"},
+  {"standort_code": "S03", "fachrichtung_code": "DERM"},
+  {"standort_code": "S04", "fachrichtung_code": "HAUS"},
+  {"standort_code": "S04", "fachrichtung_code": "ORTH"},
+  {"standort_code": "S04", "fachrichtung_code": "GAST"},
+  {"standort_code": "S04", "fachrichtung_code": "GYN"},
+  {"standort_code": "S04", "fachrichtung_code": "NEUR"}
+]

@@ -1,0 +1,7 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"code": "S01", "name": "Musterpraxis-Verbund Nord (synthetisch)", "ort": "Beispielhafen", "region": "Nord"},
+  {"code": "S02", "name": "Musterpraxis-Verbund Süd (synthetisch)", "ort": "Testingen am Musterberg", "region": "Süd"},
+  {"code": "S03", "name": "Musterpraxis-Verbund Ost (synthetisch)", "ort": "Probestedt-Fiktiv", "region": "Ost"},
+  {"code": "S04", "name": "Musterpraxis-Verbund West (synthetisch)", "ort": "Demohausen-Erfunden", "region": "West"}
+]

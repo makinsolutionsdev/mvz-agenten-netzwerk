@@ -1,0 +1,14 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"code_a": "90010", "code_b": "90011", "grund": "Das kurze Gespräch ist im ausführlichen Beratungsgespräch enthalten."},
+  {"code_a": "90011", "code_b": "90120", "grund": "Die Beratung ist Bestandteil der Gesundheitsuntersuchung."},
+  {"code_a": "90100", "code_b": "90101", "grund": "Je Quartal nur eine hausärztliche Grundpauschale; die Altersgruppen schließen sich aus."},
+  {"code_a": "90100", "code_b": "90102", "grund": "Je Quartal nur eine hausärztliche Grundpauschale; die Altersgruppen schließen sich aus."},
+  {"code_a": "90101", "code_b": "90102", "grund": "Je Quartal nur eine hausärztliche Grundpauschale; die Altersgruppen schließen sich aus."},
+  {"code_a": "91010", "code_b": "91011", "grund": "Das Ruhe-EKG ist Bestandteil des Belastungs-EKG."},
+  {"code_a": "92010", "code_b": "92020", "grund": "Die Funktionsuntersuchung ist in der Gelenkeinspritzung enthalten."},
+  {"code_a": "93010", "code_b": "93020", "grund": "Die Lupenuntersuchung ist Bestandteil der Früherkennung der gesamten Haut."},
+  {"code_a": "95020", "code_b": "95021", "grund": "Eine Dickdarmspiegelung ist entweder Abklärung oder Früherkennung, nicht beides."},
+  {"code_a": "96010", "code_b": "96030", "grund": "Im Beispiel ist neben der Früherkennung kein gesonderter Ultraschall abrechenbar."},
+  {"code_a": "97010", "code_b": "97020", "grund": "Im Beispiel ist neben der Früherkennung kein gesonderter Prostata-Ultraschall abrechenbar."}
+]

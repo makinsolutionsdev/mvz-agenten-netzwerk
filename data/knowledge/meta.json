@@ -1,0 +1,7 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"key": "kennzeichnung", "value": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Ziffern, Punktwerte, Altersgrenzen, Ausschlüsse und Fristen sind frei gewählte Beispiele. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"key": "schema_version", "value": "1"},
+  {"key": "ebm_hinweis", "value": "Beispielziffern aus einem frei gewählten Nummernbereich (9xxxx). Bezeichnungen, Punkte, Grenzen und Ausschlüsse sind erfunden."},
+  {"key": "icd_hinweis", "value": "Codes in der üblichen Schreibweise, Bezeichnungen frei formuliert und nicht mit dem amtlichen Verzeichnis abgeglichen. Alters- und Geschlechtsbezüge sind frei gewählt."}
+]
