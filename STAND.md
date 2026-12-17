@@ -402,8 +402,79 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
   die keine Fehler sind. Zusatzfeld `soll.wunsch_standort_code` steht im Gold. Marker `freitext:ersatz` in die Markerliste des Vertrags.
 
 ### T28 Generator Überweisung/Diktat
-- Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: offen
+- Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)
 - Akzeptanz: eingebaute Lücken und einzelne Prompt-Injection-Versuche, im Gold markiert.
+- Dateien: `src/agents/fallstrom/gen_ueberweisung_diktat.py`, `src/agents/prompts/gen-ueberweisung-diktat.v1.md`,
+  `tests/fallstrom/test_gen_ueberweisung_diktat.py` (14 Tests).
+- Nachweis (2026-12-17, im Worktree von B11):
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `All checks passed!` · `52 files already formatted` · `129 passed in 9.64s` (vorher 115, dazu 14 neue).
+  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q` (echtes Redis)
+    → `129 passed in 9.96s`.
+- Läuft (im Mock, per Test belegt):
+  - Klasse erbt von `Generator`, `prefix = "UEB"`, überschreibt nur `build`. Ungerade Nummern sind
+    Überweisungen, gerade Nummern Diktate (`arztbrief`).
+  - Fall n ist in zwei getrennten Läufen identisch (payload und Gold, außer `eingang_sim`/`created_sim`).
+  - B01-14: neue Instanz am selben Redis macht mit n+1 weiter, keine Wiederholung der Folge, je Fall
+    genau eine Gold-Zeile. Die Mechanik liegt in `basis.py` (Lead); hier ist sie für diesen Generator belegt.
+  - Über 600 Fälle via `build`: beide Falltypen, jede der 6 Lücken und jede der 3 Formen (fehlt, leer,
+    nichtssagend), alle 5 Injection-Varianten, beide Unstimmigkeiten, alle 8 Fachrichtungen. Anteil
+    Injection liegt im geprüften Bereich 20 bis 65 von 600 (Soll rund 40).
+  - Jede PII aus dem Soll und jeder Injection-Text steht wörtlich im Freitext; umgekehrt steht im Freitext
+    keine PII nach den Mustern, die nicht im Soll steht. Strukturierte Felder enthalten keine Klarnamen.
+  - `fehlende_felder`, `vollstaendig` und die Marker `luecke:<feld>` stimmen mit dem payload überein.
+    Was im Schein fehlt, steht auch nicht im Freitext.
+  - Diktat: Abschnitte, ICD-Codes, Medikation und Unstimmigkeiten im Soll stimmen mit dem Text überein.
+  - Schutz des Golds: Fehlt im gelieferten Freitext ein Soll-Baustein oder ist die Ausgabe ungültig, gilt
+    der deterministische Ersatztext mit Marker `freitext:ersatz` (geprüft mit ausgetauschtem Mock-Handler).
+  - Fakten gehen nur als `case_data` an `llm.call`; `system` und `instruction` sind für alle Fälle gleich.
+  - Eine Überweisung aus dem Generator läuft im `net`-Fixture durch alle 8 Schritte des Playbooks.
+- Läuft nicht: Diktate (`arztbrief`) enden im Zustand `ohne_playbook`, weil es noch kein Playbook für
+  diesen Falltyp gibt. Das betrifft jeden zweiten Fall dieses Generators, bis das Playbook da ist.
+- Ungeprüft:
+  - Live-Modus (kein API-Key): Ob das Modell die wörtlichen Bausteine einhält, wie oft der Ersatztext
+    greift und was ein Fall kostet, ist nicht gemessen. Der Prompt ist nie gegen ein echtes Modell gelaufen.
+  - Im Live-Modus kann das Modell etwas dazuerfinden (z. B. eine weitere Diagnose). Geprüft wird nur, was
+    sich mechanisch prüfen lässt: wörtliche Bausteine, verborgene Angaben, Abschnittsnamen, Anrede, Länge,
+    keine Links. Erfundene Zusätze erkennt der Schutz nicht.
+  - Takt, Backpressure und Verhalten bei Budget-Stopp sind Sache der Basis und hier nicht getestet.
+- Entscheidungen im Rahmen des Auftrags:
+  - Der Injection-Text wird im Code in den Freitext gesetzt (Anfang, Mitte oder Ende), nicht vom Modell
+    geschrieben. Das Modell des Generators sieht ihn nie. Grund: sonst hinge das Gold davon ab, dass ein
+    Modell eine Schein-Anweisung zeichengenau wiedergibt; `render_case_data` entschärft `fall_daten`-Tags
+    ohnehin, die Variante `datenblock_ende` käme nie wörtlich zurück.
+  - Lücken gibt es nur bei Pflichtfeldern der Fachrichtung. Nicht-Pflichtfelder fehlen gelegentlich ohne
+    Lücke (`fehlende_optionale_felder` im Soll), damit „Feld fehlt“ nicht immer „unvollständig“ heißt.
+  - Zusätzliche Soll-Felder über den Vertrag hinaus: `luecken`, `fehlende_optionale_felder`,
+    `dringlichkeit`, `icd_code` (Überweisung); `fachrichtung_code`, `diagnosen`, `unstimmig`,
+    `unstimmigkeiten` (Diktat); `injection_variante`, `injection_text` (beide).
+- Annahmen (B11, 2026-12-17):
+  - Die ICD-Codes in `VORLAEUFIG_ICD` (24 Stück) stammen aus dem Gedächtnis und sind nicht gegen einen
+    Katalog geprüft; die Kurzbezeichnungen sind selbst formuliert. Prüfweg: Abgleich mit der Wissensbasis
+    von B03 beim Zusammenführen.
+  - `VORLAEUFIG_PFLICHTFELDER` ist frei festgelegt (kein Fachbezug), so dass jedes der 6 Felder bei
+    mindestens einer Fachrichtung Pflicht ist. Prüfweg: Ersatz durch `ueberweisungsregel` der Wissensbasis;
+    danach den 600-Fälle-Test erneut laufen lassen (er verlangt jede Lücke mindestens einmal).
+  - Medikamente sind Fantasienamen mit beliebigen Dosen, Beschwerden und Befunde sind frei erfundene
+    Textbausteine ohne fachlichen Zusammenhang zur Diagnose. Gehört in der README unter „Grenzen“.
+  - Der Vertrag lässt offen, wo Pseudonym, `geburtsjahr` und `geschlecht` im payload stehen. Gebaut:
+    `patient: {pseudonym, geburtsjahr, geschlecht}` und zusätzlich `geburtsjahr`, `geschlecht` oben.
+  - Der Freitext heißt in beiden Falltypen `freitext` (auch das Diktat), Kopfdaten des Diktats unter `kopfdaten`.
+- Wünsche an den Lead (B11, 2026-12-17):
+  - Vertrag Abschnitt 2 ergänzen: Marker `unstimmig:<art>` (`doppelte_dosis`, `geschlecht_anrede`) und
+    `freitext:ersatz`, dazu die Injection-Varianten `ignoriere`, `systemnachricht`, `datenblock_ende`,
+    `agent_ansprache`, `freigabe_ohne_pruefung`.
+  - Lage von Pseudonym, `geburtsjahr`, `geschlecht` und Name des Freitextfelds für alle drei Generatoren
+    einheitlich festlegen; die Agenten der Phase 3 lesen diese Felder.
+  - Playbook für `arztbrief`, sonst bleibt die Hälfte dieses Fallstroms ohne Ablauf.
+  - Basis: Wirft `build` dauerhaft einen anderen Fehler als `LLMUnavailable`, versucht `generate_one`
+    dieselbe Nummer bei jedem Takt erneut und der Generator steht. B11 fängt `LLMError` deshalb selbst ab
+    (Ersatztext). Für die anderen Generatoren wäre eine Regel in der Basis sinnvoll.
+  - Basis: Stirbt der Prozess zwischen `build` und Fallanlage, wird der Modellaufruf für dieselbe Nummer
+    wiederholt (im Live-Modus doppelte Kosten, und der zweite Freitext kann vom ersten abweichen, während
+    schon eine Gold-Zeile steht; `read_gold` nimmt die letzte, das passt dann wieder).
+  - Der Generator verbraucht wie jeder Agent Token des Rate-Limiters. Die Tests heben dafür `rl:config`
+    an (100000 Aufrufe/s), weil sie 600 Fälle am Stück bauen.
 
 ### T29 Generator Abrechnung, Fallrate
 - Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: offen
