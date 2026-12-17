@@ -1,0 +1,7 @@
+16:40:40 (Ortszeit)
+XLEN stream:events: 2024
+ältester Eintrag im Strom (ID = Unix-ms): 1797521152739-0
+Einträge im Strom mit agent.stale / agent.restarted / ops.alert: 0
+x-total-count: 2
+  agent.restarted  agent=supervisor   alter=911 s  data={"typ": "agent.restarted", "agent": "supervisor", "ergebnis": null, "schritt": "", "playbook":
+  agent.stale      agent=watchdog     alter=911 s  data={"typ": "agent.stale", "agent": "watchdog", "ergebnis": null, "schritt": "", "playbook": "", "

@@ -1,0 +1,20 @@
+M01 bemerkt 1 failed, 54 passed, 2 skipped in 6.55s
+M02 bemerkt 1 failed, 54 passed, 2 skipped in 6.57s
+M03 bemerkt 1 failed, 54 passed, 2 skipped in 18.36s
+M04 bemerkt 1 failed, 54 passed, 2 skipped in 6.47s
+M05 bemerkt 1 failed, 54 passed, 2 skipped in 6.48s
+M06 bemerkt 1 failed, 54 passed, 2 skipped in 6.47s
+M07 bemerkt 1 failed, 54 passed, 2 skipped in 11.50s
+M08 bemerkt 1 failed, 54 passed, 2 skipped in 6.40s
+M09 bemerkt 1 failed, 54 passed, 2 skipped in 6.43s
+M10 bemerkt 2 failed, 53 passed, 2 skipped in 6.43s
+M11 bemerkt 1 failed, 54 passed, 2 skipped in 6.48s
+M12 bemerkt 1 failed, 54 passed, 2 skipped in 6.40s
+M13 bemerkt 1 failed, 54 passed, 2 skipped in 6.44s
+M14 bemerkt 1 failed, 54 passed, 2 skipped in 6.30s
+M15 bemerkt 1 file would be reformatted, 46 files already formatted
+M16 bemerkt 4 failed, 51 passed, 2 skipped in 6.53s
+M17 NICHT bemerkt 55 passed, 2 skipped in 6.39s
+M18 NICHT bemerkt 55 passed, 2 skipped in 6.36s
+M19 NICHT bemerkt 55 passed, 2 skipped in 6.40s
+M20 NICHT bemerkt 55 passed, 2 skipped in 6.27s

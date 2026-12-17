@@ -1,0 +1,166 @@
+{
+ "cases_gesamt": 501,
+ "case_state_je_status": {
+  "abgeschlossen": 84,
+  "ohne_playbook": 417
+ },
+ "cases_ohne_zustand": 0,
+ "case_state_je_playbook_status": [
+  {
+   "playbook": "",
+   "status": "ohne_playbook",
+   "n": 417
+  },
+  {
+   "playbook": "ueberweisung_standard",
+   "status": "abgeschlossen",
+   "n": 84
+  }
+ ],
+ "cases_je_typ": {
+  "abrechnung": 167,
+  "arztbrief": 83,
+  "termin": 167,
+  "ueberweisung": 84
+ },
+ "dead_letter": 0,
+ "human_review_offen": 0,
+ "human_review_gesamt": 0,
+ "orchestrator_decisions": 0,
+ "llm_calls_gesamt": {
+  "n": 1005,
+  "cost": 0.1371964
+ },
+ "llm_calls_je_agent": [
+  {
+   "agent": "gen-abrechnung",
+   "calls": 167,
+   "cost_usd": 0.0186062,
+   "input_tokens": 100842,
+   "output_tokens": 17044
+  },
+  {
+   "agent": "gen-termin",
+   "calls": 167,
+   "cost_usd": 0.0159589,
+   "input_tokens": 92244,
+   "output_tokens": 13469
+  },
+  {
+   "agent": "gen-ueberweisung-diktat",
+   "calls": 167,
+   "cost_usd": 0.0238253,
+   "input_tokens": 135683,
+   "output_tokens": 20514
+  },
+  {
+   "agent": "intake-klassifizierer",
+   "calls": 84,
+   "cost_usd": 0.0031892,
+   "input_tokens": 22652,
+   "output_tokens": 1848
+  },
+  {
+   "agent": "krit-ueberweisung",
+   "calls": 84,
+   "cost_usd": 0.062944,
+   "input_tokens": 22652,
+   "output_tokens": 1764
+  },
+  {
+   "agent": "ueb-befund-ruecklauf",
+   "calls": 84,
+   "cost_usd": 0.0031892,
+   "input_tokens": 22652,
+   "output_tokens": 1848
+  },
+  {
+   "agent": "ueb-facharzt-matcher",
+   "calls": 84,
+   "cost_usd": 0.0031892,
+   "input_tokens": 22652,
+   "output_tokens": 1848
+  },
+  {
+   "agent": "ueb-parser",
+   "calls": 84,
+   "cost_usd": 0.0031052000000000002,
+   "input_tokens": 22652,
+   "output_tokens": 1680
+  },
+  {
+   "agent": "ueb-vollstaendigkeit",
+   "calls": 84,
+   "cost_usd": 0.0031892,
+   "input_tokens": 22652,
+   "output_tokens": 1848
+  }
+ ],
+ "llm_calls_je_modell": [
+  {
+   "model": "mock-critic",
+   "calls": 84,
+   "cost_usd": 0.062944
+  },
+  {
+   "model": "mock-worker",
+   "calls": 921,
+   "cost_usd": 0.0742524
+  }
+ ],
+ "llm_calls_je_status": [
+  {
+   "status": "ok",
+   "n": 1005
+  }
+ ],
+ "audit_je_aktion": {
+  "agent.restarted": 1,
+  "agent.stale": 1,
+  "case.completed": 84,
+  "case.created": 501,
+  "case.no_playbook": 417,
+  "step.completed": 672,
+  "step.dispatched": 672
+ },
+ "audit_meldungen": {
+  "n": 2,
+  "neueste": 1797521130.1415408
+ },
+ "letzter_abgeschlossener_ueb_fall": [
+  {
+   "case_id": "UEB-000167",
+   "trace_id": "3162ebc1deb14c4fad0f4b4bc03ae89d",
+   "steps": 8,
+   "llm_calls": 7,
+   "audit": 18
+  }
+ ],
+ "redis": {
+  "budget_spent_heute": "0.1371964",
+  "budget_schluessel": [
+   "budget:delay",
+   "budget:spent:2026-12-17"
+  ],
+  "hb_agenten_vorhanden": 40,
+  "hb_agenten_juenger_15s": 37,
+  "hb_agenten_stub": 33,
+  "hb_restarts_summe": 1,
+  "hb_processed_summe": 104,
+  "hb_engine_alter_s": -0.0,
+  "hb_proc": {
+   "hb:proc:abrechnung": -0.0,
+   "hb:proc:arztbrief": 0.1,
+   "hb:proc:betrieb": 0.5,
+   "hb:proc:datenschutz": -0.0,
+   "hb:proc:eingang": -0.0,
+   "hb:proc:fallstrom": 36.3,
+   "hb:proc:kritiker": -0.0,
+   "hb:proc:ueberweisung": 0.5
+  },
+  "xlen_stream_events": 2000,
+  "zcard_bus_delayed": 0,
+  "ops_backpressure": "{\"max_backlog\": 0, \"schwelle\": 200, \"aktiv\": false, \"engster_agent\": \"\", \"ts\": 1797521559.5659142}",
+  "streams": {}
+ }
+}

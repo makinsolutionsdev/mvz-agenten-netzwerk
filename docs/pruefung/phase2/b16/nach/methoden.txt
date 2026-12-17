@@ -1,0 +1,33 @@
+Pfad	GET	HEAD(Status/Körperbytes/Dauer)	POST	PUT	PATCH	DELETE	OPTIONS	TRACE	CONNECT	FOO
+/	200	200/0/0.001418s	405	405	405	405	405	405	405	405
+/api/health	200	200/0/0.001217s	405	405	405	405	405	405	405	405
+/api/overview	200	200/0/0.002496s	405	405	405	405	405	405	405	405
+/api/agents	200	200/0/0.004102s	405	405	405	405	405	405	405	405
+/api/cases/summary	200	200/0/0.001566s	405	405	405	405	405	405	405	405
+/api/cases	200	200/0/0.002060s	405	405	405	405	405	405	405	405
+/api/trace/UEB-000001	200	200/0/0.001938s	405	405	405	405	405	405	405	405
+/api/trace/gibtsnicht	404	404/0/0.001594s	405	405	405	405	405	405	405	405
+/api/queues	200	200/0/0.004929s	405	405	405	405	405	405	405	405
+/api/costs	200	200/0/0.001760s	405	405	405	405	405	405	405	405
+/api/dlq	200	200/0/0.001828s	405	405	405	405	405	405	405	405
+/api/reviews	200	200/0/0.001783s	405	405	405	405	405	405	405	405
+/api/decisions	200	200/0/0.001459s	405	405	405	405	405	405	405	405
+/api/alerts	200	200/0/0.002030s	405	405	405	405	405	405	405	405
+/api/stream	200(Strom, nach 3 s abgebrochen)	200/0/0.001400s	405	405	405	405	405	405	405	405
+/static/app.js	200	200/0/0.001647s	405	405	405	405	405	405	405	405
+/static/dev/mock_server.py	404	404/0/0.001209s	405	405	405	405	405	405	405	405
+/api/gibtsnicht	404	404/0/0.001246s	405	405	405	405	405	405	405	405
+/gibtsnicht	404	404/0/0.001275s	405	405	405	405	405	405	405	405
+
+Kopfzeilen GET gegen HEAD (ohne date), Pfad /api/cases:
+gleich
+
+HTTP/1.1 200 OK
+content-length: 13256
+content-type: application/json
+server: uvicorn
+x-total-count: 135
+Methoden-Override per Kopf/Query (soll nichts bewirken):
+GET mit X-HTTP-Method-Override: DELETE -> 200
+GET /api/cases?_method=DELETE -> 200
+{"detail":"Nur GET: Das Dashboard ist rein lesend"} <- 405-Antwort POST /api/cases

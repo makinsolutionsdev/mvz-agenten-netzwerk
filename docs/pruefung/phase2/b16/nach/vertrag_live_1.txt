@@ -1,0 +1,17 @@
+B16-11: Fälle mit created_sim nach overview.sim_time (2026-01-01T12:18:31+00:00): 0 von 90 []
+/api/cases?status=ohne_playbook: n=75 total=75
+/api/cases?status=abgeschlossen: n=15 total=15
+/api/cases?playbook=ueberweisung_standard: n=15 total=15
+/api/cases?type=termin: n=30 total=30
+/api/cases?type=abrechnung&status=ohne_playbook: n=30 total=30
+Fallspur UEB-000029 (abgeschlossen): steps=8 llm_calls=7 audit=18 reviews=0
+Fallspur UEB-000027 (abgeschlossen): steps=8 llm_calls=7 audit=18 reviews=0
+Fallspur UEB-000030 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+Fallspur ABR-000030 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+Fallspur TRM-000030 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+/api/dlq: n=0 total=0
+/api/reviews: n=0 total=0
+/api/decisions: n=0 total=0
+/api/alerts: n=0 total=0 arten=[]
+
+Prüfungen bestanden: 2622, Abweichungen: 0

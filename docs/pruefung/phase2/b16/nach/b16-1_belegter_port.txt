@@ -1,0 +1,34 @@
+$ lsof vor dem Start
+COMMAND TYPE NAME
+Python IPv4 127.0.0.1:8092
+$ DASHBOARD_PORT=8092 LLM_MODE=mock docker compose up -d redis dashboard
+ Container agent-ad1240a6387be9c41-redis-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Started 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-dashboard-1 Starting 
+ Container agent-ad1240a6387be9c41-dashboard-1 Started 
+Exitcode von docker compose up: 0
+$ docker compose ps dashboard
+dashboard running Up 8 seconds (healthy) 127.0.0.1:8092->8080/tcp
+$ lsof nach dem Start
+COMMAND TYPE NAME
+Python IPv4 127.0.0.1:8092
+$ curl http://127.0.0.1:8092/api/health
+NP16-PLATZHALTER, nicht das Dashboard
+
+$ curl http://localhost:8092/api/health
+NP16-PLATZHALTER, nicht das Dashboard
+
+docs/pruefung/phase2/b16/nach/b16-1_belegter_port.sh: line 34: 16471 Terminated: 15          python3 -c "
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'NP16-PLATZHALTER, nicht das Dashboard\n')
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+" "$PORT"
+$ nach Ende des Platzhalters: curl http://127.0.0.1:8092/api/health
+(keine Antwort, curl-Exit 7)
+
+ Network agent-ad1240a6387be9c41_default Resource is still in use 
