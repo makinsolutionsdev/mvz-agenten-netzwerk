@@ -245,6 +245,85 @@ async def test_vertragsbruch_zaehlt_als_fehler_nicht_als_ablehnung(tmp_path, lau
     assert "Vertrag verletzt" in proben[0]["detail"]
 
 
+# -- Nacharbeit: Verfälschungen, die den gemeinten Fehler wirklich darstellen ---------------
+def _verf(name):
+    return next(v for v in KATALOG if v.name == name)
+
+
+def test_vollstaendigkeit_leert_pflichtfeld_in_quelle_und_parser(lauf):
+    """Nur der Parser leer wäre kein Fehler der Vollständigkeit (die Quelle hat das Feld)."""
+    v = _verf("ueb_vollstaendigkeit")
+    angewandt = 0
+    for akte in lauf["akten"]:
+        if akte["playbook"] != "ueberweisung_standard":
+            continue
+        payload = json.loads(json.dumps(akte["payload"]))
+        neu = v.fn(payload, json.loads(json.dumps(akte["results"])))
+        if neu is None:
+            continue
+        angewandt += 1
+        geleert = [f for f in akte["payload"] if f not in payload]
+        assert len(geleert) == 1
+        feld = geleert[0]
+        assert neu["ueb-parser"]["felder"][feld] is None
+        assert feld not in (neu["ds-pii-scanner"].get("felder_geschwaerzt") or {})
+        assert neu["ueb-vollstaendigkeit"]["vollstaendig"] is True
+        assert neu["ueb-vollstaendigkeit"]["fehlende_felder"] == []
+        assert feld in akte["payload"]  # die Akte selbst bleibt unverändert
+    assert angewandt > 0
+
+
+def test_beleg_zahl_aendert_satz_und_eintrag_in_belege(lauf):
+    v = _verf("beleg_zahl")
+    angewandt = 0
+    for akte in lauf["akten"]:
+        if akte["playbook"] != "arztbrief_standard" or "brief-entwurf" not in akte["results"]:
+            continue
+        alt = akte["results"]["brief-entwurf"]
+        neu = v.fn({}, json.loads(json.dumps(akte["results"])))
+        if neu is None:
+            continue
+        angewandt += 1
+        entwurf = neu["brief-entwurf"]
+        saetze = {" ".join(z[2:].split()) for z in entwurf["entwurf"].split("\n") if z.startswith("- ")}
+        alte = {" ".join(z[2:].split()) for z in alt["entwurf"].split("\n") if z.startswith("- ")}
+        geaendert = saetze - alte
+        assert len(geaendert) == 1
+        assert geaendert <= {" ".join(b["aussage"].split()) for b in entwurf["belege"]}
+    assert angewandt > 0
+
+
+@pytest.mark.parametrize(
+    ("kritiker", "verfaelschung"),
+    [("krit-ueberweisung", "ueb_vollstaendigkeit"), ("krit-belegtreue", "beleg_zahl")],
+)
+async def test_echter_kritiker_meldet_erwartete_art(tmp_path, lauf, kritiker, verfaelschung):
+    """Mit den echten Kritikern (seit dem Zusammenführen): jede anwendbare Probe wird mit der zugeordneten
+    Art abgelehnt. Das Kritiker-Ergebnis selbst wird hier nicht beurteilt, nur die Verfälschung."""
+    from src.core.registry import resolve_class
+    from src.eval.kritiker_messung import _probe
+
+    ctx = await baue_pruefkontext(str(tmp_path), "mock")
+    try:
+        cls, stub = resolve_class(ctx.registry.get(kritiker))
+        assert not stub
+        agent = cls(ctx, ctx.registry.get(kritiker))
+        await agent.setup()
+        v = _verf(verfaelschung)
+        proben = []
+        for nummer, akte in enumerate(grundfaelle(lauf["akten"], lauf["playbooks"], kritiker)):
+            probe = await _probe(ctx, agent, akte, lauf["playbooks"][akte["playbook"]], kritiker, v, nummer)
+            if probe is not None:
+                proben.append(probe)
+    finally:
+        ctx.store.close()
+        await ctx.redis.aclose()
+    assert proben
+    for probe in proben:
+        assert probe["outcome"] == "reject", probe
+        assert v.befundart in probe["arten"], probe
+
+
 # -- Bericht ----------------------------------------------------------------------------------
 async def test_eval_bericht_und_wiederholbarkeit(tmp_path):
     daten = await eval_laufen(2, 2, "mock", str(tmp_path / "arbeit"))

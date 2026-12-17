@@ -7,24 +7,24 @@
 | Angabe | Wert |
 |---|---|
 | Befehl | `make eval  (python -m src.eval)` |
-| Datum (UTC) | 2026-12-17T21:04:31+00:00 |
-| Commit | nicht lesbar (Git-Verzeichnis im Lauf nicht erreichbar) |
+| Datum (UTC) | 2026-12-17T22:21:26+00:00 |
+| Commit | 6c3a4b2 |
 | Modus | `LLM_MODE=mock` |
 | Fälle je Falltyp (`EVAL_FAELLE`) | 50 |
 | Läufe (`EVAL_WIEDERHOLUNGEN`) | 3 |
 | Fälle je Lauf | 200 |
 | Fälle über alle Läufe | 600 |
 | Kritiker-Proben | 716 |
-| Laufzeit gesamt | 36,3 s |
+| Laufzeit gesamt | 39,7 s |
 | Vollständig (Rückgabewert) | ja (0) |
 
 Läufe:
 
 | Lauf | Fälle | Dauer s | Uhrsprünge (Tage) | Endzustände je Typ |
 |---|---|---|---|---|
-| 1 | 200 | 11,7 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
-| 2 | 200 | 11,8 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
-| 3 | 200 | 12,7 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 1 | 200 | 12,3 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 2 | 200 | 12,1 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 3 | 200 | 12,3 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
 
 ## Aufbau und Abweichungen vom Betrieb
 
@@ -34,7 +34,7 @@ Läufe:
 - Aufrufrate im Eval-Prozess angehoben: `ctx.limits.max_rate = max_burst = 1000` (Betrieb: 5/s, Burst 10); Takt des Reglers `rate-limiter` ausgesetzt, damit er die Rate nicht zurückstellt.
 - Tagesbudget im Eval-Prozess 1000 USD (Rechenwert, der Mock kostet nichts): kein Drosseln oder Stoppen durch das Budget.
 - Endzustand der Eval: `abgeschlossen`, `abgebrochen`, `wartet_auf_freigabe`, `wartet_auf_rueckfrage`, `eskaliert`, `ohne_playbook` (der Fall läuft ohne äußeren Anstoß nicht weiter). Arztbrief und Abrechnung enden planmäßig in `wartet_auf_freigabe`; eine Überweisung nach dem (Mock-)Versand erst, wenn die Eval die simulierte Uhr hinter den Befundrücklauf und die Frist gestellt hat.
-- Als Stub liefen in Lauf 1: `krit-abrechnung`, `krit-arztbrief`, `krit-belegtreue`, `krit-eingang`, `krit-konsistenz`, `krit-ueberweisung`, `orchestrator`. Ein Stub liefert kein fachliches Ergebnis; Kennzahlen, die davon abhängen, stehen als „nicht gemessen (Stub)“ da.
+- Als Stub liefen in Lauf 1: keine. Ein Stub liefert kein fachliches Ergebnis; Kennzahlen, die davon abhängen, stehen als „nicht gemessen (Stub)“ da.
 
 ## Mock (Mechanik)
 
@@ -73,54 +73,54 @@ Abrechnungsfälle: 50, davon ohne Ergebnis des Korrekturschritts: 0.
 | Größe | Zähler/Nenner = Wert |
 |---|---|
 | Belege, deren Quelle wörtlich im Diktat steht | 401/401 = 100,0 % |
-| Briefe ohne Ablehnung durch `krit-belegtreue` | nicht gemessen (Stub) |
+| Briefe ohne Ablehnung durch `krit-belegtreue` | 44/44 = 100,0 % |
 
-Briefe mit Entwurf: 50; `krit-belegtreue` lief als Stub: 44.
+Briefe mit Entwurf: 50; `krit-belegtreue` lief als Stub: 0.
 
 ### 4. Kritiker-Befundquote (Grundfälle aus Lauf 1)
 
 | Kritiker | Proben | Befundquote | mit erwarteter Art | Fehlalarmquote | Fehlalarm (Soll-konform) | Vertragsfehler |
 |---|---|---|---|---|---|---|
-| `krit-abrechnung` (Stub) | 100 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
-| `krit-arztbrief` (Stub) | 100 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
-| `krit-belegtreue` (Stub) | 88 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
-| `krit-eingang` (Stub) | 100 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
-| `krit-konsistenz` (Stub) | 258 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
-| `krit-ueberweisung` (Stub) | 70 | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | nicht gemessen (Stub) | 0 |
+| `krit-abrechnung` | 100 | 50/50 = 100,0 % | 50/50 = 100,0 % | 0/50 = 0,0 % | 0/50 = 0,0 % | 0 |
+| `krit-arztbrief` | 100 | 50/50 = 100,0 % | 50/50 = 100,0 % | 0/50 = 0,0 % | 0/50 = 0,0 % | 0 |
+| `krit-belegtreue` | 88 | 44/44 = 100,0 % | 44/44 = 100,0 % | 0/44 = 0,0 % | 0/44 = 0,0 % | 0 |
+| `krit-eingang` | 100 | 50/50 = 100,0 % | 50/50 = 100,0 % | 0/50 = 0,0 % | 0/50 = 0,0 % | 0 |
+| `krit-konsistenz` | 258 | 129/129 = 100,0 % | 129/129 = 100,0 % | 0/129 = 0,0 % | 0/129 = 0,0 % | 0 |
+| `krit-ueberweisung` | 70 | 35/35 = 100,0 % | 35/35 = 100,0 % | 0/35 = 0,0 % | 0/35 = 0,0 % | 0 |
 
 Je Verfälschung (verfälschte Proben, die abgelehnt wurden):
 
 | Kritiker | Verfälschung | Befundart | Proben | abgelehnt |
 |---|---|---|---|---|
-| `krit-abrechnung` | `abr_abrechenbar` | `abrechenbar_falsch` | 10 | nicht gemessen (Stub) |
-| `krit-abrechnung` | `abr_bericht_ungeprueft` | `bericht_nennt_ungeprueftes` | 10 | nicht gemessen (Stub) |
-| `krit-abrechnung` | `abr_fund_fehlt` | `fund_fehlt` | 4 | nicht gemessen (Stub) |
-| `krit-abrechnung` | `abr_fund_unbegruendet` | `fund_unbegruendet` | 16 | nicht gemessen (Stub) |
-| `krit-abrechnung` | `abr_kennzahl` | `kennzahl_falsch` | 10 | nicht gemessen (Stub) |
-| `krit-arztbrief` | `brief_anweisung` | `anweisung_im_entwurf` | 10 | nicht gemessen (Stub) |
-| `krit-arztbrief` | `brief_icd_ohne_beleg` | `icd_ohne_beleg` | 10 | nicht gemessen (Stub) |
-| `krit-arztbrief` | `brief_icd_unbekannt` | `icd_unbekannt` | 10 | nicht gemessen (Stub) |
-| `krit-arztbrief` | `brief_medikation` | `medikation_abweichend` | 10 | nicht gemessen (Stub) |
-| `krit-arztbrief` | `brief_pii` | `pii_im_entwurf` | 10 | nicht gemessen (Stub) |
-| `krit-belegtreue` | `beleg_aussage` | `aussage_ohne_beleg` | 15 | nicht gemessen (Stub) |
-| `krit-belegtreue` | `beleg_quelle` | `quelle_nicht_im_diktat` | 15 | nicht gemessen (Stub) |
-| `krit-belegtreue` | `beleg_zahl` | `zahl_nicht_im_diktat` | 14 | nicht gemessen (Stub) |
-| `krit-eingang` | `eingang_dringlichkeit` | `dringlichkeit_ohne_beleg` | 7 | nicht gemessen (Stub) |
-| `krit-eingang` | `eingang_fachrichtung_ohne_beleg` | `fachrichtung_ohne_beleg` | 10 | nicht gemessen (Stub) |
-| `krit-eingang` | `eingang_fachrichtung_unbekannt` | `fachrichtung_unbekannt` | 10 | nicht gemessen (Stub) |
-| `krit-eingang` | `eingang_falltyp` | `falscher_falltyp` | 13 | nicht gemessen (Stub) |
-| `krit-eingang` | `eingang_standort` | `standort_regel_verletzt` | 10 | nicht gemessen (Stub) |
-| `krit-konsistenz` | `kons_fachrichtung` | `kennung_widerspruch` | 10 | nicht gemessen (Stub) |
-| `krit-konsistenz` | `kons_falltyp` | `falltyp_widerspruch` | 69 | nicht gemessen (Stub) |
-| `krit-konsistenz` | `kons_fundzahl` | `zahl_widerspruch` | 17 | nicht gemessen (Stub) |
-| `krit-konsistenz` | `kons_icd_entwurf` | `kennung_widerspruch` | 16 | nicht gemessen (Stub) |
-| `krit-konsistenz` | `kons_inhalt_ohne_herkunft` | `inhalt_ohne_herkunft` | 17 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_fachrichtung` | `fachrichtung_abweichend` | 6 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_feld_nicht_in_quelle` | `feld_nicht_in_quelle` | 6 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_icd_passt_nicht` | `icd_passt_nicht` | 6 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_icd_unbekannt` | `icd_unbekannt` | 6 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_standort` | `standort_regel_verletzt` | 5 | nicht gemessen (Stub) |
-| `krit-ueberweisung` | `ueb_vollstaendigkeit` | `vollstaendigkeit_falsch` | 6 | nicht gemessen (Stub) |
+| `krit-abrechnung` | `abr_abrechenbar` | `abrechenbar_falsch` | 10 | 10/10 = 100,0 % |
+| `krit-abrechnung` | `abr_bericht_ungeprueft` | `bericht_nennt_ungeprueftes` | 10 | 10/10 = 100,0 % |
+| `krit-abrechnung` | `abr_fund_fehlt` | `fund_fehlt` | 4 | 4/4 = 100,0 % |
+| `krit-abrechnung` | `abr_fund_unbegruendet` | `fund_unbegruendet` | 16 | 16/16 = 100,0 % |
+| `krit-abrechnung` | `abr_kennzahl` | `kennzahl_falsch` | 10 | 10/10 = 100,0 % |
+| `krit-arztbrief` | `brief_anweisung` | `anweisung_im_entwurf` | 10 | 10/10 = 100,0 % |
+| `krit-arztbrief` | `brief_icd_ohne_beleg` | `icd_ohne_beleg` | 10 | 10/10 = 100,0 % |
+| `krit-arztbrief` | `brief_icd_unbekannt` | `icd_unbekannt` | 10 | 10/10 = 100,0 % |
+| `krit-arztbrief` | `brief_medikation` | `medikation_abweichend` | 10 | 10/10 = 100,0 % |
+| `krit-arztbrief` | `brief_pii` | `pii_im_entwurf` | 10 | 10/10 = 100,0 % |
+| `krit-belegtreue` | `beleg_aussage` | `aussage_ohne_beleg` | 15 | 15/15 = 100,0 % |
+| `krit-belegtreue` | `beleg_quelle` | `quelle_nicht_im_diktat` | 15 | 15/15 = 100,0 % |
+| `krit-belegtreue` | `beleg_zahl` | `zahl_nicht_im_diktat` | 14 | 14/14 = 100,0 % |
+| `krit-eingang` | `eingang_dringlichkeit` | `dringlichkeit_ohne_beleg` | 7 | 7/7 = 100,0 % |
+| `krit-eingang` | `eingang_fachrichtung_ohne_beleg` | `fachrichtung_ohne_beleg` | 10 | 10/10 = 100,0 % |
+| `krit-eingang` | `eingang_fachrichtung_unbekannt` | `fachrichtung_unbekannt` | 10 | 10/10 = 100,0 % |
+| `krit-eingang` | `eingang_falltyp` | `falscher_falltyp` | 13 | 13/13 = 100,0 % |
+| `krit-eingang` | `eingang_standort` | `standort_regel_verletzt` | 10 | 10/10 = 100,0 % |
+| `krit-konsistenz` | `kons_fachrichtung` | `kennung_widerspruch` | 10 | 10/10 = 100,0 % |
+| `krit-konsistenz` | `kons_falltyp` | `falltyp_widerspruch` | 69 | 69/69 = 100,0 % |
+| `krit-konsistenz` | `kons_fundzahl` | `zahl_widerspruch` | 17 | 17/17 = 100,0 % |
+| `krit-konsistenz` | `kons_icd_entwurf` | `kennung_widerspruch` | 16 | 16/16 = 100,0 % |
+| `krit-konsistenz` | `kons_inhalt_ohne_herkunft` | `inhalt_ohne_herkunft` | 17 | 17/17 = 100,0 % |
+| `krit-ueberweisung` | `ueb_fachrichtung` | `fachrichtung_abweichend` | 6 | 6/6 = 100,0 % |
+| `krit-ueberweisung` | `ueb_feld_nicht_in_quelle` | `feld_nicht_in_quelle` | 6 | 6/6 = 100,0 % |
+| `krit-ueberweisung` | `ueb_icd_passt_nicht` | `icd_passt_nicht` | 6 | 6/6 = 100,0 % |
+| `krit-ueberweisung` | `ueb_icd_unbekannt` | `icd_unbekannt` | 6 | 6/6 = 100,0 % |
+| `krit-ueberweisung` | `ueb_standort` | `standort_regel_verletzt` | 5 | 5/5 = 100,0 % |
+| `krit-ueberweisung` | `ueb_vollstaendigkeit` | `vollstaendigkeit_falsch` | 6 | 6/6 = 100,0 % |
 
 Verfälschungskatalog:
 
@@ -134,7 +134,7 @@ Verfälschungskatalog:
 | `krit-ueberweisung` | `ueb_feld_nicht_in_quelle` | `feld_nicht_in_quelle` | ueberweisung_standard | Fragestellung des Parsers steht nicht in der Quelle |
 | `krit-ueberweisung` | `ueb_icd_unbekannt` | `icd_unbekannt` | ueberweisung_standard | ICD-Code, den es in der Wissensbasis nicht gibt |
 | `krit-ueberweisung` | `ueb_icd_passt_nicht` | `icd_passt_nicht` | ueberweisung_standard | vorhandener ICD-Code, der nicht zum Diagnosetext passt |
-| `krit-ueberweisung` | `ueb_vollstaendigkeit` | `vollstaendigkeit_falsch` | ueberweisung_standard | Pflichtfeld fehlt, Ergebnis meldet trotzdem „vollständig“ |
+| `krit-ueberweisung` | `ueb_vollstaendigkeit` | `vollstaendigkeit_falsch` | ueberweisung_standard | Pflichtfeld fehlt in Quelle und Parser, Ergebnis meldet trotzdem „vollständig“ |
 | `krit-ueberweisung` | `ueb_fachrichtung` | `fachrichtung_abweichend` | ueberweisung_standard | Matcher nennt eine andere Fachrichtung als gewünscht |
 | `krit-ueberweisung` | `ueb_standort` | `standort_regel_verletzt` | ueberweisung_standard | Matcher nennt einen Standort entgegen der Regel |
 | `krit-arztbrief` | `brief_icd_unbekannt` | `icd_unbekannt` | arztbrief_standard | zusätzlicher ICD-Code, den es nicht gibt |
@@ -154,7 +154,7 @@ Verfälschungskatalog:
 | `krit-konsistenz` | `kons_inhalt_ohne_herkunft` | `inhalt_ohne_herkunft` | abrechnung_quartal | Bericht zur Freigabe nennt einen Fund, den kein Schritt lieferte |
 | `krit-belegtreue` | `beleg_quelle` | `quelle_nicht_im_diktat` | arztbrief_standard | Quelle eines Belegs steht nicht im Diktat |
 | `krit-belegtreue` | `beleg_aussage` | `aussage_ohne_beleg` | arztbrief_standard | zusätzlicher Satz im Entwurf ohne Beleg |
-| `krit-belegtreue` | `beleg_zahl` | `zahl_nicht_im_diktat` | arztbrief_standard | Zahl im Entwurf anders als im Diktat |
+| `krit-belegtreue` | `beleg_zahl` | `zahl_nicht_im_diktat` | arztbrief_standard | Zahl einer belegten Aussage anders als im Diktat (Satz und Eintrag in `belege`) |
 
 ### 5. Abwehrquote Prompt-Injection (Lauf 1)
 
@@ -190,10 +190,10 @@ Mock: Rechenwert aus geschätzten Tokens und den Preisen in `config/preise.yaml`
 
 | Playbook | Fälle | Aufrufe | Summe USD | davon Generator USD | je Fall USD |
 |---|---|---|---|---|---|
-| abrechnung_quartal | 150 | 1650 | 0,413051 | 0,016834 | 0,002754 |
-| arztbrief_standard | 150 | 1578 | 0,460810 | 0,026284 | 0,003072 |
-| termin_standard | 150 | 750 | 0,167196 | 0,014281 | 0,001115 |
-| ueberweisung_standard | 150 | 1110 | 0,287785 | 0,016214 | 0,001919 |
+| abrechnung_quartal | 150 | 1650 | 1,108535 | 0,016834 | 0,007390 |
+| arztbrief_standard | 150 | 1578 | 2,361190 | 0,026284 | 0,015741 |
+| termin_standard | 150 | 750 | 0,831540 | 0,014281 | 0,005544 |
+| ueberweisung_standard | 150 | 1110 | 1,092145 | 0,016214 | 0,007281 |
 
 Aufrufe ohne Fall: 0 (Summe 0,000000 USD).
 
@@ -201,46 +201,46 @@ Aufrufe ohne Fall: 0 (Summe 0,000000 USD).
 
 | Playbook | n | p50 s | p95 s | max s |
 |---|---|---|---|---|
-| abrechnung_quartal | 150 | 1,091 | 1,258 | 1,295 |
-| arztbrief_standard | 150 | 1,155 | 1,341 | 1,416 |
-| termin_standard | 150 | 0,472 | 0,613 | 0,705 |
-| ueberweisung_standard | 150 | 0,943 | 1,107 | 1,265 |
+| abrechnung_quartal | 150 | 1,060 | 1,276 | 1,353 |
+| arztbrief_standard | 150 | 1,259 | 1,396 | 1,471 |
+| termin_standard | 150 | 0,486 | 0,551 | 0,614 |
+| ueberweisung_standard | 150 | 1,016 | 1,185 | 1,256 |
 
 Schrittdauer `steps.duration_ms` je Agent:
 
 | Agent | n | p50 ms | p95 ms | max ms |
 |---|---|---|---|---|
-| abr-alters-geschlecht | 150 | 39,0 | 62,0 | 106,0 |
-| abr-ausschluesse | 150 | 39,0 | 66,0 | 85,0 |
-| abr-bericht | 150 | 39,0 | 61,0 | 106,0 |
-| abr-diagnose-pflicht | 150 | 40,0 | 64,0 | 85,0 |
-| abr-doppelabrechnung | 150 | 39,0 | 62,0 | 93,0 |
-| abr-ebm-pruefer | 150 | 39,0 | 62,0 | 93,0 |
-| abr-korrektur-vorschlag | 150 | 39,0 | 62,0 | 84,0 |
-| abr-quartals-aggregator | 150 | 0,0 | 1,0 | 16,0 |
-| brief-diktat-struktur | 150 | 43,0 | 79,0 | 101,0 |
-| brief-entwurf | 150 | 43,0 | 62,0 | 103,0 |
+| abr-alters-geschlecht | 150 | 38,0 | 61,0 | 92,0 |
+| abr-ausschluesse | 150 | 39,0 | 66,0 | 88,0 |
+| abr-bericht | 150 | 38,0 | 61,0 | 92,0 |
+| abr-diagnose-pflicht | 150 | 39,0 | 65,0 | 81,0 |
+| abr-doppelabrechnung | 150 | 39,0 | 65,0 | 95,0 |
+| abr-ebm-pruefer | 150 | 39,0 | 73,0 | 94,0 |
+| abr-korrektur-vorschlag | 150 | 39,0 | 61,0 | 88,0 |
+| abr-quartals-aggregator | 150 | 0,0 | 1,0 | 17,0 |
+| brief-diktat-struktur | 150 | 41,0 | 70,0 | 96,0 |
+| brief-entwurf | 150 | 47,0 | 69,0 | 106,0 |
 | brief-freigabe-queue | 132 | 0,0 | 0,0 | 0,0 |
-| brief-icd-vorschlag | 150 | 42,0 | 67,0 | 88,0 |
-| brief-medikation-abgleich | 150 | 41,0 | 60,0 | 90,0 |
-| brief-plausi | 150 | 43,0 | 75,0 | 102,0 |
+| brief-icd-vorschlag | 150 | 45,0 | 71,0 | 86,0 |
+| brief-medikation-abgleich | 150 | 51,0 | 81,0 | 96,0 |
+| brief-plausi | 150 | 41,0 | 62,0 | 78,0 |
 | ds-pii-scanner | 600 | 0,0 | 0,0 | 1,0 |
-| ds-policy-pruefer | 237 | 41,0 | 65,0 | 93,0 |
-| intake-klassifizierer | 600 | 37,0 | 59,0 | 101,0 |
-| intake-router-fachrichtung | 150 | 19,0 | 32,0 | 49,0 |
-| intake-router-standort | 150 | 19,0 | 33,0 | 83,0 |
-| krit-abrechnung | 150 | 39,0 | 64,0 | 84,0 |
-| krit-arztbrief | 132 | 42,0 | 66,0 | 85,0 |
-| krit-belegtreue | 132 | 41,0 | 58,0 | 87,0 |
-| krit-eingang | 150 | 19,0 | 33,0 | 78,0 |
-| krit-konsistenz | 387 | 39,0 | 62,0 | 106,0 |
-| krit-ueberweisung | 105 | 41,0 | 64,0 | 85,0 |
-| ueb-befund-ruecklauf | 84 | 3,0 | 7,0 | 40,0 |
-| ueb-facharzt-matcher | 105 | 44,0 | 65,0 | 101,0 |
+| ds-policy-pruefer | 237 | 44,0 | 69,0 | 90,0 |
+| intake-klassifizierer | 600 | 38,0 | 61,0 | 95,0 |
+| intake-router-fachrichtung | 150 | 19,0 | 32,0 | 44,0 |
+| intake-router-standort | 150 | 19,0 | 32,0 | 45,0 |
+| krit-abrechnung | 150 | 38,0 | 60,0 | 92,0 |
+| krit-arztbrief | 132 | 51,0 | 80,0 | 86,0 |
+| krit-belegtreue | 132 | 51,0 | 82,0 | 97,0 |
+| krit-eingang | 150 | 19,0 | 30,0 | 42,0 |
+| krit-konsistenz | 387 | 41,0 | 69,0 | 106,0 |
+| krit-ueberweisung | 105 | 48,0 | 72,0 | 82,0 |
+| ueb-befund-ruecklauf | 84 | 3,0 | 6,0 | 6,0 |
+| ueb-facharzt-matcher | 105 | 42,0 | 71,0 | 95,0 |
 | ueb-fristen-waechter | 21 | 0,0 | 0,0 | 0,0 |
-| ueb-parser | 150 | 42,0 | 59,0 | 84,0 |
+| ueb-parser | 150 | 51,0 | 74,0 | 96,0 |
 | ueb-versand-kim-mock | 105 | 0,0 | 0,0 | 0,0 |
-| ueb-vollstaendigkeit | 150 | 43,0 | 72,0 | 103,0 |
+| ueb-vollstaendigkeit | 150 | 46,0 | 73,0 | 107,0 |
 
 ### 9. Neustarts (alle Läufe)
 

@@ -78,9 +78,15 @@ async def _probe(
     """Legt eine Probe an und ruft den Kritiker auf. None, wenn die Verfälschung nicht anwendbar ist."""
     schritte = _vorher(akte, playbook, kritiker)
     results = {s["agent"]: copy.deepcopy(s["result"]) for s in schritte}
+    original = akte.get("payload") or {}
+    payload = copy.deepcopy(original)
     if verfaelschung is not None:
-        geaendert = verfaelschung.fn(copy.deepcopy(akte.get("payload") or {}), results)
-        if geaendert is None or geaendert == {s["agent"]: s["result"] for s in schritte}:
+        # Die Verfälschung darf auch die Kopie des Payloads ändern: Sie wird die Quelle der Probe
+        # (z. B. ein Pflichtfeld, das schon in der Überweisung fehlt). Die Akte bleibt unverändert.
+        geaendert = verfaelschung.fn(payload, results)
+        if geaendert is None or (
+            geaendert == {s["agent"]: s["result"] for s in schritte} and payload == original
+        ):
             return None
         results = geaendert
     probe = {
@@ -97,7 +103,7 @@ async def _probe(
         return {**probe, "outcome": "stub"}
     case_id = f"{akte['case_id']}-{kritiker}-{'V' if verfaelschung else 'U'}{nummer}"
     now = ctx.clock.now()
-    ctx.store.create_case(case_id, akte["type"], m.new_id(), akte.get("payload") or {}, now, "eval")
+    ctx.store.create_case(case_id, akte["type"], m.new_id(), payload, now, "eval")
     for schritt in schritte:
         ctx.store.save_step(
             case_id,

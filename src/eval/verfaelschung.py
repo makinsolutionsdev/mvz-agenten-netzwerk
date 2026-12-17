@@ -6,6 +6,9 @@ Der zuständige Kritiker soll das verfälschte Ergebnis ablehnen.
 
 Eine Verfälschung ist eine Funktion `(payload, results) -> results | None`. Sie bekommt Kopien und gibt die
 geänderten Ergebnisse zurück; `None` heißt „auf diesen Fall nicht anwendbar“ (z. B. keine Medikation im Brief).
+Ändert sie zusätzlich die Kopie des Payloads, wird diese die Quelle der Probe (nur `ueb_vollstaendigkeit`: ein
+Pflichtfeld, das schon in der Überweisung fehlt). Eine geänderte Aussage des Entwurfs wird auch in ihrem
+Eintrag unter `belege[].aussage` geändert: Der Autor behauptet ja, gerade diesen Satz belegt zu haben.
 Andere Kennungen (eine zweite Fachrichtung, ein zweiter ICD-Code, ein zweiter Standort) kommen aus den
 Lookup-Tools der Wissensbasis: Kandidaten aus einer festen Liste gelten nur, wenn das Tool sie bestätigt.
 
@@ -153,17 +156,37 @@ def _ueb_icd_passt_nicht(_payload, r):
     return r
 
 
-def _ueb_vollstaendigkeit(_payload, r):
-    """Ein Pflichtfeld fehlt beim Parser, die Vollständigkeit meldet trotzdem „vollständig“."""
+# Bei der Wahl des geleerten Pflichtfelds zuerst Felder, von denen keine andere Prüfung abhängt.
+_LEERBARE_ZUERST = ("vorbefunde", "medikation", "fragestellung", "dringlichkeit", "zuweiser", "diagnose")
+
+
+def _ueb_vollstaendigkeit(payload, r):
+    """Ein Pflichtfeld fehlt schon in der Überweisung (Quelle) und beim Parser; `ueb-vollstaendigkeit`
+    meldet trotzdem „vollständig“ ohne fehlende Felder. Geleert werden das Feld im Payload der Probe,
+    seine geschwärzte Fassung beim Scanner (sie ersetzt für den Kritiker das Feld der Quelle) und das Feld
+    des Parsers. Nur eine Leerung im Parser wäre kein Fehler der Vollständigkeit: Steht das Feld in der
+    Quelle, ist „vollständig“ richtig."""
     parser, vollst = _dict(r, "ueb-parser"), _dict(r, "ueb-vollstaendigkeit")
     if parser is None or vollst is None or vollst.get("vollstaendig") is not True:
         return None
     regel = ueberweisungsregel(vollst.get("fachrichtung_code") or "")
     pflicht = regel.get("pflichtfelder") if regel.get("gefunden") is True else None
     felder = parser.get("felder")
-    if not pflicht or not isinstance(felder, dict) or pflicht[0] not in felder:
+    if not pflicht or not isinstance(felder, dict):
         return None
-    felder[pflicht[0]] = None
+    kandidaten = [f for f in _LEERBARE_ZUERST if f in pflicht] + [
+        f for f in pflicht if f not in _LEERBARE_ZUERST
+    ]
+    feld = next((f for f in kandidaten if payload.get(f) or felder.get(f)), None)
+    if feld is None:
+        return None
+    payload.pop(feld, None)
+    scanner = _dict(r, "ds-pii-scanner")
+    if scanner is not None and isinstance(scanner.get("felder_geschwaerzt"), dict):
+        scanner["felder_geschwaerzt"].pop(feld, None)
+    felder[feld] = None
+    vollst["vollstaendig"] = True
+    vollst["fehlende_felder"] = []
     return r
 
 
@@ -348,19 +371,37 @@ def _beleg_quelle(_payload, r):
     return r
 
 
+def _glatt(text: Any) -> str:
+    return " ".join(text.split()) if isinstance(text, str) else ""
+
+
 def _beleg_zahl(_payload, r):
-    """Die erste Zahl in einer Aussage des Entwurfs wird verändert."""
+    """Die erste Zahl in einer belegten Aussage des Entwurfs wird verändert, im Entwurf und im Eintrag der
+    Aussage unter `belege` (der Autor gibt den falschen Satz als belegt aus). Ohne die Änderung in `belege`
+    hätte der Satz gar keinen Beleg mehr, und der Kritiker meldete zu Recht `aussage_ohne_beleg` statt
+    der Zahl."""
     entwurf = _dict(r, "brief-entwurf")
-    if entwurf is None or not isinstance(entwurf.get("entwurf"), str):
+    if (
+        entwurf is None
+        or not isinstance(entwurf.get("entwurf"), str)
+        or not isinstance(entwurf.get("belege"), list)
+    ):
         return None
     zeilen = entwurf["entwurf"].split("\n")
     for nr, zeile in enumerate(zeilen):
         treffer = re.search(r"(?<![\w.\[])\d+(?![\w.\]])", zeile) if zeile.startswith("- ") else None
-        if treffer:
-            neu = str(int(treffer.group(0)) + 7)
-            zeilen[nr] = zeile[: treffer.start()] + neu + zeile[treffer.end() :]
-            entwurf["entwurf"] = "\n".join(zeilen)
-            return r
+        if not treffer:
+            continue
+        alt = _glatt(zeile[2:])
+        eintraege = [b for b in entwurf["belege"] if isinstance(b, dict) and _glatt(b.get("aussage")) == alt]
+        if not eintraege:
+            continue
+        neu_zeile = zeile[: treffer.start()] + str(int(treffer.group(0)) + 7) + zeile[treffer.end() :]
+        zeilen[nr] = neu_zeile
+        for eintrag in eintraege:
+            eintrag["aussage"] = _glatt(neu_zeile[2:])
+        entwurf["entwurf"] = "\n".join(zeilen)
+        return r
     return None
 
 
@@ -441,7 +482,7 @@ KATALOG: tuple[Verfaelschung, ...] = (
         "krit-ueberweisung",
         "vollstaendigkeit_falsch",
         UEB,
-        "Pflichtfeld fehlt, Ergebnis meldet trotzdem „vollständig“",
+        "Pflichtfeld fehlt in Quelle und Parser, Ergebnis meldet trotzdem „vollständig“",
         _ueb_vollstaendigkeit,
     ),
     Verfaelschung(
@@ -607,7 +648,7 @@ KATALOG: tuple[Verfaelschung, ...] = (
         "krit-belegtreue",
         "zahl_nicht_im_diktat",
         BRIEF,
-        "Zahl im Entwurf anders als im Diktat",
+        "Zahl einer belegten Aussage anders als im Diktat (Satz und Eintrag in `belege`)",
         _beleg_zahl,
     ),
 )
