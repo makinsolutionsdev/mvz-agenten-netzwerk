@@ -5,11 +5,14 @@ mit erkennbar synthetischen Beispielantworten aus mock-daten.json, inklusive SSE
 die API (src/dashboard/api), sondern dient nur dazu, die Oberfläche ohne laufendes Netz anzusehen.
 
 Start (aus dem Repo-Verzeichnis):
-    python3 src/dashboard/static/dev/mock_server.py [--port 8099] [--leer] [--ohne-sse] [--fehler PFAD]
+    python3 src/dashboard/dev/mock_server.py [--port 8099] [--leer] [--ohne-sse] [--fehler PFAD] [--stoerung VON-BIS]
 
     --leer       leeres Netz: keine Fälle, keine Meldungen, alle Agenten ohne Lebenszeichen
     --ohne-sse   /api/stream antwortet mit 503 (die Oberfläche muss dann alle 5 s abfragen)
     --fehler     dieser API-Pfad antwortet mit 500, z. B. --fehler /api/queues
+    --stoerung   Datenquelle gestört zwischen VON und BIS Sekunden nach dem Start, z. B. --stoerung 20-45:
+                 /api/* antwortet mit 503, der SSE-Strom sendet das Ereignis "fehler" statt "update"
+    --alt        ältere API nachstellen: ohne engine, prozesse, ohne_zustand, reviews, X-Total-Count
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-STATIC_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 DATA_FILE = Path(__file__).resolve().parent / "mock-daten.json"
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -34,8 +37,14 @@ MIME = {
 STARTED = time.time()
 
 
-def load_data(leer: bool) -> dict:
+def load_data(leer: bool, alt: bool = False) -> dict:
     data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    if alt:
+        data["overview"].pop("engine", None)
+        data["overview"].pop("prozesse", None)
+        data["overview"]["cases"].pop("ohne_zustand", None)
+        for trace in data["traces"].values():
+            trace.pop("reviews", None)
     if not leer:
         return data
     for agent in data["agents"]:
@@ -52,7 +61,9 @@ def load_data(leer: bool) -> dict:
         )
     data["overview"].update(
         agents={"gesamt": len(data["agents"]), "aktiv": 0, "stub": 0, "ausgefallen": len(data["agents"])},
-        cases={"gesamt": 0, "je_status": {}},
+        cases={"gesamt": 0, "je_status": {}, "ohne_zustand": 0},
+        engine={"aktiv": False, "alter_s": None},
+        prozesse={"gesamt": 8, "aktiv": 0, "ausgefallen": sorted({a["group"] for a in data["agents"]})},
         kosten={"spent_usd": 0.0, "budget_usd": 5.0, "share": 0.0, "level": "normal"},
         dlq=0,
         offene_freigaben=0,
@@ -116,22 +127,36 @@ class Handler(BaseHTTPRequestHandler):
     data: dict = {}
     ohne_sse = False
     fehler = ""
+    alt = False
+    stoerung: tuple[float, float] | None = None
+
+    def gestoert(self) -> bool:
+        if self.stoerung is None:
+            return False
+        return self.stoerung[0] <= time.time() - STARTED < self.stoerung[1]
 
     def log_message(self, format, *args):  # noqa: A002 - Signatur der Basisklasse
         pass
 
-    def send_body(self, status: int, body: bytes, content_type: str) -> None:
+    def send_body(self, status: int, body: bytes, content_type: str, total: int | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        if total is not None and not self.alt:
+            self.send_header("X-Total-Count", str(total))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
-    def send_json(self, payload, status: int = 200) -> None:
-        body = json.dumps(real_times(payload, time.time()), ensure_ascii=False).encode("utf-8")
-        self.send_body(status, body, MIME[".json"])
+    def send_json(self, payload, status: int = 200, total: int | None = None, now: float = STARTED) -> None:
+        # Zeitstempel beziehen sich auf den Serverstart und bleiben dann fest (wie echte Einträge);
+        # nur Lebenszeichen der Agenten laufen mit der Uhr mit.
+        body = json.dumps(real_times(payload, now), ensure_ascii=False).encode("utf-8")
+        self.send_body(status, body, MIME[".json"], total)
+
+    def send_list(self, rows: list, query: dict) -> None:
+        self.send_json(limited(rows, query), total=len(rows))
 
     def overview(self) -> dict:
         overview = copy.deepcopy(self.data["overview"])
@@ -148,6 +173,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/api/"):
             if self.fehler and path == self.fehler:
                 self.send_json({"detail": "synthetischer Fehler des Mock-Servers"}, 500)
+            elif self.gestoert() and path not in ("/api/health", "/api/stream"):
+                self.send_json(
+                    {"detail": "Datenquelle nicht lesbar (synthetische Störung des Mock-Servers)"}, 503
+                )
             else:
                 self.api(path, query)
         else:
@@ -167,14 +196,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/overview":
             self.send_json(self.overview())
         elif path == "/api/agents":
-            self.send_json(data["agents"])
+            self.send_json(data["agents"], now=time.time())
         elif path == "/api/cases/summary":
             self.send_json(data["cases_summary"])
         elif path == "/api/cases":
             rows = filtered(
                 data["cases"], query, {"status": "status", "playbook": "playbook", "type": "type"}
             )
-            self.send_json(limited(rows, query))
+            self.send_list(rows, query)
         elif path.startswith("/api/trace/"):
             wanted = path[len("/api/trace/") :]
             for case_id, trace in data["traces"].items():
@@ -187,13 +216,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/costs":
             self.send_json(data["costs"])
         elif path == "/api/dlq":
-            self.send_json(limited(data["dlq"], query))
+            self.send_list(data["dlq"], query)
         elif path == "/api/reviews":
-            self.send_json(limited(filtered(data["reviews"], query, {"status": "status"}), query))
+            self.send_list(filtered(data["reviews"], query, {"status": "status"}), query)
         elif path == "/api/decisions":
-            self.send_json(limited(data["decisions"], query))
+            self.send_list(data["decisions"], query)
         elif path == "/api/alerts":
-            self.send_json(limited(data["alerts"], query))
+            self.send_list(data["alerts"], query)
         elif path == "/api/stream":
             self.stream()
         else:
@@ -213,8 +242,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.wfile.write(b": verbunden\n\n")
             while not self.server.stopping:  # type: ignore[attr-defined]
-                body = json.dumps(real_times(self.overview(), time.time()), ensure_ascii=False)
-                self.wfile.write(f"event: update\ndata: {body}\n\n".encode())
+                if self.gestoert():
+                    self.wfile.write(b": fehler MockStoerung\n\n")
+                    self.wfile.write('event: fehler\ndata: {"fehler": "synthetische Störung"}\n\n'.encode())
+                else:
+                    body = json.dumps(real_times(self.overview(), time.time()), ensure_ascii=False)
+                    self.wfile.write(f"event: update\ndata: {body}\n\n".encode())
                 if time.time() - last_comment >= 15:
                     self.wfile.write(b": ping\n\n")
                     last_comment = time.time()
@@ -232,11 +265,19 @@ def main() -> None:
     parser.add_argument("--leer", action="store_true", help="leeres Netz zeigen")
     parser.add_argument("--ohne-sse", action="store_true", help="/api/stream antwortet mit 503")
     parser.add_argument("--fehler", default="", help="API-Pfad, der mit 500 antwortet")
+    parser.add_argument(
+        "--stoerung", default="", help="VON-BIS in Sekunden nach dem Start: Datenquelle gestört"
+    )
+    parser.add_argument("--alt", action="store_true", help="ältere API ohne die Felder des Nachtrags")
     args = parser.parse_args()
 
-    Handler.data = load_data(args.leer)
+    Handler.data = load_data(args.leer, args.alt)
     Handler.ohne_sse = args.ohne_sse
     Handler.fehler = args.fehler
+    Handler.alt = args.alt
+    if args.stoerung:
+        von, bis = args.stoerung.split("-")
+        Handler.stoerung = (float(von), float(bis))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.daemon_threads = True
     server.stopping = False  # type: ignore[attr-defined]

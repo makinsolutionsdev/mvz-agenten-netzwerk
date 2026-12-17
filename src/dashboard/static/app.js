@@ -14,6 +14,8 @@
   var SSE_SILENCE_MS = 10000; // Vertrag: alle 2 s ein update; länger still heißt ausgefallen
   var SSE_RETRY_MS = 15000;
   var LIMITS = ["50", "100", "200", "500"];
+  var FAILURE_TTL_MS = 15000; // so lange gilt ein gescheiterter Teilbereich ohne neuen Versuch als gestört
+  var ALERT_WINDOW_S = 600; // Übersicht zählt Meldungen der letzten 10 Minuten (Echtzeit)
 
   var GROUPS = ["fallstrom", "eingang", "ueberweisung", "arztbrief", "abrechnung", "kritiker", "betrieb", "datenschutz"];
   var GROUP_LABEL = {
@@ -34,7 +36,7 @@
     startet: { kind: "info", sym: "…", label: "startet" },
     gedrosselt: { kind: "warn", sym: "◐", label: "gedrosselt" },
     wiederholt: { kind: "warn", sym: "↻", label: "wiederholt" },
-    gestoppt: { kind: "idle", sym: "■", label: "gestoppt" },
+    gestoppt: { kind: "idle", sym: "■", label: "gestoppt (sauber beendet)" },
     ausgefallen: { kind: "bad", sym: "✕", label: "ausgefallen" },
     "kein Lebenszeichen": { kind: "bad", sym: "▲", label: "kein Lebenszeichen" },
   };
@@ -194,9 +196,9 @@
     if (n < 60000) return nf1.format(n / 1000) + " s";
     return fmtSpan(n / 1000);
   }
-  function relText(deltaMs) {
+  function relText(deltaMs, future) {
     var s = deltaMs / 1000;
-    if (Math.abs(s) < 5) return "gerade eben";
+    if (Math.abs(s) < 5 || (s < 0 && !future)) return "gerade eben";
     return s > 0 ? "vor " + fmtSpan(s) : "in " + fmtSpan(s);
   }
   function parseSim(v) {
@@ -217,16 +219,16 @@
     return el;
   }
   /* Simulierte Zeit (ISO-Text): relativ zur aktuellen Sim-Zeit, exakter Wert im Tooltip. */
-  function timeSim(v) {
+  function timeSim(v, future) {
     var ms = parseSim(v);
     if (ms === null) return h("span", { class: "muted", text: v ? str(v) : "–" });
-    var el = h("time", { "data-sim": ms, title: dfSim.format(new Date(ms)) + " UTC (simulierte Zeit)" });
-    el.textContent = simText(ms);
+    var el = h("time", { "data-sim": ms, "data-future": future ? "1" : null, title: dfSim.format(new Date(ms)) + " UTC (simulierte Zeit)" });
+    el.textContent = simText(ms, future);
     return el;
   }
-  function simText(ms) {
+  function simText(ms, future) {
     if (state.simNow === null) return dfSim.format(new Date(ms));
-    return relText(state.simNow - ms) + " (sim)";
+    return relText(state.simNow - ms, future) + " (sim)";
   }
   function tickTimes() {
     var now = Date.now();
@@ -234,7 +236,7 @@
       el.textContent = relText(now - Number(el.getAttribute("data-real")) * 1000);
     });
     document.querySelectorAll("time[data-sim]").forEach(function (el) {
-      el.textContent = simText(Number(el.getAttribute("data-sim")));
+      el.textContent = simText(Number(el.getAttribute("data-sim")), el.hasAttribute("data-future"));
     });
     if (state.lastOk) byId("last-ok").textContent = "Letzte Antwort der API: " + dfClock.format(state.lastOk) + ".";
   }
@@ -257,7 +259,7 @@
     return h("div", { class: "notice k-" + kind, role: kind === "bad" ? "alert" : "status", text: text });
   }
   function section(title, hint) {
-    var head = h("div", { class: "sec-head" }, h("h2", { text: title }), hint ? h("span", { class: "sec-hint", text: hint }) : null);
+    var head = h("div", { class: "sec-head" }, h("h2", { text: title }), hint ? h("span", { class: "sec-hint" }, hint) : null);
     var sec = h("section", { class: "sec" }, head);
     for (var i = 2; i < arguments.length; i++) append(sec, arguments[i]);
     return sec;
@@ -323,8 +325,12 @@
       { class: "table-wrap", role: "region", "aria-label": caption, tabindex: "0" },
       h("table", null, h("caption", { class: "sr", text: caption }), h("thead", null, thead), tbody)
     );
+    var total = num(opts.total);
+    if (total !== null) {
+      return [wrap, h("p", { class: "table-note", text: total > rows.length ? "Angezeigt: die neuesten " + fmtInt(rows.length) + " von " + fmtInt(total) + "." : fmtInt(total) + " Einträge, alle angezeigt." })];
+    }
     if (opts.limit && rows.length >= Number(opts.limit)) {
-      return [wrap, h("p", { class: "table-note", text: "Angezeigt sind die neuesten " + fmtInt(opts.limit) + " Einträge (Obergrenze der Abfrage)." })];
+      return [wrap, h("p", { class: "table-note", text: "Angezeigt sind die neuesten " + fmtInt(opts.limit) + " Einträge (Obergrenze der Abfrage; die API nennt keine Gesamtzahl)." })];
     }
     return wrap;
   }
@@ -356,9 +362,39 @@
   var state = {
     overview: null,
     simNow: null, // ms, aus dem letzten /api/overview
-    conn: "verbinde",
+    conn: "verbinde", // Transport: verbinde | live | poll | down | fehler
+    shown: "verbinde", // was der Chip zeigt (zusätzlich: gestoert)
+    sseFehler: null, // Kurztext aus dem SSE-Ereignis "fehler"
     lastOk: null,
   };
+  var failing = {}; // Pfad ohne Query -> { text, at }: Teilbereiche, die mit HTTP 5xx scheitern
+
+  function pathKey(path) {
+    var i = path.indexOf("?");
+    return i < 0 ? path : path.slice(0, i);
+  }
+  function noteFailure(path, text) {
+    failing[pathKey(path)] = { text: text, at: Date.now() };
+    syncConn();
+  }
+  function clearFailure(path) {
+    if (failing[pathKey(path)]) {
+      delete failing[pathKey(path)];
+      syncConn();
+    }
+  }
+  function activeFailures() {
+    var now = Date.now();
+    return Object.keys(failing)
+      .filter(function (k) {
+        if (now - failing[k].at < FAILURE_TTL_MS) return true;
+        delete failing[k];
+        return false;
+      })
+      .map(function (k) {
+        return failing[k].text;
+      });
+  }
   var cur = null; // aktuelle Ansicht
 
   // ---------------------------------------------------------------- Anfragen
@@ -378,7 +414,8 @@
   }
 
   /* Nur GET. Bricht nach REQUEST_TIMEOUT_MS ab oder wenn die Ansicht verlassen wird. */
-  function getJson(path, signal) {
+  function getJson(path, signal, withTotal) {
+    var total = null;
     var ctl = new AbortController();
     var timedOut = false;
     var timer = setTimeout(function () {
@@ -395,12 +432,14 @@
     return fetch(path, { method: "GET", headers: { Accept: "application/json" }, cache: "no-store", signal: ctl.signal })
       .then(function (res) {
         if (!res.ok) throw new HttpError(res.status, path);
+        total = num(res.headers.get("X-Total-Count"));
         return res.json();
       })
       .then(
         function (data) {
           state.lastOk = new Date();
-          return data;
+          clearFailure(path);
+          return withTotal ? { rows: data, total: total } : data;
         },
         function (e) {
           var err = e;
@@ -408,7 +447,10 @@
             err = new Error("timeout");
             err.name = "TimeoutError";
           }
-          if (!(signal && signal.aborted)) err.text = errText(err, path);
+          if (!(signal && signal.aborted)) {
+            err.text = errText(err, path);
+            if (err.name === "HttpError" && err.status >= 500) noteFailure(path, err.text);
+          }
           throw err;
         }
       )
@@ -419,8 +461,8 @@
   }
 
   /* Teil einer Ansicht: Ein Fehler betrifft nur diesen Teil, nicht die ganze Ansicht. */
-  function part(path, signal) {
-    return getJson(path, signal).then(
+  function part(path, signal, withTotal) {
+    return getJson(path, signal, withTotal).then(
       function (data) {
         return { ok: true, data: data };
       },
@@ -492,10 +534,22 @@
     poll: { kind: "warn", sym: "◐", label: "SSE aus – Abfrage alle 5 s" },
     down: { kind: "bad", sym: "✕", label: "API nicht erreichbar" },
     fehler: { kind: "bad", sym: "✕", label: "API meldet Fehler" },
+    gestoert: { kind: "bad", sym: "✕", label: "verbunden, Datenquelle gestört" },
   };
+  /* Solange die API eine Störung meldet (SSE-Ereignis "fehler" oder ein Teilbereich mit HTTP 5xx),
+     sagt der Chip nicht "live", auch wenn die Verbindung selbst steht. */
+  function shownConn() {
+    if ((state.conn === "live" || state.conn === "poll") && (state.sseFehler || activeFailures().length)) return "gestoert";
+    return state.conn;
+  }
   function setConn(name) {
-    if (state.conn === name) return;
     state.conn = name;
+    syncConn();
+  }
+  function syncConn() {
+    var name = shownConn();
+    if (state.shown === name) return;
+    state.shown = name;
     var def = CONN[name];
     var chip = byId("chip-conn");
     chip.className = "chip k-" + def.kind;
@@ -512,12 +566,35 @@
     title: "Übersicht",
     sub: "Ist das Netz gesund? Kennzahlen aus /api/overview, auffällige Agenten und letzte Meldungen.",
     load: function (v, signal) {
-      return Promise.all([part("/api/agents", signal), part(query("/api/alerts", { limit: 8 }), signal)]).then(function (r) {
-        return { ov: state.overview, conn: state.conn, agents: r[0], alerts: r[1] };
+      return Promise.all([part("/api/agents", signal), part(query("/api/alerts", { limit: 50 }), signal, true)]).then(function (r) {
+        var alerts = r[1].ok ? { ok: true, data: r[1].data.rows, total: r[1].data.total } : r[1];
+        var recent = { n: 0, laut: 0 };
+        if (alerts.ok) {
+          var now = Date.now() / 1000;
+          asList(alerts.data).forEach(function (a) {
+            var ts = num(a.ts_real);
+            if (ts === null || now - ts > ALERT_WINDOW_S) return;
+            recent.n++;
+            var k = alertDef(a).kind;
+            if (k === "warn" || k === "bad") recent.laut++;
+          });
+        }
+        return { ov: state.overview, conn: shownConn(), sseFehler: state.sseFehler, failures: activeFailures(), agents: r[0], alerts: alerts, recent: recent };
       });
+    },
+    /* Was sich nur durch Zeitablauf ändert (Sim-Zeit, Alter der Lebenszeichen), löst keinen Neuaufbau aus. */
+    stable: function (d) {
+      var ov = d.ov ? Object.assign({}, d.ov, { sim_time: null }) : null;
+      if (ov && ov.engine && typeof ov.engine === "object") ov.engine = Object.assign({}, ov.engine, { alter_s: null });
+      return Object.assign({}, d, { ov: ov, agents: d.agents.ok ? { ok: true, data: stripAges(d.agents.data) } : d.agents });
+    },
+    patch: function (content, d) {
+      var el = content.querySelector("[data-engine-age]");
+      if (el && d.ov) el.textContent = engineAgeText(asObj(d.ov.engine));
     },
     render: function (root, d) {
       if (!d.ov) {
+        if (d.conn !== "live" && d.conn !== "verbinde" && d.conn !== "poll") root.appendChild(notice("bad", "Störung: " + CONN[d.conn].label + "."));
         root.appendChild(empty("Noch keine Kennzahlen empfangen (/api/overview)."));
       } else {
         renderOverview(root, d);
@@ -559,40 +636,64 @@
       cols.appendChild(
         section(
           "Letzte Meldungen",
-          null,
+          d.alerts.ok ? [fmtInt(d.recent.n) + (d.recent.n >= 50 ? " oder mehr" : "") + " in den letzten 10 min · ", h("a", { href: "#/meldungen", text: "alle anzeigen" })] : null,
           !d.alerts.ok
             ? partError(d.alerts, "Die Meldungen")
             : asList(d.alerts.data).length
               ? h(
                   "ul",
                   { class: "plain" },
-                  asList(d.alerts.data).map(function (a) {
+                  asList(d.alerts.data)
+                    .slice(0, 8)
+                    .map(function (a) {
                     var data = asObj(a.data);
                     return h(
                       "li",
                       { class: "line" },
-                      alertBadge(data.art),
+                      alertBadge(a),
                       mono(a.agent),
                       h("span", { class: "grow clip", title: alertText(data), text: alertText(data) }),
                       timeReal(a.ts_real)
                     );
                   })
                 )
-              : empty("Noch keine Meldungen (ops.alert).")
+              : empty("Noch keine Meldungen (Betriebsmeldungen, Neustarts, ausbleibende Lebenszeichen).")
         )
       );
       root.appendChild(cols);
     },
   };
 
-  function alertBadge(art) {
-    var a = str(art);
-    return h("span", { class: "badge k-" + (ALERT_KIND[a] || "info") }, h("span", { class: "sym", "aria-hidden": "true", text: "!" }), a || "Meldung");
+  /* Meldung aus dem Audit: art = ops.alert | agent.restarted | agent.stale; bei ops.alert steht die
+     eigentliche Art in data.art. Ältere API ohne art: wie ops.alert behandeln. */
+  function alertDef(a) {
+    var art = str(a && a.art);
+    var sub = str(asObj(a && a.data).art);
+    if (art === "agent.restarted") return { kind: "warn", sym: "↻", label: "Neustart" };
+    if (art === "agent.stale") return { kind: "bad", sym: "▲", label: "kein Lebenszeichen" };
+    if (art && art !== "ops.alert") return { kind: "info", sym: "!", label: art };
+    return { kind: ALERT_KIND[sub] || "info", sym: "!", label: sub || "Meldung" };
+  }
+  function alertBadge(a) {
+    return badge(alertDef(a));
+  }
+  function stripAges(list) {
+    return asList(list).map(function (a) {
+      return Object.assign({}, a, { age_s: null, last_seen_real: null });
+    });
+  }
+  function engineAgeText(eng) {
+    var age = num(eng.alter_s);
+    if (eng.aktiv === true) return age === null ? "Lebenszeichen frisch" : "Lebenszeichen vor " + fmtSpan(age);
+    if (eng.aktiv === false) return age === null ? "noch nie ein Lebenszeichen" : "kein Lebenszeichen seit " + fmtSpan(age);
+    return "die API liefert dieses Feld nicht";
   }
   function alertText(data) {
+    // data hat die Form des Audit-Eintrags; nichts davon ist garantiert. Leere Felder und die
+    // Strom-Kennung bleiben weg, der Rest erscheint als "schlüssel: wert".
     return Object.keys(data)
       .filter(function (k) {
-        return k !== "art";
+        return k !== "art" && k !== "stream_id" && data[k] !== null && data[k] !== "" && data[k] !== undefined;
       })
       .map(function (k) {
         return k + ": " + str(data[k]);
@@ -610,9 +711,46 @@
 
     // Befund in einer Zeile. Reine Anzeige der gelieferten Werte, keine eigene Bewertung.
     var issues = [];
+    var eng = ov.engine && typeof ov.engine === "object" ? ov.engine : null;
+    var proc = ov.prozesse && typeof ov.prozesse === "object" ? ov.prozesse : null;
+    var procOut = proc ? asList(proc.ausgefallen) : [];
+    var ohne = num(cases.ohne_zustand);
     if (d.conn === "down") issues.push(["bad", "API nicht erreichbar – Stand kann veraltet sein"]);
     if (d.conn === "fehler") issues.push(["bad", "API meldet einen Fehler – Stand kann veraltet sein"]);
-    if (num(ag.ausgefallen) > 0) issues.push(["bad", fmtInt(ag.ausgefallen) + " Agent(en) nicht aktiv (ausgefallen oder ohne Lebenszeichen)"]);
+    if (d.sseFehler) issues.push(["bad", "API kann ihre Datenquelle nicht lesen (" + d.sseFehler + ") – Stand kann veraltet sein"]);
+    asList(d.failures).forEach(function (text) {
+      issues.push(["bad", "Teilbereich nicht lesbar: " + text]);
+    });
+    if (!d.agents.ok && !asList(d.failures).length && d.conn !== "down") issues.push(["bad", "Agentenliste nicht lesbar"]);
+    if (!d.alerts.ok && !asList(d.failures).length && d.conn !== "down") issues.push(["bad", "Meldungen nicht lesbar"]);
+    if (eng && eng.aktiv === false) issues.push(["bad", "Engine: " + engineAgeText(eng)]);
+    if (procOut.length)
+      issues.push([
+        "bad",
+        "Prozess ohne Lebenszeichen: " +
+          procOut
+            .map(function (g) {
+              return GROUP_LABEL[g] || str(g);
+            })
+            .join(", "),
+      ]);
+    var agentList = d.agents.ok ? asList(d.agents.data) : [];
+    if (agentList.length) {
+      // Aus der Liste: sauber gestoppte Agenten sind kein Ausfall.
+      var badN = agentList.filter(function (a) {
+        return (AGENT_STATUS[a.status] || {}).kind === "bad";
+      }).length;
+      var stopped = agentList.filter(function (a) {
+        return a.status === "gestoppt";
+      }).length;
+      if (badN) issues.push(["bad", fmtInt(badN) + " Agent(en) ausgefallen oder ohne Lebenszeichen", "#/agenten"]);
+      if (stopped) issues.push(["info", fmtInt(stopped) + " Agent(en) gestoppt", "#/agenten"]);
+    } else if (num(ag.ausgefallen) > 0) {
+      issues.push(["bad", fmtInt(ag.ausgefallen) + " Agent(en) nicht aktiv (ausgefallen, gestoppt oder ohne Lebenszeichen)", "#/agenten"]);
+    }
+    if (ohne > 0) issues.push(["warn", fmtInt(ohne) + " Fall/Fälle ohne Zustand (von der Engine noch nicht übernommen)"]);
+    if (d.recent.laut > 0) issues.push(["warn", fmtInt(d.recent.laut) + " Warn- oder Ausfallmeldung(en) in den letzten 10 min", "#/meldungen"]);
+    else if (d.recent.n > 0) issues.push(["info", fmtInt(d.recent.n) + " Meldung(en) in den letzten 10 min", "#/meldungen"]);
     if (kosten.level === "stopp" && num(kosten.spent_usd) === null) issues.push(["bad", "Budgetzähler nicht lesbar"]);
     if (kosten.level === "stopp") issues.push(["bad", "Budget-Stopp: keine Modellaufrufe mehr"]);
     if (kosten.level === "drossel") issues.push(["warn", "Budget-Drossel aktiv"]);
@@ -638,10 +776,14 @@
             "ul",
             { class: "verdict-list" },
             issues.map(function (i) {
-              return h("li", { class: "k-" + i[0], text: i[1] });
+              return h("li", { class: "k-" + i[0] }, i[2] ? h("a", { href: i[2], text: i[1] }) : i[1]);
             })
           )
-        : h("span", { text: "Kein Ausfall, Budget normal, keine Backpressure, Dead Letter leer." })
+        : h("span", {
+            text:
+              "Kein Ausfall, Budget normal, keine Backpressure, Dead Letter leer, keine Meldung in den letzten 10 min." +
+              (eng && proc ? "" : " Engine und Prozesse: unbekannt (die API liefert die Felder nicht)."),
+          })
     );
     root.appendChild(verdict);
 
@@ -656,7 +798,37 @@
       )
     );
     tiles.appendChild(
-      tile("Fälle gesamt", fmtInt(cases.gesamt), [fmtInt(ov.cases_per_hour), " Fälle/h · Zeitfaktor ×", fmtInt(ov.time_factor)])
+      tile(
+        "Engine",
+        eng ? badge(eng.aktiv ? { kind: "ok", sym: "●", label: "aktiv" } : { kind: "bad", sym: "▲", label: "kein Lebenszeichen" }) : tag("unbekannt"),
+        h("span", { "data-engine-age": "1", text: engineAgeText(eng || {}) }),
+        eng && eng.aktiv === false ? "bad" : null
+      )
+    );
+    tiles.appendChild(
+      tile(
+        "Prozesse der Gruppen",
+        proc ? [fmtInt(proc.aktiv), h("small", { text: " / " + fmtInt(proc.gesamt) })] : tag("unbekannt"),
+        !proc
+          ? "die API liefert dieses Feld nicht"
+          : procOut.length
+            ? "ohne Lebenszeichen: " +
+              procOut
+                .map(function (g) {
+                  return GROUP_LABEL[g] || str(g);
+                })
+                .join(", ")
+            : "alle aktiv",
+        procOut.length ? "bad" : null
+      )
+    );
+    tiles.appendChild(
+      tile(
+        "Fälle gesamt",
+        fmtInt(cases.gesamt),
+        [fmtInt(ov.cases_per_hour), " Fälle/h · Zeitfaktor ×", fmtInt(ov.time_factor), h("span", { class: "tile-row", text: "ohne Zustand: " + (ohne === null ? "unbekannt" : fmtInt(ohne)) })],
+        ohne > 0 ? "warn" : null
+      )
     );
     tiles.appendChild(
       tile(
@@ -752,6 +924,19 @@
     load: function (v, signal) {
       return getJson("/api/agents", signal);
     },
+    stable: function (data) {
+      return Array.isArray(data) ? stripAges(data) : data;
+    },
+    patch: function (content, data) {
+      var byName = {};
+      asList(data).forEach(function (a) {
+        byName[str(a.agent)] = a;
+      });
+      content.querySelectorAll("td[data-age-of]").forEach(function (td) {
+        var a = byName[td.getAttribute("data-age-of")];
+        if (a) td.replaceChildren(ageCell(a));
+      });
+    },
     render: function (root, data, v) {
       var agents = asList(data);
       if (!agents.length) {
@@ -844,22 +1029,22 @@
     var k = (AGENT_STATUS[a.status] || { kind: "warn" }).kind;
     return k === "bad" || k === "warn" || num(a.errors) > 0;
   }
+  function ageCell(a) {
+    var age = num(a.age_s);
+    var seen = num(a.last_seen_real);
+    if (age === null && !(seen > 0)) return h("span", { class: "muted", text: "nie" });
+    return h("span", {
+      title: seen > 0 ? "Letztes Lebenszeichen: " + dfLocal.format(new Date(seen * 1000)) + " (Echtzeit)" : "Zeitpunkt unbekannt",
+      text: age === null ? relText(Date.now() - seen * 1000) : "vor " + fmtSpan(age),
+    });
+  }
   function agentRow(a) {
     var def = AGENT_STATUS[a.status];
     var kind = def ? def.kind : "idle";
-    var age = num(a.age_s);
-    var seen = num(a.last_seen_real);
-    var ageCell =
-      age === null && !(seen > 0)
-        ? h("span", { class: "muted", text: "nie" })
-        : h("span", {
-            title: seen > 0 ? "Letztes Lebenszeichen: " + dfLocal.format(new Date(seen * 1000)) + " (Echtzeit)" : "Zeitpunkt unbekannt",
-            text: age === null ? relText(Date.now() - seen * 1000) : "vor " + fmtSpan(age),
-          });
     var detail = str(a.detail).replace(/^\[Stub\]\s*/, "");
     return h(
       "tr",
-      { class: kind === "bad" ? "row-bad" : kind === "warn" ? "row-warn" : null },
+      { class: kind === "bad" ? "row-bad" : kind === "warn" ? "row-warn" : a.status === "gestoppt" ? "row-idle" : null },
       h("td", null, badge(def, a.status)),
       h(
         "td",
@@ -871,7 +1056,7 @@
       h("td", { class: "num" + (num(a.restarts) > 0 ? " hl-warn" : ""), text: fmtInt(a.restarts) }),
       h("td", { class: "num", text: fmtInt(a.processed) }),
       h("td", { class: "num" + (num(a.errors) > 0 ? " hl-bad" : ""), text: fmtInt(a.errors) }),
-      h("td", { class: "num" }, ageCell),
+      h("td", { class: "num", "data-age-of": str(a.agent) }, ageCell(a)),
       h("td", { class: "num" + (num(a.backlog) > 0 ? "" : " muted"), text: fmtInt(a.backlog) }),
       h("td", { class: "clip-cell", title: detail }, detail || h("span", { class: "muted", text: "–" }))
     );
@@ -927,9 +1112,10 @@
       var p = v.args.params;
       return Promise.all([
         part("/api/cases/summary", signal),
-        part(query("/api/cases", { status: p.status, playbook: p.playbook, type: p.type, limit: p.limit || "50" }), signal),
+        part(query("/api/cases", { status: p.status, playbook: p.playbook, type: p.type, limit: p.limit || "50" }), signal, true),
       ]).then(function (r) {
-        return { summary: r[0], cases: r[1], limit: p.limit || "50" };
+        var cases = r[1].ok ? { ok: true, data: r[1].data.rows, total: r[1].data.total } : r[1];
+        return { summary: r[0], cases: cases, limit: p.limit || "50" };
       });
     },
     render: function (root, d, v) {
@@ -986,7 +1172,7 @@
                   { label: "Geändert", num: true, cell: function (c) { return timeReal(c.updated_real); } },
                 ],
                 asList(d.cases.data),
-                { empty: active.length ? "Kein Fall passt zu diesem Filter." : "Noch keine Fälle im Netz.", limit: d.limit }
+                { empty: active.length ? "Kein Fall passt zu diesem Filter." : "Noch keine Fälle im Netz.", limit: d.limit, total: d.cases.total }
               )
         )
       );
@@ -1113,7 +1299,7 @@
           ["Detail", str(s.detail)],
           ["Erstellt", timeSim(c.created_sim)],
           ["Geändert", s.updated_real ? timeReal(s.updated_real) : ""],
-          s.deadline_sim ? ["Frist", timeSim(s.deadline_sim)] : null,
+          s.deadline_sim ? ["Frist", timeSim(s.deadline_sim, true)] : null,
         ]),
         untrusted("payload", "Fallinhalt (payload) – nicht vertrauenswürdige Daten, als Text dargestellt", c.payload)
       )
@@ -1211,21 +1397,29 @@
       )
     );
 
-    var r = t.review;
+    // reviews kommt aufsteigend (älteste zuerst); gezeigt wird der neueste zuerst. Ältere API liefert nur review.
+    var revs = Array.isArray(t.reviews) ? t.reviews.slice().reverse() : t.review && typeof t.review === "object" ? [t.review] : [];
     root.appendChild(
       section(
         "Freigabe",
-        null,
-        r && typeof r === "object"
-          ? kv([
-              ["Status", badge(REVIEW_STATUS[r.status], r.status)],
-              ["Grund", str(r.reason)],
-              ["Zusammenfassung", str(r.summary)],
-              ["Entschieden von", str(r.decided_by)],
-              ["Notiz", str(r.decision_note)],
-              ["Angelegt", timeSim(r.created_sim)],
-              ["Entschieden", r.decided_real ? timeReal(r.decided_real) : ""],
-            ])
+        revs.length > 1 ? fmtInt(revs.length) + " Einträge, neuester zuerst" : null,
+        revs.length
+          ? revs.map(function (r, i) {
+              r = asObj(r);
+              return h(
+                "div",
+                { class: "review" },
+                kv([
+                  ["Status", [badge(REVIEW_STATUS[r.status], r.status), revs.length > 1 && i === 0 ? h("span", { class: "muted", text: " neuester Eintrag" }) : null]],
+                  ["Grund", str(r.reason)],
+                  ["Zusammenfassung", str(r.summary)],
+                  ["Entschieden von", str(r.decided_by)],
+                  ["Notiz", str(r.decision_note)],
+                  ["Angelegt", timeSim(r.created_sim)],
+                  ["Entschieden", r.decided_real ? timeReal(r.decided_real) : ""],
+                ])
+              );
+            })
           : empty("Für diesen Fall gibt es keine Freigabe.")
       )
     );
@@ -1379,8 +1573,8 @@
     sync: limitSync,
     load: function (v, signal) {
       var limit = v.args.params.limit || "50";
-      return getJson(query("/api/dlq", { limit: limit }), signal).then(function (rows) {
-        return { rows: rows, limit: limit };
+      return getJson(query("/api/dlq", { limit: limit }), signal, true).then(function (r) {
+        return { rows: r.rows, total: r.total, limit: limit };
       });
     },
     render: function (root, d) {
@@ -1398,7 +1592,7 @@
             { label: "Nachricht", cell: function (r) { return mono(r.msg_id); } },
           ],
           asList(d.rows),
-          { empty: "Dead Letter ist leer – kein Auftrag ist endgültig gescheitert.", limit: d.limit }
+          { empty: "Dead Letter ist leer – kein Auftrag ist endgültig gescheitert.", limit: d.limit, total: d.total }
         )
       );
     },
@@ -1428,8 +1622,8 @@
     load: function (v, signal) {
       var p = v.args.params;
       var limit = p.limit || "50";
-      return getJson(query("/api/reviews", { status: p.status, limit: limit }), signal).then(function (rows) {
-        return { rows: rows, limit: limit, filtered: !!p.status };
+      return getJson(query("/api/reviews", { status: p.status, limit: limit }), signal, true).then(function (r) {
+        return { rows: r.rows, total: r.total, limit: limit, filtered: !!p.status };
       });
     },
     render: function (root, d) {
@@ -1449,7 +1643,7 @@
             { label: "Entschieden", num: true, cell: function (r) { return r.decided_real ? timeReal(r.decided_real) : ""; } },
           ],
           asList(d.rows),
-          { empty: d.filtered ? "Keine Freigabe mit diesem Status." : "Noch keine Freigaben – bisher musste kein Mensch entscheiden.", limit: d.limit }
+          { empty: d.filtered ? "Keine Freigabe mit diesem Status." : "Noch keine Freigaben – bisher musste kein Mensch entscheiden.", limit: d.limit, total: d.total }
         )
       );
     },
@@ -1462,8 +1656,8 @@
     sync: limitSync,
     load: function (v, signal) {
       var limit = v.args.params.limit || "50";
-      return getJson(query("/api/decisions", { limit: limit }), signal).then(function (rows) {
-        return { rows: rows, limit: limit };
+      return getJson(query("/api/decisions", { limit: limit }), signal, true).then(function (r) {
+        return { rows: r.rows, total: r.total, limit: limit };
       });
     },
     render: function (root, d) {
@@ -1518,19 +1712,20 @@
         );
       });
       root.appendChild(list);
-      if (rows.length >= Number(d.limit)) root.appendChild(h("p", { class: "table-note", text: "Angezeigt sind die neuesten " + fmtInt(d.limit) + " Einträge." }));
+      if (num(d.total) !== null) root.appendChild(h("p", { class: "table-note", text: num(d.total) > rows.length ? "Angezeigt: die neuesten " + fmtInt(rows.length) + " von " + fmtInt(d.total) + "." : fmtInt(d.total) + " Einträge, alle angezeigt." }));
+      else if (rows.length >= Number(d.limit)) root.appendChild(h("p", { class: "table-note", text: "Angezeigt sind die neuesten " + fmtInt(d.limit) + " Einträge." }));
     },
   };
 
   views.meldungen = {
     title: "Meldungen",
-    sub: "Betriebsmeldungen (ops.alert) von Kosten-Wächter, Rate-Limiter und Watchdog.",
+    sub: "Aus dem Audit: Betriebsmeldungen (ops.alert), Neustarts (agent.restarted) und ausbleibende Lebenszeichen (agent.stale). Sie bleiben stehen.",
     toolbar: limitToolbar("meldungen"),
     sync: limitSync,
     load: function (v, signal) {
       var limit = v.args.params.limit || "50";
-      return getJson(query("/api/alerts", { limit: limit }), signal).then(function (rows) {
-        return { rows: rows, limit: limit };
+      return getJson(query("/api/alerts", { limit: limit }), signal, true).then(function (r) {
+        return { rows: r.rows, total: r.total, limit: limit };
       });
     },
     render: function (root, d) {
@@ -1540,12 +1735,13 @@
           "Meldungen",
           [
             { label: "Zeit", cell: function (r) { return timeReal(r.ts_real); } },
-            { label: "Art", cell: function (r) { return alertBadge(asObj(r.data).art); } },
+            { label: "Art", cell: function (r) { return alertBadge(r); } },
+            { label: "Quelle", cell: function (r) { return r.art ? mono(r.art) : ""; } },
             { label: "Agent", cell: function (r) { return mono(r.agent); } },
             { label: "Inhalt", cls: "wrap-cell", cell: function (r) { return alertText(asObj(r.data)); } },
           ],
           asList(d.rows),
-          { empty: "Noch keine Meldungen (ops.alert).", limit: d.limit }
+          { empty: "Noch keine Meldungen (Betriebsmeldungen, Neustarts, ausbleibende Lebenszeichen).", limit: d.limit, total: d.total }
         )
       );
     },
@@ -1657,12 +1853,15 @@
     p.then(
       function (data) {
         if (cur !== v || gen !== v.gen) return;
-        var sig = JSON.stringify(data);
+        var sig = JSON.stringify(v.def.stable ? v.def.stable(data) : data);
         showError(null);
         if (sig !== v.sig) {
           v.sig = sig;
           v.data = data;
           paint(v);
+        } else if (v.def.patch) {
+          v.data = data;
+          v.def.patch(byId("view-content"), data, v);
         }
       },
       function (e) {
@@ -1826,9 +2025,26 @@
       }
       lastSse = Date.now();
       state.lastOk = new Date();
+      state.sseFehler = null;
       stopPolling();
       onOverview(data);
       setConn("live");
+      refreshVisible();
+    });
+    // Die API lebt, kann aber ihre Quellen nicht lesen: sofort als Störung zeigen, nicht als "live".
+    source.addEventListener("fehler", function (ev) {
+      if (es !== source) return;
+      var text = "Quelle nicht lesbar";
+      try {
+        text = str(asObj(JSON.parse(ev.data)).fehler) || text;
+      } catch (e) {
+        /* Kurztext bleibt beim Standard */
+      }
+      lastSse = Date.now();
+      state.sseFehler = text.slice(0, 120);
+      stopPolling();
+      setConn("live");
+      syncConn();
       refreshVisible();
     });
     source.addEventListener("error", function () {
@@ -1837,6 +2053,7 @@
     });
   }
   function watchStream() {
+    syncConn(); // abgelaufene Störungen einzelner Teilbereiche fallen hier wieder heraus
     if (es && state.conn === "live" && Date.now() - lastSse > SSE_SILENCE_MS) dropStream();
   }
 

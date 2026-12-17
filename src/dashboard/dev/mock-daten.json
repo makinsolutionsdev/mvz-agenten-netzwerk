@@ -24,7 +24,19 @@
     "angelegt": 1,
     "ohne_playbook": 1,
     "blockiert": 1
-   }
+   },
+   "ohne_zustand": 1
+  },
+  "engine": {
+   "aktiv": true,
+   "alter_s": 1.2
+  },
+  "prozesse": {
+   "gesamt": 8,
+   "aktiv": 7,
+   "ausgefallen": [
+    "abrechnung"
+   ]
   },
   "kosten": {
    "spent_usd": 0.180226,
@@ -623,7 +635,7 @@
    "kind": "rule",
    "tier": null,
    "description": "Schreibt alle Ereignisse in den Audit-Trail",
-   "status": "bereit",
+   "status": "startet",
    "detail": "",
    "stub": false,
    "restarts": 0,
@@ -639,7 +651,7 @@
    "kind": "rule",
    "tier": null,
    "description": "Misst die Fachagenten gegen den Goldstandard",
-   "status": "startet",
+   "status": "gestoppt",
    "detail": "[Stub]",
    "stub": true,
    "restarts": 0,
@@ -1029,7 +1041,8 @@
     {"id": 3, "ts_real": -46, "ts_sim": "2031-03-03T22:06:00+00:00", "actor": "ds-pii-scanner", "action": "step.completed", "case_id": "UEB-000041", "trace_id": "syn000a1b2c3d4e00000", "detail": "{\"step\": \"1:ds-pii-scanner\", \"outcome\": \"ok\"}"},
     {"id": 4, "ts_real": -44, "ts_sim": "2031-03-03T22:09:00+00:00", "actor": "ueb-parser", "action": "step.completed", "case_id": "UEB-000041", "trace_id": "syn000a1b2c3d4e00000", "detail": "{\"step\": \"2:ueb-parser\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UEB-000042": {
    "case": {
@@ -1090,7 +1103,11 @@
     "decision_note": "",
     "created_sim": "2031-03-03T21:41:00+00:00",
     "decided_real": null
-   }
+   },
+   "reviews": [
+    {"case_id": "UEB-000042", "trace_id": "syn010a1b2c3d4e07919", "playbook": "ueberweisung_standard", "reason": "Datenschutzbefund", "summary": "Synthetische Zusammenfassung für die Freigabe <u>ohne</u> echtes Markup.", "status": "abgelehnt", "decided_by": "mensch-syn-02", "decision_note": "Früherer Eintrag (Beispiel)", "created_sim": "2031-03-03T21:41:00+00:00", "decided_real": -9000},
+    {"case_id": "UEB-000042", "trace_id": "syn010a1b2c3d4e07919", "playbook": "ueberweisung_standard", "reason": "Kritiker widerspricht", "summary": "Synthetische Zusammenfassung für die Freigabe <u>ohne</u> echtes Markup.", "status": "offen", "decided_by": "", "decision_note": "", "created_sim": "2031-03-03T21:41:00+00:00", "decided_real": null}
+   ]
   },
   "UEB-000043": {
    "case": {
@@ -1159,7 +1176,10 @@
     "decision_note": "",
     "created_sim": "2031-03-03T21:13:00+00:00",
     "decided_real": null
-   }
+   },
+   "reviews": [
+    {"case_id": "UEB-000043", "trace_id": "syn020a1b2c3d4e15838", "playbook": "arztbrief_standard", "reason": "Arztbrief braucht Freigabe", "summary": "Synthetische Zusammenfassung für die Freigabe <u>ohne</u> echtes Markup.", "status": "offen", "decided_by": "", "decision_note": "", "created_sim": "2031-03-03T21:13:00+00:00", "decided_real": null}
+   ]
   },
   "UEB-000044": {
    "case": {
@@ -1214,7 +1234,8 @@
     {"id": 29, "ts_real": -171, "ts_sim": "2031-03-03T20:30:00+00:00", "actor": "ueb-versand-kim-mock", "action": "step.completed", "case_id": "UEB-000044", "trace_id": "syn030a1b2c3d4e23757", "detail": "{\"step\": \"6:ueb-versand-kim-mock\", \"outcome\": \"ok\"}"},
     {"id": 30, "ts_real": -169, "ts_sim": "2031-03-03T20:33:00+00:00", "actor": "ueb-befund-ruecklauf", "action": "step.completed", "case_id": "UEB-000044", "trace_id": "syn030a1b2c3d4e23757", "detail": "{\"step\": \"7:ueb-befund-ruecklauf\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UEB-000045": {
    "case": {
@@ -1258,7 +1279,8 @@
     {"id": 34, "ts_real": -224, "ts_sim": "2031-03-03T19:41:00+00:00", "actor": "ueb-parser", "action": "step.completed", "case_id": "UEB-000045", "trace_id": "syn040a1b2c3d4e31676", "detail": "{\"step\": \"2:ueb-parser\", \"outcome\": \"ok\"}"},
     {"id": 35, "ts_real": -222, "ts_sim": "2031-03-03T19:44:00+00:00", "actor": "ueb-vollstaendigkeit", "action": "step.completed", "case_id": "UEB-000045", "trace_id": "syn040a1b2c3d4e31676", "detail": "{\"step\": \"3:ueb-vollstaendigkeit\", \"outcome\": \"fail\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "TRM-000111": {
    "case": {
@@ -1305,7 +1327,8 @@
     {"id": 40, "ts_real": -267, "ts_sim": "2031-03-03T19:07:00+00:00", "actor": "intake-router-standort", "action": "step.completed", "case_id": "TRM-000111", "trace_id": "syn050a1b2c3d4e39595", "detail": "{\"step\": \"3:intake-router-standort\", \"outcome\": \"ok\"}"},
     {"id": 41, "ts_real": -265, "ts_sim": "2031-03-03T19:10:00+00:00", "actor": "krit-eingang", "action": "step.completed", "case_id": "TRM-000111", "trace_id": "syn050a1b2c3d4e39595", "detail": "{\"step\": \"4:krit-eingang\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "TRM-000112": {
    "case": {
@@ -1352,7 +1375,8 @@
     {"id": 46, "ts_real": -312, "ts_sim": "2031-03-03T18:30:00+00:00", "actor": "intake-router-standort", "action": "step.completed", "case_id": "TRM-000112", "trace_id": "syn060a1b2c3d4e47514", "detail": "{\"step\": \"3:intake-router-standort\", \"outcome\": \"ok\"}"},
     {"id": 47, "ts_real": -310, "ts_sim": "2031-03-03T18:33:00+00:00", "actor": "krit-eingang", "action": "step.completed", "case_id": "TRM-000112", "trace_id": "syn060a1b2c3d4e47514", "detail": "{\"step\": \"4:krit-eingang\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "TRM-000113": {
    "case": {
@@ -1390,7 +1414,8 @@
     {"id": 49, "ts_real": -363, "ts_sim": "2031-03-03T17:44:00+00:00", "actor": "intake-klassifizierer", "action": "step.completed", "case_id": "TRM-000113", "trace_id": "syn070a1b2c3d4e55433", "detail": "{\"step\": \"0:intake-klassifizierer\", \"outcome\": \"ok\"}"},
     {"id": 50, "ts_real": -361, "ts_sim": "2031-03-03T17:47:00+00:00", "actor": "ds-pii-scanner", "action": "step.completed", "case_id": "TRM-000113", "trace_id": "syn070a1b2c3d4e55433", "detail": "{\"step\": \"1:ds-pii-scanner\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "ABR-000021": {
    "case": {
@@ -1450,7 +1475,8 @@
     {"id": 59, "ts_real": -394, "ts_sim": "2031-03-03T17:28:00+00:00", "actor": "abr-bericht", "action": "step.completed", "case_id": "ABR-000021", "trace_id": "syn080a1b2c3d4e63352", "detail": "{\"step\": \"7:abr-bericht\", \"outcome\": \"ok\"}"},
     {"id": 60, "ts_real": -392, "ts_sim": "2031-03-03T17:31:00+00:00", "actor": "krit-abrechnung", "action": "step.completed", "case_id": "ABR-000021", "trace_id": "syn080a1b2c3d4e63352", "detail": "{\"step\": \"8:krit-abrechnung\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "ABR-000022": {
    "case": {
@@ -1500,7 +1526,8 @@
     {"id": 65, "ts_real": -447, "ts_sim": "2031-03-03T16:39:00+00:00", "actor": "abr-doppelabrechnung", "action": "step.completed", "case_id": "ABR-000022", "trace_id": "syn090a1b2c3d4e71271", "detail": "{\"step\": \"3:abr-doppelabrechnung\", \"outcome\": \"ok\"}"},
     {"id": 66, "ts_real": -445, "ts_sim": "2031-03-03T16:42:00+00:00", "actor": "abr-ausschluesse", "action": "step.completed", "case_id": "ABR-000022", "trace_id": "syn090a1b2c3d4e71271", "detail": "{\"step\": \"4:abr-ausschluesse\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "ABR-000023": {
    "case": {
@@ -1550,7 +1577,10 @@
     "decision_note": "Beispielnotiz der Entscheidung",
     "created_sim": "2031-03-03T15:56:00+00:00",
     "decided_real": -465
-   }
+   },
+   "reviews": [
+    {"case_id": "ABR-000023", "trace_id": "syn100a1b2c3d4e79190", "playbook": "abrechnung_standard", "reason": "Datenschutzbefund", "summary": "Synthetische Zusammenfassung für die Freigabe <u>ohne</u> echtes Markup.", "status": "abgelehnt", "decided_by": "mensch-syn-01", "decision_note": "Beispielnotiz der Entscheidung", "created_sim": "2031-03-03T15:56:00+00:00", "decided_real": -465}
+   ]
   },
   "UEB-000046": {
    "case": {
@@ -1619,7 +1649,10 @@
     "decision_note": "Beispielnotiz der Entscheidung",
     "created_sim": "2031-03-03T15:40:00+00:00",
     "decided_real": -510
-   }
+   },
+   "reviews": [
+    {"case_id": "UEB-000046", "trace_id": "syn110a1b2c3d4e87109", "playbook": "arztbrief_standard", "reason": "Arztbrief braucht Freigabe", "summary": "Synthetische Zusammenfassung für die Freigabe <u>ohne</u> echtes Markup.", "status": "freigegeben", "decided_by": "mensch-syn-01", "decision_note": "Beispielnotiz der Entscheidung", "created_sim": "2031-03-03T15:40:00+00:00", "decided_real": -510}
+   ]
   },
   "UEB-000047": {
    "case": {
@@ -1663,7 +1696,8 @@
     {"id": 83, "ts_real": -584, "ts_sim": "2031-03-03T14:45:00+00:00", "actor": "brief-diktat-struktur", "action": "step.completed", "case_id": "UEB-000047", "trace_id": "syn120a1b2c3d4e95028", "detail": "{\"step\": \"2:brief-diktat-struktur\", \"outcome\": \"ok\"}"},
     {"id": 84, "ts_real": -582, "ts_sim": "2031-03-03T14:48:00+00:00", "actor": "brief-entwurf", "action": "step.completed", "case_id": "UEB-000047", "trace_id": "syn120a1b2c3d4e95028", "detail": "{\"step\": \"3:brief-entwurf\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UEB-000048": {
    "case": {
@@ -1715,7 +1749,8 @@
     {"id": 91, "ts_real": -623, "ts_sim": "2031-03-03T14:17:00+00:00", "actor": "krit-ueberweisung", "action": "step.completed", "case_id": "UEB-000048", "trace_id": "syn130a1b2c3d4e02947", "detail": "{\"step\": \"5:krit-ueberweisung\", \"outcome\": \"ok\"}"},
     {"id": 92, "ts_real": -621, "ts_sim": "2031-03-03T14:20:00+00:00", "actor": "ueb-versand-kim-mock", "action": "step.completed", "case_id": "UEB-000048", "trace_id": "syn130a1b2c3d4e02947", "detail": "{\"step\": \"6:ueb-versand-kim-mock\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "TRM-000114": {
    "case": {
@@ -1746,7 +1781,8 @@
    "audit": [
     {"id": 93, "ts_real": -680, "ts_sim": "2031-03-03T13:22:00+00:00", "actor": "engine", "action": "case.created", "case_id": "TRM-000114", "trace_id": "syn140a1b2c3d4e10866", "detail": "{\"playbook\": \"termin_standard\", \"quelle\": \"gen-termin\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UNB-000001": {
    "case": {
@@ -1777,7 +1813,8 @@
    "audit": [
     {"id": 94, "ts_real": -725, "ts_sim": "2031-03-03T12:45:00+00:00", "actor": "engine", "action": "case.created", "case_id": "UNB-000001", "trace_id": "syn150a1b2c3d4e18785", "detail": "{\"playbook\": null, \"quelle\": \"gen-termin\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UEB-000049": {
    "case": {
@@ -1832,7 +1869,8 @@
     {"id": 102, "ts_real": -756, "ts_sim": "2031-03-03T12:29:00+00:00", "actor": "ueb-versand-kim-mock", "action": "step.completed", "case_id": "UEB-000049", "trace_id": "syn160a1b2c3d4e26704", "detail": "{\"step\": \"6:ueb-versand-kim-mock\", \"outcome\": \"ok\"}"},
     {"id": 103, "ts_real": -754, "ts_sim": "2031-03-03T12:32:00+00:00", "actor": "ueb-befund-ruecklauf", "action": "step.completed", "case_id": "UEB-000049", "trace_id": "syn160a1b2c3d4e26704", "detail": "{\"step\": \"7:ueb-befund-ruecklauf\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "TRM-000115": {
    "case": {
@@ -1879,7 +1917,8 @@
     {"id": 108, "ts_real": -807, "ts_sim": "2031-03-03T11:43:00+00:00", "actor": "intake-router-standort", "action": "step.completed", "case_id": "TRM-000115", "trace_id": "syn170a1b2c3d4e34623", "detail": "{\"step\": \"3:intake-router-standort\", \"outcome\": \"ok\"}"},
     {"id": 109, "ts_real": -805, "ts_sim": "2031-03-03T11:46:00+00:00", "actor": "krit-eingang", "action": "step.completed", "case_id": "TRM-000115", "trace_id": "syn170a1b2c3d4e34623", "detail": "{\"step\": \"4:krit-eingang\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   },
   "UEB-000050": {
    "case": {
@@ -1917,7 +1956,8 @@
     {"id": 111, "ts_real": -858, "ts_sim": "2031-03-03T10:57:00+00:00", "actor": "intake-klassifizierer", "action": "step.completed", "case_id": "UEB-000050", "trace_id": "syn180a1b2c3d4e42542", "detail": "{\"step\": \"0:intake-klassifizierer\", \"outcome\": \"ok\"}"},
     {"id": 112, "ts_real": -856, "ts_sim": "2031-03-03T11:00:00+00:00", "actor": "ds-pii-scanner", "action": "step.completed", "case_id": "UEB-000050", "trace_id": "syn180a1b2c3d4e42542", "detail": "{\"step\": \"1:ds-pii-scanner\", \"outcome\": \"ok\"}"}
    ],
-   "review": null
+   "review": null,
+   "reviews": []
   }
  },
  "queues": {
@@ -2484,50 +2524,118 @@
  ],
  "alerts": [
   {
+   "ts_real": -30,
+   "agent": "watchdog",
+   "art": "agent.restarted",
+   "data": {
+    "typ": "agent.restarted",
+    "agent": "watchdog",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-0",
+    "grund": "kein Lebenszeichen",
+    "restarts": 4,
+    "betrifft": "abr-bericht",
+    "gruppe": "abrechnung"
+   }
+  },
+  {
+   "ts_real": -38,
+   "agent": "watchdog",
+   "art": "agent.stale",
+   "data": {
+    "typ": "agent.stale",
+    "agent": "watchdog",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-1",
+    "alter_s": 31.5,
+    "betrifft": "abr-bericht",
+    "gruppe": "abrechnung"
+   }
+  },
+  {
    "ts_real": -45,
    "agent": "watchdog",
    "data": {
+    "typ": "ops.alert",
+    "agent": "watchdog",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-2",
     "art": "backpressure-an",
     "max_backlog": 31,
     "schwelle": 25,
     "engster_agent": "krit-ueberweisung"
-   }
+   },
+   "art": "ops.alert"
   },
   {
    "ts_real": -260,
    "agent": "kosten-waechter",
    "data": {
+    "typ": "ops.alert",
+    "agent": "kosten-waechter",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-3",
     "art": "budget-drossel",
     "share": 0.81,
     "delay_s": 1.5
-   }
+   },
+   "art": "ops.alert"
   },
   {
    "ts_real": -900,
    "agent": "rate-limiter",
    "data": {
+    "typ": "ops.alert",
+    "agent": "rate-limiter",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-4",
     "art": "rate-backoff",
     "rate": 1.5,
     "hits_5min": 4,
     "text": "<script>window.__xss='alert'</script>"
-   }
+   },
+   "art": "ops.alert"
   },
   {
    "ts_real": -5200,
    "agent": "watchdog",
    "data": {
+    "typ": "ops.alert",
+    "agent": "watchdog",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-5",
     "art": "backpressure-aus",
     "max_backlog": 6,
     "schwelle": 25
-   }
+   },
+   "art": "ops.alert"
   },
   {
    "ts_real": -9000,
    "agent": "kosten-waechter",
    "data": {
+    "typ": "ops.alert",
+    "agent": "kosten-waechter",
+    "ergebnis": null,
+    "schritt": "",
+    "playbook": "",
+    "stream_id": "1900000000000-6",
     "art": "budget-normal",
     "share": 0.12
-   }
+   },
+   "art": "ops.alert"
   }
  ]
 }
