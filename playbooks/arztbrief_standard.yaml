@@ -1,0 +1,20 @@
+# Arztbrief: vom Diktat bis zur Freigabe. Kein Brief wird ohne Freigabe durch einen Menschen abgeschlossen.
+name: arztbrief_standard
+version: 1
+description: Diktat gliedern, ICD vorschlagen, Medikation abgleichen, Entwurf, Plausibilität, Kritiker, Datenschutz, Freigabe.
+trigger: case.type == "arztbrief"
+human_review: true
+steps:
+  - agent: intake-klassifizierer
+  - agent: ds-pii-scanner
+  - agent: brief-diktat-struktur
+  - agent: brief-icd-vorschlag
+  - agent: brief-medikation-abgleich
+  - agent: brief-entwurf
+  - agent: brief-plausi
+    on_fail: { action: eskalation } # Grund ist die Notiz des Schritts (Arten der Widersprüche)
+  - agent: krit-arztbrief
+    on_reject: { action: eskalation, grund: Kritiker widerspricht }
+  - agent: ds-policy-pruefer
+    on_reject: { action: eskalation, grund: Datenschutzbefund }
+  - agent: brief-freigabe-queue

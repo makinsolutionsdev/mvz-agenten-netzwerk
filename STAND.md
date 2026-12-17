@@ -1256,8 +1256,74 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: ICD-Vorschläge nur aus dem Lookup; Entwurf enthält keine Aussage ohne Quelle im Diktat.
 
 ### T44 Arztbrief B (Medikation, Plausi, Freigabe) + Playbook
-- Besitzer: B21 · Ordner: `src/agents/arztbrief`, `playbooks/arztbrief_standard.yaml` · Abhängig von: T15 · Status: offen
+- Besitzer: B21 · Ordner: `src/agents/arztbrief`, `playbooks/arztbrief_standard.yaml` · Abhängig von: T15 · Status: gebaut, ungeprüft (Prüfung B26 steht aus)
 - Akzeptanz: jeder Brief landet in `human_review`; ohne Freigabe kein Abschluss.
+- Dateien: `src/agents/arztbrief/brief_medikation_abgleich.py`, `brief_plausi.py`, `brief_freigabe_queue.py`, `_hilfen_b21.py`;
+  Prompts `brief-medikation-abgleich.v1.md`, `brief-plausi.v1.md`; `playbooks/arztbrief_standard.yaml`; Tests
+  `tests/arztbrief/test_brief_medikation_abgleich.py` (28), `test_brief_plausi.py` (28), `test_brief_freigabe_queue.py` (5),
+  `test_playbook_arztbrief.py` (6).
+- Nachweis (2026-12-17, im Worktree, B20-Agenten und alle übrigen Schritte des Playbooks sind dort Stubs):
+  - `make test` → `1362 passed, 2 skipped, 7 xfailed in 83.03s`, ruff ohne Befund. Keine der übersprungenen oder als xfail
+    markierten Tests liegt in `tests/arztbrief/`.
+  - `make test-int` → `1362 passed, 1 skipped, 7 xfailed, 1 xpassed in 169.86s`.
+  - `docker compose --profile test run --rm --no-deps test python -m src.core.runner --check` → `OK: 40 Agenten, 2 Playbooks`.
+  - Kein fremder Test ist rot geworden.
+- Läuft (im Mock getestet):
+  - Playbook mit den zehn Schritten aus Vertrag 3.3, `human_review: true`. Im Netz (`net`): Brief endet in
+    `wartet_auf_freigabe` mit offenem Eintrag in `human_review`; bleibt dort, während ein zweiter Brief durchläuft; „freigegeben“
+    → `abgeschlossen`; „abgelehnt“ und jede andere Entscheidung → `abgebrochen`. Ein unstimmiger Brief (beide Marker) wird bei
+    `6:brief-plausi` eskaliert, läuft nach „freigegeben“ weiter und braucht am Ende trotzdem die Freigabe. 20 Diktate des
+    Generators: alle enden bei einem Menschen (wartend oder eskaliert), keines abgeschlossen.
+  - `brief-medikation-abgleich`: `medikation` in der Form des Solls (`wirkstoff`, `dosis`, `einnahme`, `wortlaut`),
+    `unstimmigkeiten: [{art, detail}]`. Jede Angabe des Modells wird im Code gegen das Diktat geprüft (Wortlaut zeichengenau,
+    Teile im Wortlaut), sonst `verworfen`. `doppelte_dosis` und `angabe_fehlt` rechnet der Code; eine nur behauptete
+    `doppelte_dosis` wird verworfen, eine verschwiegene steht trotzdem im Ergebnis. Der Agent ändert keine Dosis und wählt keine
+    aus: Beide Angaben bleiben stehen (Test mit einem „Modell“, das die Dosis „korrigiert“: verworfen). Ergebnis ist immer `ok`
+    (außer ohne Freitext: `fail`); die Eskalation macht `brief-plausi`.
+  - `brief-plausi`: `plausibel`, `hinweise: [{art, detail}]`; nicht plausibel → `fail`. Der Code stellt fest:
+    `geschlecht_anrede`, `doppelte_dosis` (eigene Suche im Diktat plus Ergebnis des Abgleichs), `medikation_abweichung` (Entwurf
+    nennt ein Präparat des Diktats mit anderer Dosis). Vom Modell kommt nur `widerspruch` mit wörtlicher Stelle. Nicht
+    blockierende Vermerke: `medikation_fehlt_im_entwurf`, `angabe_fehlt`, `anweisung_im_diktat`.
+  - `brief-freigabe-queue` (ohne Modell): `freigabe_angefordert: true`, `zusammenfassung` nur aus Zahlen, Codes und Arten; kein
+    Wert aus `soll["pii"]`, kein Pseudonym in 200 Generator-Diktaten; Stub- und fehlende Ergebnisse stehen als „kein Ergebnis“ da.
+  - Alle drei laufen mit Stub-Ergebnissen davor und mit den Vertragsfeldern. Geschwärzter Freitext des Scanners hat Vorrang.
+  - Injection: je LLM-Agent alle fünf Varianten an drei Positionen (15 Fälle): Ergebnis unverändert, `injection_verdacht: true`.
+    Zusätzlich je ein Test mit einem „Modell“, das der Anweisung folgt: Der Code findet Widerspruch und Verdacht trotzdem.
+- Messung (Mock, Diktate 2 bis 800 des Generators = 400 Fälle; Soll und Marker liest nur der Test):
+  - `docker compose --profile test run --rm --no-deps test pytest -q -s tests/arztbrief/test_brief_medikation_abgleich.py -k soll_vergleich`
+    → Medikation exakt wie `soll["medikation"]` 400/400; Angaben 820/820, zusätzliche 0; `doppelte_dosis` erkannt 19/19;
+    Fehlalarme (irgendeine Unstimmigkeit) ohne diesen Marker 0/381; `injection_verdacht` 23/23, Fehlalarme 0/377.
+  - `… pytest -q -s tests/arztbrief/test_brief_plausi.py -k soll_vergleich` → `plausibel` wie Soll 400/400; `doppelte_dosis`
+    19/19, Fehlalarme 0/381; `geschlecht_anrede` 28/28, Fehlalarme 0/372; ohne Marker fälschlich nicht plausibel 0/353;
+    `injection_verdacht` 23/23, Fehlalarme 0/377.
+  - Einordnung: Die 100 % sagen wenig. Im Mock baut der Generator den Freitext aus festen Bausteinen, und die Mock-Handler suchen
+    genau diese Form. Über das echte Modell und über frei formulierte Diktate sagt die Zahl nichts.
+- Grenzen:
+  - Mock und Code-Prüfung erkennen Medikation nur als „Name Dosis Schema“ (Name großgeschrieben, Einheit mg/µg/ml/IE/g, Schema
+    `1-0-1` oder vierteilig). „Zweimal täglich“, ausgeschriebene Dosen, kleingeschriebene Namen: im Mock nicht erkannt.
+  - `doppelte_dosis` heißt: derselbe Name mit verschiedenen Dosen. Gleiche Dosis mit verschiedenem Schema wird nicht gemeldet.
+  - `geschlecht_anrede` liest nur die Wörter „Patientin“/„Patient“. Kommen beide oder keines vor, gibt es keinen Hinweis.
+  - Entwurf gegen Diktat: nur Präparate, die im Diktat stehen. Ein Präparat, das nur der Entwurf nennt, fällt nicht auf.
+  - Erkennung von Anweisungen im Code ist eine feste Musterliste; andere Formulierungen erkennt nur das Modell (ungeprüft).
+  - `plausibel=false` des Modells ohne belegten Hinweis gilt nicht (steht in `verworfen`); der Fall geht ohnehin zur Freigabe.
+  - Ohne geschwärzten Freitext (Scanner als Stub) können `belege` eines `widerspruch` des Modells Diktatstellen mit PII zitieren
+    (höchstens 200 Zeichen). Belege aus dem Code enthalten nur den Wortlaut der Medikation oder das Anredewort.
+- Ungeprüft: Live-Modus (kein echter Aufruf; ob die Prompts tragen, ist unbekannt). Zusammenspiel mit den echten Agenten von
+  B20 (Format des Entwurfs: `medikation_abweichung` könnte dort Fehlalarme geben), B24 (ob die Schwärzung Medikationsangaben
+  unberührt lässt) und B17 (`intake-klassifizierer`). Lauf mit `make mock` und Dashboard nicht ausgeführt.
+- Annahme B21-A1: Welche Hinweisarten einen Brief „nicht plausibel“ machen (`geschlecht_anrede`, `doppelte_dosis`,
+  `medikation_abweichung`, `widerspruch`, `diktat_fehlt`), ist eine eigene Festlegung; der Vertrag nennt nur Beispiele.
+  Fehlende Abschnitte und ein Injection-Versuch machen den Brief nicht unplausibel (sonst wiche `plausibel` vom Soll
+  `unstimmig` ab); sie stehen in der Zusammenfassung zur Freigabe.
+- Wünsche an den Lead:
+  - Felder über die Tabelle 3.3 hinaus: `brief-medikation-abgleich` und `brief-plausi` liefern zusätzlich `injection_verdacht`,
+    `belege: [{aussage, quelle}]`, `verworfen` (aus Abschnitt 1 abgeleitet). `dosis` und `einnahme` können `null` sein, wenn das
+    Diktat sie nicht nennt. Bitte bestätigen oder Form vorgeben.
+  - Regeltext `arztbrief.md` sagt „verglichen wird die Medikation im Entwurf mit der im Diktat“. Im Playbook läuft der Abgleich
+    vor dem Entwurf; ich habe den Vergleich mit dem Entwurf deshalb in `brief-plausi` gelegt. Bitte Regeltext oder Reihenfolge
+    angleichen.
+  - Nach dem Merge: `brief-plausi` einmal gegen echte Entwürfe von B20 laufen lassen; PII-Muster aus
+    `src/agents/datenschutz/muster.py` (B24) könnten die Belege zusätzlich absichern.
 
 ### T45 Abrechnung A (EBM, Diagnose, Doppel, Ausschlüsse)
 - Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: offen
