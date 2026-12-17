@@ -39,6 +39,12 @@ Besetzung: [docs/build-agenten.md](docs/build-agenten.md)
 - Fertig heißt: ruff sauber, pytest grün im Mock-Modus, eigener Block in STAND.md aktualisiert.
 - In STAND.md ändert jeder Agent nur seinen eigenen Block (und trägt bei Bedarf Annahmen ein).
 - Kein Push ohne ausdrückliche Anweisung des Auftraggebers.
+- Dokumentation der Arbeit: Nach jeder Phase und vor jedem Phasenbericht führt der Lead `make sessions`
+  aus (Export nach `docs/session-logs/`, Übersicht in `INDEX.md`), durchsucht den Export nach Namen und
+  Keys und committet ihn. Ein Phasenbericht ohne aktuellen Export gilt als unvollständig.
+- Namen (Auftraggeber, lokaler Benutzer) stehen nie im Klartext in Shell-Befehlen, auch nicht in
+  Suchmustern: Jeder Befehl landet im Aktivitätslog und im Export. Stattdessen Variablen nutzen.
+  Zusätzliche Schwärzungsmuster liegen lokal in `.claude/redact.local` (ignoriert).
 
 ## Konventionen und Befehle
 Stand nach Phase 1. Hier steht nur, was läuft.

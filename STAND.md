@@ -63,7 +63,7 @@ Aktuelle Phase: **1 – Grundgerüst gebaut, von B01 und B02 geprüft, 38 Befund
 - Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
 - Akzeptanz: EIN Überweisungsfall läuft im Mock Ende-zu-Ende über sein Playbook; ein beendeter
   Agent wird neu gestartet, seine Nachricht geht nicht verloren (automatisierter Test).
-- Nachweis: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende` und `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`. Zusätzlich von Hand im laufenden Compose-Netz: Agent per `kill` beendet → Watchdog-Neustart nach 8,1 s; Prozess per `crash` beendet → Docker-Neustart; danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`).
+- Nachweis: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende` und `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`. Zusätzlich von Hand im laufenden Compose-Netz: Agent per `kill` beendet → Watchdog-Neustart nach 8,1 s; Prozess per `crash` beendet → Docker-Neustart; danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`). Nach der Nacharbeit zweimal wiederholt (2026-12-17, `CASES_PER_HOUR=3600 make mock`), zweiter Lauf: 10 von 10 Diensten gesund, 40 Lebenszeichen; Watchdog nach `kill` zurück nach 16,7 s, `ueb-parser` nach 7,6 s; Prozess `eingang` nach `crash` von Docker neu gestartet (RestartCount 0 → 1 laut `docker inspect`); 31 Fälle abgeschlossen mit je genau 8 Schritten, 0 doppelte Schritte, 0 Fälle ohne Zustand, 0 Dead Letter, kein Traceback in den Logs.
 
 ### T16 Prüfung Kern
 - Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: Prüfung erledigt; Behebung durch B00, Nachprüfung offen
@@ -289,6 +289,7 @@ Aktuelle Phase: **1 – Grundgerüst gebaut, von B01 und B02 geprüft, 38 Befund
 | E12 | 2026-12-17 | Die Engine ist ein eigener Dienst und keiner der 40 Agenten | sie ruft kein Modell auf und trifft keine Entscheidungen; der Normalfall braucht keinen Orchestrator | umgesetzt |
 | E13 | 2026-12-17 | Implementierung eines Agenten per Konvention `src/agents/<gruppe>/<name>.py` mit `AGENT = Klasse`; fehlt das Modul, läuft ein gekennzeichneter Stub | Build-Agenten ergänzen Agenten, ohne die Registry (Lead-Besitz) zu ändern | umgesetzt |
 | E14 | 2026-12-17 | Unbekannte Modell-IDs werden mit dem teuersten Preissatz gerechnet; `CASES_PER_HOUR` zählt echte Stunden | Budget darf nie unterschätzt werden; Fallrate steuert echte Kosten | umgesetzt |
+| E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
 
 ## Annahmen
 

@@ -145,9 +145,33 @@ def filter_record(rec: dict) -> dict | None:
         return None
     if not blocks:
         return None
+    # Wer spricht wirklich? Die Rohlogs führen auch Systemtexte unter der Rolle „user“.
+    origin = rec.get("origin") if isinstance(rec.get("origin"), dict) else {}
+    if role == "assistant":
+        source = "claude"
+    elif role == "system":
+        source = "system"
+    elif rec.get("isCompactSummary"):
+        source = "zusammenfassung"
+    elif origin.get("kind") == "peer":
+        source = "agent"
+    elif rec.get("isMeta"):
+        source = "skill"
+        # Mitgelieferte Skill-Anleitungen sind fremder Text und kein Teil der Arbeit: nur der Anfang.
+        blocks = [
+            {**b, "text": shorten(b["text"], 200) + " [Skill-Anleitung, gekürzt]"}
+            if b["type"] == "text"
+            else b
+            for b in blocks
+        ]
+    elif origin.get("kind") == "human":
+        source = "auftraggeber"
+    else:
+        source = "werkzeug"  # Tool-Ergebnisse und automatische Hinweise
     out = {
         "timestamp": rec.get("timestamp"),
         "role": role,
+        "source": source,
         "uuid": rec.get("uuid"),
         "parent": rec.get("parentUuid"),
         "sidechain": bool(rec.get("isSidechain")),
@@ -202,9 +226,15 @@ def to_markdown(title: str, records: list[dict]) -> str:
                 text = block["text"].strip()
                 if not text:
                     continue
-                who = {"user": "Auftraggeber/System", "assistant": "Claude", "system": "System"}.get(
-                    rec["role"], rec["role"]
-                )
+                who = {
+                    "auftraggeber": "Auftraggeber",
+                    "claude": "Claude",
+                    "system": "System",
+                    "zusammenfassung": "System (automatische Zusammenfassung des bisherigen Verlaufs)",
+                    "agent": "Meldung eines Build-Agenten",
+                    "skill": "System (Skill geladen)",
+                    "werkzeug": "System (Hinweis)",
+                }.get(rec.get("source"), rec["role"])
                 lines += [f"### {ts} {who}", "", shorten(text, MAX_TEXT_MD), ""]
             elif kind == "tool_use":
                 name = block.get("name") or "?"
@@ -259,8 +289,17 @@ def export_file(src: Path, out_dir: Path, name: str) -> dict | None:
         for rec in records:
             handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
     (out_dir / f"{name}.md").write_text(to_markdown(name, records), encoding="utf-8")
+    meta = src.with_suffix(".meta.json")
+    task = ""
+    if meta.exists():
+        try:
+            task = redact(str(json.loads(meta.read_text(encoding="utf-8")).get("description", "")))[:80]
+        except Exception:
+            task = ""
     return {
         "name": name,
+        "task": task,
+        "human": sum(1 for r in records if r.get("source") == "auftraggeber"),
         "entries": len(records),
         "tools": sum(1 for r in records for b in r["blocks"] if b["type"] == "tool_use"),
         "first": next((r["timestamp"] for r in records if r.get("timestamp")), ""),
@@ -308,13 +347,15 @@ def main() -> int:
         "Keys, Tokens, E-Mails, Telefonnummern, Benutzername in Pfaden. Denkblöcke und technische",
         "Metadaten der Rohlogs werden nicht exportiert.",
         "",
-        "| Beginn | Session | Art | Einträge | Tool-Aufrufe |",
-        "|---|---|---|---|---|",
+        "Zeiten in UTC. „Nachrichten Auftraggeber“ zählt nur, was der Mensch selbst geschrieben hat.",
+        "",
+        "| Beginn | Session | Art | Auftrag | Nachrichten Auftraggeber | Einträge | Tool-Aufrufe |",
+        "|---|---|---|---|---|---|---|",
     ]
     for item in index:
         kind = "Subagent" if item["sidechain"] or "subagent" in item["name"].lower() else "Lead/Session"
         lines.append(
-            f"| {item['first'][:19]} | [{item['name']}]({item['name']}.md) | {kind} | {item['entries']} | {item['tools']} |"
+            f"| {item['first'][:19]} | [{item['name']}]({item['name']}.md) | {kind} | {item['task'] or '–'} | {item['human']} | {item['entries']} | {item['tools']} |"
         )
     (out_dir / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"{len(index)} Session-Dateien nach {os.path.relpath(out_dir, repo)} exportiert.")
