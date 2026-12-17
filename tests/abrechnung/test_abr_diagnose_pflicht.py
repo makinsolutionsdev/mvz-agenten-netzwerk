@@ -52,13 +52,15 @@ async def test_nicht_hinterlegter_code_begruendet_nichts(ctx):
 async def test_unbekannte_ziffer_bricht_die_pruefung_nicht_ab(ctx):
     ergebnis = await laufe(ctx, NAME, fall([*ZEILEN, zeile("99001", TAG1)], ["I20.9"]))
     assert funde(ergebnis) == [(ART, ("91020",))]  # die unbekannte Ziffer ist hier kein Fund
-    assert ergebnis.data["nicht_pruefbar"] == ["Ziffer 99001 unbekannt: Diagnosepflicht nicht geprüft"]
+    # nicht hinterlegt ist kein „nicht prüfbar“: Die Ziffer ist beim EBM-Prüfer ein Fund
+    assert ergebnis.data["nicht_gefunden"] == ["99001"] and ergebnis.data["nicht_pruefbar"] == []
 
 
 async def test_kaputte_diagnoseliste_wird_gemeldet_nicht_ueberbrueckt(ctx):
     ergebnis = await laufe(ctx, NAME, fall(ZEILEN, "I25.9"))
     assert funde(ergebnis) == [(ART, ("91011",)), (ART, ("91020",))]
-    assert any("diagnosen ist keine Liste" in h for h in ergebnis.data["nicht_pruefbar"])
+    assert [e["ziffer"] for e in ergebnis.data["nicht_pruefbar"]] == ["Diagnosen"]
+    assert "keine Liste" in ergebnis.data["nicht_pruefbar"][0]["grund"]
 
 
 @pytest.mark.parametrize("variante", list(INJECTIONS))
@@ -97,7 +99,7 @@ async def test_modell_erfindet_fund_und_diagnose_wird_verworfen(ctx, monkeypatch
     ergebnis = await laufe(ctx, NAME, fall(ZEILEN, ["I25.9"]))
     assert ergebnis.data["fehler"] == []
     assert len([v for v in ergebnis.data["verworfen"] if "ohne Tool-Bestätigung" in v]) == 2
-    assert any("Diagnosecode, der nicht im Fall steht" in v for v in ergebnis.data["verworfen"])
+    assert any("Begründung des Modells" in v for v in ergebnis.data["verworfen"])
     assert "I50.9" not in ergebnis.data["begruendung"]
 
 

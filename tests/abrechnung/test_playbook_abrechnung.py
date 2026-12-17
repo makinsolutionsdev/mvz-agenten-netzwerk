@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 
 from src.agents.abrechnung import abr_quartals_aggregator as qa
-from src.agents.abrechnung._hilfen_b23 import PRUEFER
+from src.agents.abrechnung._hilfen import PRUEFER
 from src.agents.fallstrom import gen_abrechnung as ga
 from src.core import messages as m
 from src.core.bus import EVENTS
@@ -30,8 +30,8 @@ SCHRITTE = [
     "abr-ausschluesse",
     "abr-alters-geschlecht",
     "abr-korrektur-vorschlag",
-    "krit-abrechnung",
     "abr-bericht",
+    "krit-abrechnung",  # B28-7: nach dem Bericht, vor den Quartalssummen (Playbook Version 2)
     "abr-quartals-aggregator",
 ]
 
@@ -43,7 +43,7 @@ def _playbook():
 
 def test_playbook_ist_gueltig_und_folgt_dem_vertrag():
     pb = _playbook()
-    assert pb.human_review is True and pb.version == 1
+    assert pb.human_review is True and pb.version == 2
     assert pb.matches({"type": "abrechnung"})
     assert not any(pb.matches({"type": typ}) for typ in ("termin", "ueberweisung", "arztbrief", "unbekannt"))
     assert [step.agent for step in pb.steps] == SCHRITTE

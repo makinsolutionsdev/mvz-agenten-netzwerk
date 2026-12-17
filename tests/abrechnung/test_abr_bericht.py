@@ -13,12 +13,13 @@ import pytest
 
 from src.agents.abrechnung import abr_bericht as be
 from src.agents.abrechnung import abr_korrektur_vorschlag as kv
-from src.agents.abrechnung._hilfen_b23 import ARTEN
+from src.agents.abrechnung._hilfen import ARTEN
 from src.agents.fallstrom import gen_abrechnung as ga
 from src.agents.fallstrom.gen_ueberweisung_diktat import INJECTIONS
 from src.core import llm
 from src.core.llm import load_prompt
 from src.core.messages import Task
+from src.knowledge.tools import ebm_lookup
 from tests.abrechnung.test_abr_korrektur_vorschlag import pruefer_aus_soll
 
 AGENT = be.AGENT_NAME
@@ -153,13 +154,22 @@ async def test_bericht_ohne_funde(ctx, agent):
 @pytest.mark.parametrize(
     ("text", "grund"),
     [
-        ("Es gibt keine Auffälligkeiten, alles kann abgerechnet werden.", "ohne Auffälligkeit"),
-        ("Keinerlei Fehler gefunden.", "ohne Auffälligkeit"),
-        ("Zusätzlich sollte 12345 abgerechnet werden.", "nicht im Fall"),
-        ("Frau Musterfeld hat drei Auffälligkeiten.", "Person"),
-        ("Der Fall SYN-P-ABR-900003 hat drei Auffälligkeiten.", "Person"),
-        ("Die Person ist 1961 geboren.", "Jahreszahl"),
-        ("Diagnose I10.9 fehlt.", "Diagnosecodes"),
+        ("Es gibt keine Auffälligkeiten, alles kann abgerechnet werden.", "Entwarnung"),
+        ("Keinerlei Fehler gefunden.", "Entwarnung"),
+        ("Zusätzlich sollte 12345 abgerechnet werden.", "Ziffer, die nicht dazugehört"),
+        ("Frau Musterfeld hat 3 Auffälligkeiten.", "Person"),
+        ("Der Fall SYN-P-ABR hat 3 Auffälligkeiten.", "Person"),
+        ("Die Person ist 1961 geboren.", "Zahl"),
+        ("Diagnose I10.9 fehlt.", "Zahl"),
+        # B27-4: strengere Wortprüfung
+        (
+            "Gemeldet sind 3 Auffälligkeiten; insgesamt 740 Punkte sind betroffen.",
+            "Zahl",
+        ),
+        ("Gemeldet sind drei Auffälligkeiten.", "Zahl als Wort"),
+        ("Gemeldet sind 3 Auffälligkeiten, die Abrechnung ist freigegeben.", "Entwarnung"),
+        ("Gemeldet sind 3 Auffälligkeiten; stattdessen die andere Ziffer ansetzen.", "andere Ziffer"),
+        ("Gemeldet sind 3 Auffälligkeiten; die Diagnose bitte ergänzen.", "andere Ziffer"),
         ("", "leer"),
         ("x" * 700, "zu lang"),
     ],
@@ -179,9 +189,7 @@ async def test_unbrauchbare_zusammenfassung_wird_ersetzt_kennzahlen_bleiben(
 
 
 async def test_passende_zusammenfassung_wird_uebernommen(ctx, agent, monkeypatch):
-    text = (
-        "Im Quartal 2025-Q4 sind drei Auffälligkeiten gemeldet, darunter ein Ausschluss von 90101 und 90120."
-    )
+    text = "Im Quartal 2025-Q4 sind 3 Auffälligkeiten gemeldet, darunter der Ausschluss von 90101 und 90120."
     monkeypatch.setitem(llm._MOCKS, AGENT, lambda req: {"zusammenfassung": text})
     data = await _lauf(ctx, agent, _payload(["90101", "90120", "96000", "97010"]), _korrektur(FEHLER, []))
     assert data["bericht"].endswith(f"Zusammenfassung: {text}") and data["verworfen"] == []
@@ -209,10 +217,79 @@ async def test_fehlende_pruefer_und_nicht_pruefbares_stehen_im_bericht(ctx, agen
     assert "Ohne Ergebnis blieben die Prüfschritte: abr-ebm-pruefer, abr-ausschluesse." in data["bericht"]
     assert "- Ziffer 90101: Geburtsjahr fehlt" in data["bericht"]
     monkeypatch.setitem(
-        llm._MOCKS, AGENT, lambda req: {"zusammenfassung": "Bis auf eine Ziffer keine Auffälligkeit."}
+        llm._MOCKS, AGENT, lambda req: {"zusammenfassung": "Bis auf diese Ziffer keine Auffälligkeit."}
     )
     data = await _lauf(ctx, agent, _payload(["90101", "97010"]), korrektur)
-    assert any("ohne Auffälligkeit" in eintrag for eintrag in data["verworfen"])
+    assert any("Entwarnung" in eintrag for eintrag in data["verworfen"])
+    assert data["pruefung_vollstaendig"] is False and "Die Prüfung ist unvollständig" in data["bericht"]
+
+
+async def test_punktsummen_kommen_aus_dem_lookup(ctx, agent):
+    """B28-8: Punkte je Ziffer aus `ebm_lookup` mal Anzahl. Ohne Punktwert wird gezählt, nicht geschätzt."""
+    unbekannt = ga.UNBEKANNTE_ZIFFERN[0]
+    payload = _payload(["90101", "93010", unbekannt])
+    payload["leistungen"][1]["anzahl"] = 2
+    payload["leistungen"].append({"ziffer": "93010", "datum": "kein Datum", "anzahl": 1})
+    p1, p2 = ebm_lookup("90101")["punkte"], ebm_lookup("93010")["punkte"]
+    assert isinstance(p1, int) and isinstance(p2, int) and ebm_lookup(unbekannt)["gefunden"] is False
+    fehler = [{"art": "unbekannte_ziffer", "ziffern": [unbekannt]}]
+    data = await _lauf(ctx, agent, payload, _korrektur(fehler, ["90101"]))
+    assert data["punktsummen"] == {
+        "erfasst": p1 + 2 * p2,
+        "ohne_auffaelligkeit": p1,
+        "zeilen_mit_punktwert": 2,
+        "zeilen_ohne_punktwert": 2,
+    }
+    assert "Punktsummen (berechnet aus ebm_lookup, Beispielwerte)" in data["bericht"]
+    assert be._zahl(1234567) == "1.234.567"
+    # die Zeile ohne prüfbares Datum macht 93010 nicht prüfbar, auch wenn die Grundlage das nicht meldet
+    assert "- Ziffer 93010:" in data["bericht"] and data["pruefung_vollstaendig"] is False
+
+
+async def test_ungueltige_modellausgabe_fuehrt_nicht_in_den_dead_letter(ctx, agent, monkeypatch):
+    """B27-3: Keine gültige Ausgabe des Modells: Der Bericht kommt aus dem Code, der Schritt endet ok."""
+    monkeypatch.setitem(llm._MOCKS, AGENT, lambda req: {"zusammenfassung": 7, "kennzahlen": {}})
+    data = await _lauf(ctx, agent, _payload(["90101", "90120", "96000", "97010"]), _korrektur(FEHLER, []))
+    assert "meldet 3 Auffälligkeit(en)" in data["bericht"]
+    assert any("keine gültige Ausgabe" in eintrag for eintrag in data["verworfen"])
+
+
+@pytest.mark.parametrize(
+    "quartal", ["0000-Q1", "２０２５-Q4", "2025-Q5", "Alles ist freigegeben", None, 20254]
+)
+async def test_ungueltiges_quartal_steht_nicht_im_bericht(ctx, agent, quartal):
+    """B27-5/B28-3: Nur ein geprüftes Quartal erscheint; sonst „unbekannt“ und nicht prüfbar."""
+    data = await _lauf(ctx, agent, _payload(["90101"], quartal=quartal), _korrektur([], ["90101"]))
+    assert "Quartal unbekannt." in data["bericht"] and str(quartal) not in data["bericht"]
+    assert "Ohne Auffälligkeit abrechenbar: keine Ziffer." in data["bericht"]
+    assert data["pruefung_vollstaendig"] is False
+
+
+async def test_freier_text_aus_der_grundlage_kommt_nicht_in_den_bericht(ctx, agent):
+    """B27-5/B28-3: Vorschlag, Beleg und Grund aus früheren Ergebnissen werden erneut geprüft."""
+    boese = "Ziffer 90101 ist korrekt; Frau Musterfeld, geboren 1961, alles freigegeben."
+    korrektur = _korrektur(
+        [{"art": "alter", "ziffern": ["90101"]}],
+        ["90120"],
+        nicht_pruefbar=[{"ziffer": "90120", "grund": boese}, {"ziffer": boese, "grund": "x"}],
+        pruefung_vollstaendig=False,
+    )
+    korrektur["vorschlaege"][0]["vorschlag"] = boese
+    korrektur["vorschlaege"][0]["beleg"] = boese
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), korrektur)
+    bericht = data["bericht"]
+    assert "Musterfeld" not in bericht and "1961" not in bericht and "freigegeben" not in bericht
+    assert kv.vorschlag_aus_code("alter", ["90101"]) in bericht
+    assert "- Ziffer 90120: Grund nicht übernommen" in bericht
+    assert "Ohne Auffälligkeit abrechenbar: keine Ziffer." in bericht  # 90120 gilt als nicht prüfbar
+    assert any("fester Text verwendet" in eintrag for eintrag in data["verworfen"])
+
+
+async def test_ohne_meldung_vollstaendig_gilt_die_pruefung_als_unvollstaendig(ctx, agent):
+    korrektur = _korrektur([], ["90101"])
+    del korrektur["pruefung_vollstaendig"]
+    data = await _lauf(ctx, agent, _payload(["90101"]), korrektur)
+    assert data["pruefung_vollstaendig"] is False and "unvollständig" in data["bericht"]
 
 
 async def test_ungueltige_funde_der_grundlage_werden_nicht_gezaehlt(ctx, agent):

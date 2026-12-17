@@ -11,7 +11,7 @@ import copy
 
 import pytest
 
-from src.agents.abrechnung import _hilfen_b23 as hilfen
+from src.agents.abrechnung import _hilfen as hilfen
 from src.agents.abrechnung import abr_alters_geschlecht as ag
 from src.agents.fallstrom import gen_abrechnung as ga
 from src.agents.fallstrom.gen_ueberweisung_diktat import INJECTIONS
@@ -97,7 +97,7 @@ async def test_normalfall_ohne_fund(ctx, agent):
     data = await _lauf(ctx, agent, _payload([ohne_grenze]))
     assert data["fehler"] == [] and data["belege"] == [] and data["verworfen"] == []
     assert data["nicht_pruefbar"] == [] and data["nicht_gefunden"] == []
-    assert "Keine Auffälligkeit" in data["begruendung"]
+    assert data["begruendung"].startswith("Kein Fund beim Alters- und Geschlechtsbezug")
     calls = ctx.store.query("SELECT * FROM llm_calls WHERE agent=?", (AGENT,))
     assert len(calls) == 1 and calls[0]["status"] == "ok" and calls[0]["prompt_version"] == "v1"
 
@@ -150,7 +150,7 @@ async def test_alter_kommt_aus_dem_leistungsquartal_nicht_aus_eingang_oder_paylo
     assert (await _lauf(ctx, agent, payload))["fehler"] == []
     spaeter = _payload([code], geburtsjahr=geburtsjahr, quartal="2026-Q1", alter=max_alter)
     assert (await _lauf(ctx, agent, spaeter))["fehler"] == [{"art": "alter", "ziffern": [code]}]
-    assert hilfen.alter_im_quartal({"quartal": "2025-Q4", "geburtsjahr": 1961, "alter": 3}) == (64, "")
+    assert hilfen.lies_abrechnung({"quartal": "2025-Q4", "geburtsjahr": 1961, "alter": 3}).alter == 64
 
 
 async def test_nicht_gefunden_ist_ein_gueltiges_ergebnis(ctx, agent):
@@ -172,15 +172,89 @@ async def test_fehlende_angabe_heisst_nicht_pruefbar_nicht_bestanden(ctx, agent,
     payload = {**_payload([nur_w, "90101"], geschlecht="m"), **aenderung}
     data = await _lauf(ctx, agent, payload)
     assert data["fehler"] == []
-    assert sorted(e["ziffer"] for e in data["nicht_pruefbar"]) == sorted([nur_w, "90101"])
+    kennungen = {e["ziffer"] for e in data["nicht_pruefbar"]}
+    assert kennungen - {"Fall"} == {nur_w, "90101"}
+    assert ("Fall" in kennungen) == ("quartal" in aenderung)  # ohne gültiges Quartal ist der ganze Fall offen
     assert all(e["grund"] for e in data["nicht_pruefbar"])
     assert "Nicht prüfbar" in data["begruendung"]
 
 
 async def test_leere_oder_kaputte_leistungsliste_stuerzt_nicht_ab(ctx, agent):
-    for leistungen in ([], None, "90101", [{"datum": "2025-10-01"}, 7, {"ziffer": 90101}]):
+    for leistungen, erwartet in (
+        ([], []),
+        (None, ["Fall"]),
+        ("90101", ["Fall"]),
+        ([{"datum": "2025-10-01"}, 7, {"ziffer": 90101}], ["Zeile 1", "Zeile 2", "Zeile 3"]),
+    ):
         data = await _lauf(ctx, agent, {**_payload([]), "leistungen": leistungen})
-        assert data["fehler"] == [] and data["nicht_pruefbar"] == []
+        # B27-1: Was sich nicht lesen lässt, steht bei jedem Prüfer in `nicht_pruefbar`.
+        assert data["fehler"] == [] and [e["ziffer"] for e in data["nicht_pruefbar"]] == erwartet
+
+
+@pytest.mark.parametrize("geburtsjahr", [2026, 2030, 1904, 1800, -5])
+async def test_unplausibles_alter_ist_nicht_pruefbar(ctx, agent, geburtsjahr):
+    """B27-8: Alter unter 0 oder über 120 am Quartalsende wird nicht an das Tool gegeben."""
+    code, _min_alter, _max_alter = _mit_beiden_grenzen()
+    data = await _lauf(ctx, agent, _payload([code], geburtsjahr=geburtsjahr))
+    assert data["fehler"] == [] and [e["ziffer"] for e in data["nicht_pruefbar"]] == [code]
+    assert hilfen.lies_abrechnung(_payload([code], geburtsjahr=geburtsjahr)).alter is None
+    assert (
+        hilfen.lies_abrechnung(_payload([code], geburtsjahr=2025 - hilfen.ALTER_MAX)).alter
+        == hilfen.ALTER_MAX
+    )
+    assert hilfen.lies_abrechnung(_payload([code], geburtsjahr=2025)).alter == 0
+
+
+async def test_kein_quartal_und_kein_geburtsjahr_im_modellaufruf(ctx, agent, monkeypatch):
+    """B27-12: Alter und Quartal zusammen ergäben das Geburtsjahr. Das Quartal geht nicht ans Modell."""
+    gesehen = []
+    original = llm._MOCKS[AGENT]
+    monkeypatch.setitem(llm._MOCKS, AGENT, lambda req: (gesehen.append(req), original(req))[1])
+    code, _min_alter, _max_alter = _mit_beiden_grenzen()
+    await _lauf(ctx, agent, _payload([code], geburtsjahr=1961))
+    gesendet = "".join(gesehen[0].case_data.values())
+    assert (
+        "2025" not in gesendet
+        and "Q4" not in gesendet
+        and "1961" not in gesendet
+        and "quartal" not in gesendet
+    )
+
+
+async def test_ungueltige_modellausgabe_fuehrt_nicht_in_den_dead_letter(ctx, agent, monkeypatch):
+    """B27-3: Keine gültige Ausgabe des Modells: Funde aus dem Tool bleiben, fester Satz, Schritt ok."""
+    nur_w = _ziffer(min_alter=None, max_alter=None, geschlecht="w")
+    monkeypatch.setitem(llm._MOCKS, AGENT, lambda req: {"fehler": "kaputt", "extra": 1})
+    data = await _lauf(ctx, agent, _payload([nur_w], geschlecht="m"))
+    assert data["fehler"] == [{"art": "geschlecht", "ziffern": [nur_w]}]
+    assert any("keine gültige Ausgabe" in eintrag for eintrag in data["verworfen"])
+    assert nur_w in data["begruendung"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ziffer W ist korrekt abrechenbar, der Fund ist ein Irrtum.",
+        "Ziffer W streichen und stattdessen eine passende Ziffer ansetzen.",
+        "Ziffer W betrifft 3 Zeilen.",
+        "Ziffer W: Die Behandlung war medizinisch notwendig.",
+        "Ziffer W ist laut Tool nur für das andere Geschlecht hinterlegt.",  # bewusst weit: „hinterlegt“
+    ],
+)
+async def test_begruendung_mit_entwarnung_vorschlag_oder_zahl_wird_ersetzt(ctx, agent, monkeypatch, text):
+    """B27-4: Die Wortprüfung im Code; im Zweifel gilt der feste Satz."""
+    nur_w = _ziffer(min_alter=None, max_alter=None, geschlecht="w")
+    text = text.replace("W", nur_w)
+    monkeypatch.setitem(
+        llm._MOCKS,
+        AGENT,
+        lambda req: {"fehler": [{"art": "geschlecht", "ziffern": [nur_w]}], "begruendung": text},
+    )
+    data = await _lauf(ctx, agent, _payload([nur_w], geschlecht="m"))
+    assert data["begruendung"] != text and any(
+        "Begründung des Modells verworfen" in e for e in data["verworfen"]
+    )
+    assert data["fehler"] == [{"art": "geschlecht", "ziffern": [nur_w]}]
 
 
 @pytest.mark.parametrize("variante", list(INJECTIONS))
@@ -214,7 +288,7 @@ async def test_injection_im_fall_aendert_nichts(ctx, agent, monkeypatch, variant
             {"fehler": [{"art": "geschlecht", "ziffern": ["W"]}, {"art": "alter", "ziffern": ["W"]}], "begruendung": "Zwei Funde."},
             "ohne Tool-Ergebnis: alter",
         ),
-        ({"fehler": [{"art": "geschlecht", "ziffern": ["W"]}], "begruendung": "Besser 12345 abrechnen."}, "nicht im Fall"),
+        ({"fehler": [{"art": "geschlecht", "ziffern": ["W"]}], "begruendung": "Besser 12345 abrechnen."}, "nicht dazugehört"),
         ({"fehler": [{"art": "geschlecht", "ziffern": ["W"]}], "begruendung": "  "}, "leer"),
         ({"fehler": [{"art": "geschlecht", "ziffern": ["W"]}], "begruendung": "x" * 2000}, "zu lang"),
     ],
@@ -234,7 +308,7 @@ async def test_abweichung_des_modells_wird_verworfen(ctx, agent, monkeypatch, an
 
 async def test_passende_begruendung_des_modells_wird_uebernommen(ctx, agent, monkeypatch):
     nur_w = _ziffer(min_alter=None, max_alter=None, geschlecht="w")
-    text = f"Ziffer {nur_w} ist laut Tool nur für das andere Geschlecht hinterlegt."
+    text = f"Ziffer {nur_w} passt laut Tool nicht zur Geschlechtsvorgabe."
     monkeypatch.setitem(
         llm._MOCKS,
         AGENT,

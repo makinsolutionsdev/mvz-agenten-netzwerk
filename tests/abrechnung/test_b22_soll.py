@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from src.agents.abrechnung._hilfen_b22 import lies_fall
+from src.agents.abrechnung._hilfen import lies_abrechnung
 from src.agents.fallstrom.gen_abrechnung import GenAbrechnung
 from src.core import llm as llm_modul
 from src.core.messages import StepResult, Task
@@ -109,9 +109,9 @@ def modell_sagt(monkeypatch, name: str, antwort: Any) -> list[llm_modul.LLMReque
 
 
 # -- Fall lesen ------------------------------------------------------------------------------
-def test_lies_fall_uebergeht_ungueltiges_ohne_rohwerte():
+def test_lies_abrechnung_meldet_ungueltiges_ohne_rohwerte():
     geheim = "Mustrid Musterfeld 0000 5551234"
-    gelesen = lies_fall(
+    gelesen = lies_abrechnung(
         fall(
             [
                 zeile("91000"),
@@ -127,16 +127,26 @@ def test_lies_fall_uebergeht_ungueltiges_ohne_rohwerte():
         )
     )
     assert [(z.ziffer, z.datum, z.anzahl) for z in gelesen.zeilen] == [("91000", TAG1, 1), ("91011", TAG2, 2)]
-    assert gelesen.diagnosen == ["I25.9"]
-    assert len(gelesen.zeilen_hinweise) == 6 and len(gelesen.diagnose_hinweise) == 2
-    assert geheim not in json.dumps([gelesen.zeilen_hinweise, gelesen.diagnose_hinweise])
+    assert gelesen.diagnosen == ["I25.9"] and gelesen.zeilen_gesamt == 8
+    # Je Kennung und Art des Grunds ein Eintrag: Zeile 2, Zeile 3, 91010 (Datum), 91010 (Anzahl), Zeile 7
+    assert [e["ziffer"] for e in gelesen.nicht_pruefbar] == [
+        "Zeile 2",
+        "Zeile 3",
+        "91010",
+        "91010",
+        "Zeile 7",
+    ]
+    assert gelesen.offen == ["91010"] and gelesen.alle_ziffern() == ["91000", "91010", "91011"]
+    assert [e["ziffer"] for e in gelesen.diagnose_hinweise] == ["Diagnose 2", "Diagnose 3"]
+    assert not gelesen.fall_offen
+    assert geheim not in json.dumps([gelesen.nicht_pruefbar, gelesen.diagnose_hinweise], ensure_ascii=False)
     assert geheim not in gelesen.als_block(mit_diagnosen=True)
 
 
 @pytest.mark.parametrize("payload", [None, [], "text", {}, {"leistungen": "x", "diagnosen": 3}])
-def test_lies_fall_wirft_nie(payload):
-    gelesen = lies_fall(payload)
-    assert gelesen.zeilen == [] and gelesen.zeilen_hinweise
+def test_lies_abrechnung_wirft_nie(payload):
+    gelesen = lies_abrechnung(payload)
+    assert gelesen.zeilen == [] and gelesen.nicht_pruefbar and gelesen.fall_offen
 
 
 # -- Soll-Vergleich über Generator-Fälle -----------------------------------------------------

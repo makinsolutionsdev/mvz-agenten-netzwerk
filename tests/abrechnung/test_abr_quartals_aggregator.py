@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from src.agents.abrechnung import abr_quartals_aggregator as qa
-from src.agents.abrechnung._hilfen_b23 import ARTEN
+from src.agents.abrechnung._hilfen import ARTEN
 from src.core import messages as m
 from src.core.bus import EVENTS
 from src.core.clock import SimClock
@@ -44,11 +44,13 @@ def _kennzahlen(zeilen=3, **je_art) -> dict:
     }
 
 
-async def _zaehle(ctx, agent, case_id, quartal="2025-Q4", kennzahlen=None, bericht=True):
+async def _zaehle(ctx, agent, case_id, quartal="2025-Q4", kennzahlen=None, bericht=True, vollstaendig=True):
     payload = {"synthetisch": True, "quartal": quartal, "leistungen": []}
     ctx.store.create_case(case_id, "abrechnung", "trace-" + case_id, payload, ctx.clock.now(), "test")
     if bericht:
         data = {"bericht": "x", "kennzahlen": kennzahlen or _kennzahlen()}
+        if vollstaendig is not None:
+            data["pruefung_vollstaendig"] = vollstaendig
         ctx.store.save_step(case_id, f"9:{qa.QUELLE}", qa.QUELLE, "ok", data, finished_sim=ctx.clock.now())
     result = await agent.handle(
         Task(
@@ -113,11 +115,88 @@ async def test_doppelt_zugestellter_fall_zaehlt_einmal(ctx, zeit):
     assert (await ctx.redis.hgetall(qa.summen_key("2025-Q4")))["faelle"] == "2"
 
 
-@pytest.mark.parametrize("quartal", [None, "", "Q4/2025", "2025-Q5", 20254])
-async def test_ohne_quartal_wird_nichts_gezaehlt(ctx, zeit, quartal):
-    result = await _zaehle(ctx, _agent(ctx), "ABR-1", quartal=quartal)
+UNGUELTIGE_QUARTALE = [
+    None, "", "Q4/2025", "2025-Q5", 20254,
+    # B27-2: Diese Werte ließ die alte Prüfung durch; `tick()` brach danach bei jedem Takt ab.
+    "0000-Q1", "0001-Q4", "9999-Q4", "1999-Q4", "2100-Q1", "２０２５-Q4", "2025-Q４", "٢٠٢٥-Q4",
+    " 2025-Q4", "2025-Q4 ", "2025-Q4\n", "2025-q4", "2025-Q0", "-025-Q1", "2025-Q4;DROP", ["2025-Q4"], True,
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("quartal", UNGUELTIGE_QUARTALE, ids=repr)
+async def test_ungueltiges_quartal_wird_nicht_gezaehlt_und_blockiert_nichts(ctx, zeit, quartal):
+    agent = _agent(ctx)
+    await _zaehle(ctx, agent, "ABR-GUT", kennzahlen=_kennzahlen(2))
+    result = await _zaehle(ctx, agent, "ABR-1", quartal=quartal)
     assert result.outcome == "fail" and result.data["gezaehlt"] is False and "Quartal" in result.note
-    assert await ctx.redis.smembers(qa.INDEX_KEY) == set()
+    assert "nicht gezählt" in result.note and result.data["quartal"] == ""
+    assert await ctx.redis.smembers(qa.INDEX_KEY) == {"2025-Q4"}
+    assert qa.faellig_ab(quartal) is None
+    zeit[0] = _ts(2026, 4, 2)
+    await agent.tick()  # das gültige Quartal wird abgeschlossen
+    assert [e.data["quartal"] for e in await _abschluesse(ctx)] == ["2025-Q4"]
+
+
+async def test_unlesbare_eintraege_im_index_halten_den_takt_nicht_auf(ctx, zeit, caplog):
+    """B27-2/B27-9: Einträge aus einem älteren Stand (oder von fremder Hand) werden mit Logeintrag
+    übersprungen; jedes andere Quartal wird weiter abgeschlossen."""
+    agent = _agent(ctx)
+    await _zaehle(ctx, agent, "ABR-1", quartal="2025-Q3")
+    await _zaehle(ctx, agent, "ABR-2", quartal="2025-Q4")
+    await ctx.redis.sadd(qa.INDEX_KEY, "0000-Q1", "9999-Q4", "２０２５-Q4", "Unsinn", "")
+    await ctx.redis.hset(qa.summen_key("0000-Q1"), mapping={"faelle": 3})
+    # Summen mit unlesbaren Werten und ein Schlüssel vom falschen Typ, je in einem fälligen Quartal
+    await ctx.redis.sadd(qa.INDEX_KEY, "2025-Q1", "2025-Q2")
+    await ctx.redis.hset(qa.summen_key("2025-Q1"), mapping={"faelle": "viele", "zeilen": "x"})
+    await ctx.redis.set(qa.summen_key("2025-Q2"), "kein Hash")
+    zeit[0] = _ts(2026, 4, 2)
+    with caplog.at_level("WARNING", logger="agent"):
+        for _ in range(3):
+            await agent.tick()
+    assert sorted(e.data["quartal"] for e in await _abschluesse(ctx)) == ["2025-Q3", "2025-Q4"]
+    meldungen = [r.getMessage() for r in caplog.records if "übersprungen" in r.getMessage()]
+    assert len(meldungen) >= 5 and len(meldungen) == len(set(meldungen))  # je Eintrag einmal, nicht je Takt
+
+
+async def test_fehler_der_verbindung_werden_im_takt_nicht_verschluckt(ctx, zeit, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    agent = _agent(ctx)
+    await _zaehle(ctx, agent, "ABR-1")
+    zeit[0] = _ts(2026, 4, 2)
+
+    async def kaputt(*_a, **_k):
+        raise RedisConnectionError("weg")
+
+    monkeypatch.setattr(agent, "abschliessen", kaputt)
+    with pytest.raises(RedisConnectionError):
+        await agent.tick()
+
+
+async def test_unvollstaendig_gepruefte_faelle_werden_getrennt_gezaehlt(ctx, zeit):
+    """B27-7: Sie zählen in `faelle` mit und stehen zusätzlich in `faelle_unvollstaendig`."""
+    agent = _agent(ctx)
+    erster = await _zaehle(ctx, agent, "ABR-1")
+    assert erster.data["faelle_unvollstaendig"] == 0 and "vor der Freigabe" in erster.data["hinweis"]
+    zweiter = await _zaehle(ctx, agent, "ABR-2", vollstaendig=False)
+    dritter = await _zaehle(ctx, agent, "ABR-3", vollstaendig=None)  # Feld fehlt: vorsichtig gezählt
+    assert zweiter.data["faelle_unvollstaendig"] == 1 and dritter.data["faelle_unvollstaendig"] == 2
+    assert dritter.data["faelle"] == 3
+    await _zaehle(ctx, agent, "ABR-3", vollstaendig=None)  # doppelte Zustellung zählt nicht erneut
+    roh = await ctx.redis.hgetall(qa.summen_key("2025-Q4"))
+    assert roh["faelle_unvollstaendig"] == "2" and roh["faelle"] == "3"
+    assert set(qa.summen_lesen(roh)) == {
+        "faelle",
+        "faelle_mit_fehler",
+        "zeilen",
+        "fehler_gesamt",
+        "fehler_je_art",
+        "nach_abschluss",
+    }
+    zeit[0] = _ts(2026, 4, 2)
+    await agent.tick()
+    (abschluss,) = await _abschluesse(ctx)
+    assert abschluss.data["faelle_unvollstaendig"] == 2 and abschluss.data["stand"] == "vor_freigabe"
 
 
 @pytest.mark.parametrize(
@@ -152,11 +231,16 @@ async def test_abschluss_genau_einmal_auch_nach_neustart(ctx, zeit):
         "faelle": 2,
         "faelle_mit_fehler": 1,
         "zeilen": 6,
+        "faelle_unvollstaendig": 0,
         "fehler_gesamt": 2,
         "fehler_je_art": {**dict.fromkeys(ARTEN, 0), "alter": 1, "ausschluss": 1},
         "abgeschlossen_sim": "2026-04-01T00:00:00+00:00",
-        "hinweis": "Zählwerte des Beispielsystems; kein Versand an eine Kasse",
+        "stand": "vor_freigabe",  # B27-7: Die Summen zählen vor der Entscheidung eines Menschen
+        "hinweis": qa.HINWEIS_ZAEHLUNG,
     }
+    assert (
+        "vor der Freigabe" in qa.HINWEIS_ZAEHLUNG and "abgelehnte Fälle sind enthalten" in qa.HINWEIS_ZAEHLUNG
+    )
     assert json.loads(await ctx.redis.get(qa.abschluss_key("2025-Q4"))) == abschluss.data
 
     for _ in range(3):  # weitere Takte derselben Instanz
