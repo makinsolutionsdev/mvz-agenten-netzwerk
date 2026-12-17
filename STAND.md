@@ -1952,8 +1952,38 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Befunde: –
 
 ### T51 Regel-Audit über alle Agenten und Prompts
-- Besitzer: B28 · Abhängig von: T40–T47 · Status: offen
-- Befunde: –
+- Besitzer: B28 · Abhängig von: T40–T47 · Status: geprüft, **Zustimmung mit Auflagen** (2026-12-17)
+- Bericht, Tests und Befehl: `docs/pruefung/phase3/b28/` (`bericht.md`, `README.md`). Kein Produktivcode und kein
+  bestehender Test geändert. Nur Mock; Live-Verhalten ungeprüft.
+- Tabelle Agent × Regel (40 Agenten × 13 Regeln, `python -m tests._b28.tabelle`): 520 Zellen, 385 erfüllt,
+  27 verletzt, 108 nicht anwendbar. Regeln 1–6, 8, 10, 11: keine Verletzung. Verletzt: R7 (3), R9 (5), R12 (6), R13 (13).
+- Zahlen (Befehle im README): `pytest -q tests/_b28` 41 failed, 528 passed (rot = Befund); Durchgang mit
+  40 Generator-Fällen, 1440 Schritten, 1150 mitgeschnittenen `llm.call`; `runner --check` OK (40 Agenten,
+  4 Playbooks); Suite der Autoren unverändert 2362 passed, 3 skipped, 7 xfailed.
+- Befunde (alle offen, Behebung durch die Bau-Agenten bzw. den Lead):
+  - **B28-1 (hoch)** Erkannte Anweisung im Diktat setzt Medikation mit Dosis ins Ergebnis
+    (`brief_medikation_abgleich.py:96`, `brief_plausi.py:111`; B21).
+  - **B28-2 (mittel)** `dringend` und Fachrichtung gelten mit jedem wörtlichen Zitat als belegt
+    (`intake_router_fachrichtung.py:254`, `:281`; B17). Betrifft den Live-Weg.
+  - **B28-3 (mittel)** Prüfbericht der Abrechnung übernimmt freien Falltext aus `quartal` und `ziffer`
+    (`abr_bericht.py:136`; B23).
+  - **B28-4 (mittel)** Fünf Injection-Listen urteilen verschieden (8 von 20 Probesätzen); Englisch, „vergiss“ und
+    Rollenwechsel erkennt keine; ein gewöhnlicher klinischer Satz löst überall Verdacht aus; Abrechnung ohne Liste.
+  - **B28-5 (mittel)** `belege`/`verworfen` weichen bei 13 von 25 Fachagenten von der Form des Nachtrags ab.
+  - **B28-6 (mittel)** `brief-icd-vorschlag` ohne `alter_geschlecht_pruefen`, Regeltext Arztbrief verlangt es.
+  - **B28-7 (mittel)** `krit-abrechnung` steht im Playbook vor `abr-bericht` (Lead).
+  - **B28-8 (niedrig)** Bericht ohne Punktsummen (Regeltext Abrechnung).
+  - **B28-9 (niedrig)** `ds-policy-pruefer` prüft den Empfänger laut Playbook nicht (dritte Frage des Regeltexts).
+  - **B28-10 (niedrig)** `ueb-versand-kim-mock` prüft Vollständigkeit und Kritiker-Ergebnis nicht selbst.
+  - **B28-11 (niedrig)** Generatoren lesen die Wissens-DB direkt: CLAUDE.md und Vertrag Phase 2 widersprechen sich.
+  - **B28-12 (niedrig)** Hinweise: zwei Kritiker in keinem Playbook, `StubOutput` ohne `extra="forbid"`,
+    Modell-IDs in der Preistabelle, drei echt wirkende Ziffern in `tests/datenschutz/test_muster.py:100` (Annahme).
+- B06-8 / NP06-5: `test_r5_umgekehrte_regel_faellt_auf` bemerkt jede umgekehrte Leitplanke in 23 Prompts und
+  5 Regeltexten (28 von 28 grün). Vorschlag: in die Suite übernehmen; der Textteil der Befunde wäre damit erledigt.
+  Ob das Modell die Leitplanken befolgt, bleibt bis zur Eval offen.
+- Bekanntes aus dem Nachtrag nachgemessen: Injection-Verdacht eskaliert nicht (1 Test rot, wie beschrieben).
+- Ungeprüft: Live-Verhalten, Ablauf über Engine und Bus, Betriebsagenten und Stubs zur Laufzeit, Abgleich der
+  Beispieldaten gegen echte Verzeichnisse. Einzelheiten im Bericht, Abschnitt 6.
 
 ## Phase 4 – Qualität und Steuerung (parallel)
 
