@@ -23,6 +23,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from src.chaos.pruefungen import (
+    MINDEST_NEU_BEENDET,
+    STILLSTAND_S,
     Pruefung,
     einspeisepause_bis,
     pruefe_agenten,
@@ -47,6 +49,7 @@ STANDARD_DAUER_S = 600.0
 # als Vergleich im Bericht. Ein neuer Prozess schreibt sein erstes Lebenszeichen erst nach Start und
 # einem ersten Warten von 1 s.
 PROC_LUECKE_S = 1.5
+UEBERFAELLIG_ECHT_S = 60.0  # echte Sekunden; die Engine gibt fällige Aufträge alle 0,5 s frei
 CRASH_TAKT_S = 0.1  # so dicht wird beobachtet, solange der Gruppenprozess noch nicht zurück ist
 VERSCHIEBEN_MAX_S = 60.0  # so lange wartet ein kill höchstens auf eine laufende Gruppe
 
@@ -256,10 +259,22 @@ async def fuehre_aus(
     schonfrist_s: float = 45.0,
     log=print,
     sabotage_max_s: float = 120.0,
+    stillstand_s: float | None = None,
+    mindest_neu_beendet: int | None = None,
 ) -> Lauf:
     """Führt den Plan aus, wartet die Beruhigungszeit ab und prüft. Ändert außer den Störungen nichts."""
     redis, store, registry = ctx.redis, ctx.store, ctx.registry
     stoerer = stoerer or Stoerer(redis)
+    # Ein offener Fall, der so lange (echte Sekunden) unverändert steht, gilt als stehend. Im 10-Minuten-Lauf
+    # 60 s; in kurzen Läufen ein Drittel der Beruhigungszeit, damit sie nicht allein am Warten scheitern.
+    if stillstand_s is None:
+        stillstand_s = min(STILLSTAND_S, max(2.0, settle_max_s / 3))
+    # Mindestens 3 neue, regulär beendete Fälle; Kurzläufe unter einer Minute Beruhigung (nur Tests) verlangen
+    # einen, weil das gedrosselte Netz in 20 s oft nicht mehr schafft. Der Wert steht im Bericht.
+    if mindest_neu_beendet is None:
+        mindest_neu_beendet = MINDEST_NEU_BEENDET if settle_max_s >= 60 else 1
+    # Ein zurückgestellter Auftrag, der seit mehr als einer Minute echter Zeit fällig ist, gilt als überfällig.
+    ueberfaellig_ab_s = UEBERFAELLIG_ECHT_S * ctx.clock.factor
     stale = ctx.settings.stale_after_s
     t0 = time.time()
     lauf = Lauf(plan=plan, beginn=t0)
@@ -365,9 +380,28 @@ async def fuehre_aus(
         pause_ende = pausen["ende_max"] if pausen["ende_max"] and pausen["ende_max"] > t_ende else None
         verlaengerung = min(pause_ende - t_ende, INTAKE_PAUSE_MAX_S) if pause_ende else 0.0
         p1 = await pruefe_agenten(store, redis, registry, stale)
-        p2 = await pruefe_verlust(store, redis, registry, frueher=frueher_verlust, schonfrist_s=schonfrist_s)
+        now_sim = ctx.clock.now()
+        p2 = await pruefe_verlust(
+            store,
+            redis,
+            registry,
+            frueher=frueher_verlust,
+            schonfrist_s=schonfrist_s,
+            now_sim=now_sim,
+            ueberfaellig_ab_s=ueberfaellig_ab_s,
+        )
         p4 = await pruefe_fortschritt(
-            store, redis, registry, vorher, t_ende, frueher=frueher_stehend, pause_ende=pause_ende
+            store,
+            redis,
+            registry,
+            vorher,
+            t_ende,
+            frueher=frueher_stehend,
+            pause_ende=pause_ende,
+            now_sim=now_sim,
+            ueberfaellig_ab_s=ueberfaellig_ab_s,
+            stillstand_s=stillstand_s,
+            mindest_neu_beendet=mindest_neu_beendet,
         )
         frueher_verlust, frueher_stehend = p2.merkmale, set(p4.merkmale)
         runden += 1
@@ -384,6 +418,9 @@ async def fuehre_aus(
         "abstand_s": intervall,
         "vorzeitig_beendet": fertig,
         "verlaengert_um_s_wegen_einspeisepause": round(verlaengerung, 1),
+        "stillstand_ab_s": stillstand_s,
+        "ueberfaellig_ab_simulierte_s": ueberfaellig_ab_s,
+        "mindestens_neu_regulaer_beendet": mindest_neu_beendet,
     }
     for kill in kills:
         nach = kill["neustart_nach_s"]

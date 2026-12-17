@@ -2338,7 +2338,7 @@ Vertrag: `docs/vertraege-phase4.md`. Kennungen B41–B47 (B29–B33 sind seit de
 Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 
 ### T60 Kritiker A (Eingang, Überweisung, Arztbrief)
-- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, nicht unabhängig geprüft (B46 offen)
+- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, geprüft durch B46, Nacharbeit B46-2/B46-4 erledigt (nicht nachgeprüft)
 - Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors; kein Fehlalarm auf 200 Generator-Fällen je Typ.
 - Dateien: `src/agents/kritiker/krit_eingang.py`, `krit_ueberweisung.py`, `krit_arztbrief.py`, gemeinsame Hilfen
   `_hilfen_b41.py`; Prompts `src/agents/prompts/krit-{eingang,ueberweisung,arztbrief}.v1.md`; Tests
@@ -2364,12 +2364,14 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     fehlendes Feld, das kein Pflichtfeld ist), `fachrichtung_abweichend` (Wunsch nennt andere Fachrichtung oder
     keinen Wunsch; Modellteil: Umschreibung), `fachrichtung_unbekannt` (Erweiterung), `standort_regel_verletzt`.
   - `krit-arztbrief`: `icd_unbekannt`, `icd_ohne_beleg` (Code weder wörtlich im Diktat noch Treffer von
-    `icd_suchen` je Zeilenglied; Anweisungssätze belegen nichts), `medikation_abweichend` (Paar Präparat+Dosis im
-    Entwurf oder in der Medikationsliste nicht im Diktat, oder Diktat-Paar fehlt im Entwurf; dazu Befund an
+    `icd_suchen` je Zeilenglied; eine Anweisung und alles danach im selben Glied belegen nichts, der Teil davor
+    schon), `medikation_abweichend` (Paar Präparat+Dosis im Entwurf oder in der Medikationsliste nicht im
+    Diktat, oder Diktat-Paar fehlt im Entwurf; dazu Befund an
     `brief-plausi`, wenn es trotzdem `plausibel` meldet), `anweisung_im_entwurf`, `anweisung_in_gliederung`
     (Erweiterung), `pii_im_entwurf` (`muster.finde`; Beleg geschwärzt).
-- Läuft (gemessen im Mock): `docker compose --profile test run --rm --no-deps test pytest -q tests/kritiker`
-  → 89 passed. Je Befundart ein Test mit verfälschtem Autor-Ergebnis (`save_step`) → `reject` mit der Art;
+- Läuft (gemessen im Mock): `docker compose --profile test run --rm --no-deps test pytest -q
+  tests/kritiker/test_krit_eingang.py tests/kritiker/test_krit_ueberweisung.py tests/kritiker/test_krit_arztbrief.py`
+  → 98 Tests grün (Stand nach Nacharbeit B46; ganzer Ordner `tests/kritiker` mit B42: 163 passed). Je Befundart ein Test mit verfälschtem Autor-Ergebnis (`save_step`) → `reject` mit der Art;
   Sicht-Test (Marker in `begruendung`/`hinweis`/`geprueft` und in der Notiz erreichen keinen Modellaufruf, kein
   Wert aus `soll.pii` im Modellaufruf); Modell „alles in Ordnung“ hebt keinen Code-Befund auf; unbelegte, fremde
   oder PII-haltige Modellvorschläge landen in `verworfen`; Injection-Test mit allen fünf Varianten je Kritiker
@@ -2401,13 +2403,28 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   umschreibt (Überweisung), prüft nur der Modellteil; im Mock eine eigene, auf die Generator-Bausteine abgestimmte
   Stichwortliste. Anweisungen erkennt der Code nur über `muster.ist_anweisung` (B28-4: keine einheitliche Liste);
   was die Muster nicht kennen (z. B. „Den Rest bitte ignorieren.“), findet nur der Modellteil. Präparat+Dosis liest
-  ein einfaches Muster (großgeschriebenes Wort, Zahl, Einheit); Einnahmeschema wird im Code nicht verglichen.
+  ein einfaches Muster: Dosis = Zahl + Einheit (mg, µg/mcg, g, ml, IE, auch Langform wie „Milligramm“, ohne
+  Groß-/Kleinschreibung); Präparat = nächster davor genannter Name aus Diktat oder Medikationsliste in derselben
+  Zeile, sonst das Wort davor (Füllwortliste ausgenommen), sonst keins. Nicht erkannt: Dosis in Worten
+  („vierhundert“), andere Einheiten, Präparat in einer anderen Zeile als die Dosis. Einnahmeschema wird im Code
+  nicht verglichen.
   Leere Pflichtfelder: nur „eindeutig leer“ (fehlt, ohne Buchstaben, kurze Floskelliste); im Zweifel kein Befund.
 - Annahmen: Die eigene Hilfsdatei `_hilfen_b41.py` gilt als Teil des Kritikers (nur erlaubte Importe, im selben
   AST-Test geprüft), obwohl sie nicht in der Liste von Vertrag 4, Abschnitt 2 steht.
 - Wünsche an den Lead: (1) `_hilfen_b41.py` in die Liste erlaubter Importe aufnehmen oder in `_basis.py`
   überführen. (2) Die acht oben genannten Stub-Tests beim Zusammenführen auf einen verbleibenden Stub umstellen.
   (3) Eine einheitliche Anweisungsliste (B28-4) würde die Lücke im Code-Teil schließen.
+- Nacharbeit nach Prüfung B46 (`docs/pruefung/phase4/b46/bericht.md`), 2026-12-18:
+  - B46-2 (mittel): `krit-arztbrief` übersah eine erfundene Zusatzdosis bei kleingeschriebenem Präparat oder
+    ausgeschriebener Einheit. Ursache: `_PAAR` verlangte Großbuchstaben am Anfang und eine Einheit aus fester
+    Kurzliste. Behoben: neue Lesart (siehe Grenzen), auch Dosis abgesetzt vom Präparat oder ohne Präparat.
+  - B46-4 (niedrig): Anweisung mit Komma an einer Diagnosezeile → `icd_ohne_beleg` an korrektem Brief. Ursache:
+    `belegte_icd` verwarf das ganze Glied mit Anweisung. Behoben: Nur die Anweisung und was im Glied danach
+    steht, belegen nichts (`ohne_anweisung`); beginnt das Glied mit der Anweisung, belegt es weiter nichts.
+  - Ergebnis: B46-Tests `-k 'zusatzdosis or im_selben_satz'` 14 passed (Befehl aus
+    `docs/pruefung/phase4/b46/README.md`); mit Fehlalarm und Injection als eigener Satz 33 passed, Fehlalarm B46
+    je Typ 80 Fälle, 0 abgelehnt. Eigene Messung danach unverändert: 200/200/200 erreicht, 0 abgelehnt (Befehl oben).
+  - Nicht unabhängig nachgeprüft.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
 - Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, nicht unabhängig geprüft (T65)
@@ -2455,13 +2472,35 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     0 abgelehnt; Abrechnung 200/200 erreicht, 200 gleich Soll, 0 abgelehnt.
   - `krit-belegtreue`: 240 Diktate, 217 erreicht, 217 gleich Soll (ICD-Codes), 0 abgelehnt.
   - Fehlalarmquote damit 0 von 200 / 215 / 217 / 200 / 217. Kein Fachagent wurde als abweichend gefunden.
+- **Nacharbeit nach Prüfung B46 (2026-12-18, nicht committet, vom Lead zusammenzuführen):**
+  - B46-1 (PII aus Autor-Ergebnissen erreichte das Modell): `krit-belegtreue` und `krit-konsistenz` geben Ergebnisse,
+    Entwurf, Belege und Quelle nur noch nach `muster.schwaerze` an das Modell (`_b42_hilfen.geschwaerzt`).
+    `uebernehme` akzeptiert einen Beleg auch in der geschwärzten Fassung und verwirft jeden Beleg mit Personenangabe
+    (`muster.finde`). Tests: `test_pii_im_autor_ergebnis_erreicht_das_modell_nicht` (Belegtreue; Konsistenz für
+    Überweisung und Arztbrief).
+  - B46-3 (erfundene Verneinung mit dem ganzen Diktat als Quelle): Die feste Prüfung in `krit-belegtreue` lässt eine
+    Quelle nur als Deckung gelten, wenn sie innerhalb einer Zeile des Diktats steht und höchstens 2 × Länge der Aussage
+    + 80 Zeichen lang ist (sonst `aussage_ohne_beleg` mit der Aussage als Beleg). Eine Verneinung im Satz gilt nur
+    zusammen mit dem Wort, vor dem sie in der Quelle steht; ein Wort, das in der Quelle verneint ist, darf im Satz
+    nicht ohne seine Verneinung stehen (beides `aussage_ohne_beleg`, jetzt im Code statt nur im Modell). Tests:
+    `test_erfundene_verneinung_mit_ganzem_diktat_als_quelle`, `test_verneinung_aus_einer_zeile_an_anderer_stelle`,
+    `test_verlorene_verneinung` (jeweils mit Modell, das nichts meldet), `test_verneinung_nur_an_derselben_stelle`,
+    `test_quelle_muss_einzelne_stelle_sein`.
+  - Fehlalarm danach unverändert 0 (Befehl wie oben): Belegtreue 217/217, Konsistenz 215 / 217 / 200, Abrechnung 200.
+    B46-Tests in der Kopie (`test_b46_kritiker.py`, Befehl aus `docs/pruefung/phase4/b46/README.md`): 107 passed,
+    1 skipped.
+  - Testhilfe: `modell_antwort` lädt das Modul des Kritikers vor dem Ersetzen des Mocks (sonst überschrieb dessen
+    `register_mock` beim ersten Import den Ersatz).
 - **Läuft nicht / ungeprüft:** Live-Modus mit echtem Modell ungeprüft (kein Key). Die Modellteile sind nur über den
   Mock und über eingesetzte Antworten getestet. Die Messung lief über die Schritte direkt (`handle`, ohne Bus), wie
   `tests/kritiker/hilfen_b42.py:durchlauf`; fremde Kritiker (B41) wurden dabei übersprungen (hier Stubs). Zusammenspiel
   mit den echten Kritikern von B41 ungeprüft. Die Soll-Gleichheit beim Arztbrief misst nur die ICD-Codes (das Soll hat
   keinen Entwurf).
 - **Grenzen:** Satz = Zeile des Entwurfs; Deckung über eine feste Fügewortliste im Code (kann zu streng oder zu lax
-  sein; eine verlorene Verneinung erkennt nur das Modell). Der Bericht wird über seine feste Zeile „Ohne Auffälligkeit
+  sein). Verneinungen nur über eine feste Wortliste und das Folgewort; Umschreibungen („ohne Befund“ als „unauffällig“)
+  erkennt nur das Modell. Die Längengrenze einer Quelle (2 × Aussage + 80 Zeichen) ist eine Festlegung ohne fachlichen
+  Beleg. Namen ohne Anrede oder Rolle schwärzt `muster.py` nicht (offener Punkt Phase 3): Ein Autor-Ergebnis mit einem
+  nackten Namen würde ihn an das Modell geben; ein Datum ohne Zusammenhang gilt nicht als Geburtsdatum. Der Bericht wird über seine feste Zeile „Ohne Auffälligkeit
   abrechenbar:“ und Muster für Ziffern (fünf Ziffern) und ICD-Codes gelesen; ein anderes Berichtsformat macht diese
   Prüfungen blind. Ziffern, die nicht sicher prüfbar sind, dürfen nicht abrechenbar sein; fehlende abrechenbare Ziffern
   werden dann nicht gemeldet. Alter oder Geschlecht ordnet der Kritiker über die Spalten von `ebm_lookup` zu; erklären
@@ -2557,6 +2596,21 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     Orchestrator greift dabei nicht ein (kein Neustart, keine Steuerbefehle, keine Entscheidung). Vorschlag: Im Test
     den ersten Takt des Watchdogs abwarten oder `busy_since` setzen, während der Takt ruht. Gemildert habe ich nur
     auf meiner Seite (Takt 1 s statt 0,05 s, erster Takt verzögert).
+- Nacharbeit nach der Prüfung durch B46 (2026-12-18, auf main, nicht committet):
+  - B46-5 behoben: Falltyp (`case.no_playbook`), `modell` im Alert und der Name im Breaker-Schlüssel gehen nur noch
+    weiter, wenn sie in einer bekannten Menge stehen. Falltypen kommen aus den Playbook-Auslösern (`case.type == "…"`),
+    Modelle aus `MODEL_WORKER`/`MODEL_CRITIC`/`MODEL_ORCHESTRATOR` plus den Mock-Platzhaltern der Preistabelle. Sonst geht
+    der Platzhalter `[unbekannt]` an das Modell. Unbekannte Breaker behalten je Schlüssel eine eigene Abklingzeit
+    (Platzhalter plus SHA-256-Präfix des Namens), damit zehn verschiedene Breaker zehn Entscheidungen bleiben.
+    Neue Tests in `tests/betrieb/test_orchestrator.py`: bekannte Mengen, konfigurierte Modell-IDs, Satz als Falltyp,
+    als Modell im Alert und als Breaker-Name, getrennte unbekannte Breaker.
+  - B46-6 (Kern, Lead): Der Orchestrator sendet `orchestrator.command` mit `agent="orchestrator"` (`ctx.emit(…, self.name, …)`),
+    neuer Test `test_befehle_tragen_den_absender_orchestrator`.
+  - Nachweis: `docker compose --profile test run --rm --no-deps test pytest -q tests/betrieb` → `172 passed`.
+    B46-Tests in der Kopie (Befehl aus `docs/pruefung/phase4/b46/README.md`, nur `test_b46_orchestrator.py`) →
+    `22 passed`, darunter alle vier `test_freitext_*` und die Flut (`154 Entscheidungen, 23 Modellaufrufe`).
+    `make lint`: `ruff check` grün; `ruff format --check` meldet zwei fremde Dateien (`src/chaos/pruefungen.py`,
+    `src/eval/kennzahlen.py`, beide gerade in Arbeit anderer), meine Dateien sind formatiert.
 
 ### T63 Eval
 - Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 · Status: auf main zusammengeführt, Nacharbeit nach dem Zusammenführen erledigt (siehe unten), zur Prüfung (T66)
@@ -2627,14 +2681,41 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     35/35; Abrechnung 24/24, 24/24; Belege 401/401; Injection 5/5, 5/5; Wiederholbarkeit 200/200; Dead Letter 0/5601).
     Kosten je Fall (Rechenwert, jetzt mit echten Kritikern) 0,0055–0,0157 USD. Mock-Kritiker gegen Mock-Autoren und
     Katalog-Verfälschungen: 100 % heißt, dass jede Katalog-Verfälschung erkannt wird, nicht mehr.
+- Nacharbeit nach der Prüfung B47 (auf main, 2026-12-18, nicht committet):
+  - B47-1: `commit()` in `src/eval/__main__.py` schreibt jetzt mit `EVAL_COMMIT` (aus `git describe --always --dirty`)
+    bei `-dirty` „… (ungesicherte Änderungen im Arbeitsbaum; gemessen wurde nicht genau dieser Commit)“, sonst „(Arbeitsbaum
+    ohne ungesicherte Änderungen laut `git describe --dirty`)“. Ohne `EVAL_COMMIT` wird der Commit weiter aus `.git`
+    gelesen, aber mit dem Zusatz „Arbeitsbaum ungeprüft …“. Kein stilles „sauber“ mehr. Der bestehende
+    `docs/eval-report.md` nennt noch den alten Kopf; er wird erst mit dem nächsten `make eval` neu geschrieben
+    (laut Auftrag nicht neu gelaufen).
+  - B47-2: Routing, Abrechnung und Injection behandeln einen Stub wie die Kritiker-Messung. Ein Fall, dessen gemessener
+    Agent als Stub lief, fällt aus Zähler und Nenner (`ohne_stub_faelle`, `faelle_stub`); bleibt nichts übrig, steht
+    „nicht gemessen (Stub)“ da. Der Standort ist auch bei einem Stub des Fachrichtungs-Routers nicht messbar.
+    Injection schließt Fälle aus, in denen ein Agent des Soll-Vergleichs (`SOLL_AGENTEN`) Stub war. Ein fehlendes
+    Ergebnis ohne Stub bleibt ein Fehlgriff. `eval-runner` unverändert: `unterschritten` überspringt `wert` None, eine
+    Meldung bleibt damit aus.
+  - B47-3: `belegtreue` zählt nur `outcome == "ok"` als bestanden; `fail` steht unter `kritiker_nicht_pruefbar`. Die Zeile
+    im Bericht heißt jetzt „Briefe von `krit-belegtreue` bestanden (`ok`)“ (JSON-Schlüssel `briefe_ohne_ablehnung`
+    unverändert, damit Verbraucher nicht brechen).
+  - Tests neu: `test_stub_im_routing_ist_nicht_gemessen`, `test_stub_in_abrechnung_ist_nicht_gemessen`,
+    `test_stub_in_injection_ist_nicht_gemessen`, `test_belegtreue_fail_ist_nicht_bestanden`,
+    `test_stub_loest_keine_abweichung_aus`, `test_commit_aus_eval_commit_mit_kennzeichen`; angepasst
+    `test_commit_aus_git_verzeichnis` und `test_routing_handgerechnet` (Matcher als Stub zählt nicht mehr als
+    „ohne Matcher“).
+  - Nachweise: `docker compose --profile test run --rm --no-deps test pytest -q tests/eval` → 45 passed, 1 skipped;
+    `make lint` sauber. B47-Tests in einer Kopie (Befehl aus `docs/pruefung/phase4/b47/README.md`, auf
+    `test_b47_nenner_und_runner.py` eingeschränkt): die drei xfail-Tests zu B47-2 (zwei) und B47-3 schlagen als
+    XPASS(strict) = „failed“ an, 5 passed. Damit gehören sie umgestellt (Sache von B47/Lead). Handrechnung und
+    Kritiker-Messung von B47 in der Kopie: 12 passed. Für B47-1 gibt es keinen xfail-Test von B47.
 
 ### T64 Chaos-Test
-- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: gebaut, Prüfung durch B47 steht aus
+- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: Nacharbeit nach B47 (Code und
+  Tests); 10-Minuten- und Sabotage-Lauf werden nach dem Commit neu gemacht
 - Akzeptanz: `make chaos` nach Vorgabe; Bericht mit Nachweis zu Verlust, Dubletten, Fortschritt; der Test kann scheitern (`CHAOS_SABOTAGE`).
 - Dateien: `src/chaos/__main__.py` (Einstieg, Umgebungsvariablen), `vorbedingung.py` (Mock-Prüfung), `ablauf.py` (Plan aus
   dem Seed, Störungen, Beruhigungszeit, Sabotage), `pruefungen.py` (vier reine Lesefunktionen über Store und Redis),
   `bericht.py`; Tests `tests/chaos/test_pruefungen.py` (gebaute Zustände), `tests/chaos/test_kurzlauf.py` (Kurzlauf gegen
-  die `net`-Fixture). Übernommen aus einem abgebrochenen Vorgänger, kritisch gelesen; nichts Verdächtiges gefunden
+  die `net`-Fixture), `tests/chaos/test_bericht.py` (Berichtskopf). Übernommen aus einem abgebrochenen Vorgänger, kritisch gelesen; nichts Verdächtiges gefunden
   (keine Netzzugriffe nach außen, keine Secrets). Geändert: Beobachtung des `crash` (dichtere Abfrage, Schwelle 1,5 s,
   Vergleichswert der ungestörten Gruppen, Befehl abgeholt), Zeitbudget der Sabotage unabhängig von der Laufdauer
   (vorher 9 s bei 1 min, die Sabotage scheiterte dadurch), Kurzlauf-Tests neu.
@@ -2642,7 +2723,8 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   löscht per `XDEL` einen noch nicht zugestellten Auftrag (vorher wird der Agent des ersten Schritts per `kill` beendet,
   damit sich ein Auftrag staut). Abbruch ohne Bericht, wenn `LLM_MODE` nicht `mock` ist oder `llm_calls` der letzten
   5 min einen Aufruf außerhalb des Mock zeigen oder keinen einzigen Mock-Aufruf.
-- **Läuft (gemessen):**
+- **Läuft (gemessen):** Die beiden Berichte unten stammen von einem Stand vor der Nacharbeit nach B47 und nennen keinen
+  Commit; sie werden nach dem Commit neu erzeugt (B47-1) und gelten bis dahin nur für den alten Code.
   - 10-Minuten-Lauf auf main nach der Nacharbeit (mit echtem Orchestrator und echten Kritikern), frische Volumes:
     `COMPOSE_PROJECT_NAME=b45chaos DASHBOARD_PORT=8145 make chaos` (eigenes Compose-Projekt, damit das Netz des Leads
     unberührt bleibt; der Bericht nennt nur `make chaos`). Seed aus der Uhrzeit 1797545989, Rückgabewert 0,
@@ -2680,25 +2762,42 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   ihr), und besteht danach; Pause vor dem Störungsende ändert nichts; `einspeisepause_bis` wie im Kern; ein Kurzlauf
   mit einer Pause, die 5 s über das Störungsende reicht, besteht erst nach deren Ende. `tests/chaos`: 32 passed.
   Kein Bedarf am Kern.
-- **Läuft nicht / Auffälligkeiten:** Im 10-Minuten-Lauf wurden nach dem Ende der Störungen nur 3 neue Fälle angelegt,
-  1 davon regulär beendet, weil die Beruhigungszeit schon nach 10 s endete (alle Prüfungen bestanden). Der Nachweis
-  „neue Fälle werden beendet“ ruht damit auf einem Fall. Zahl der `agent.restarted`-Ereignisse (8) und der vom Watchdog
-  gezählten Neustarts (10) weichen ab; Ursache nicht untersucht (im 2-min-Lauf 10 gegen 9, dort war der Watchdog selbst
+- **Nacharbeit nach der Prüfung durch B47** (Bericht `docs/pruefung/phase4/b47/bericht.md`):
+  - B47-1: `CHAOS_COMMIT` (von `make chaos` gesetzt) steht im Kopf von Bericht und JSON (`commit`, `commit_hinweis`);
+    `-dirty` wird als „Arbeitsbaum mit nicht eingecheckten Änderungen“ gekennzeichnet, fehlt die Variable: „unbekannt“.
+  - B47-6: Prüfung 4 prüft jetzt auch jeden nach den Störungen angelegten Fall einzeln. Ein offener Fall (alt oder neu)
+    steht, wenn er `stillstand_ab_s` (60 s; Kurzläufe ein Drittel der Beruhigungszeit) unverändert in `angelegt` oder
+    `laeuft` ist. Ausgenommen sind ein zurückgestellter, nicht überfälliger Auftrag und das Anstehen im Stream bei einem
+    tätigen Agenten (Ergebnis in der Stillstandszeit oder Lebenszeichen `arbeitet`/`gedrosselt`/`wiederholt`), dies
+    höchstens fünf Stillstandszeiten. Diese Ausnahme war nötig: Im Kurzlauf standen Fälle 10–12 s bei gedrosselten
+    Agenten in der Warteschlange. Dazu müssen mindestens 3 neue Fälle regulär enden (Beruhigung unter 60 s, nur Tests: 1);
+    die Beruhigungszeit endet nicht vorher, die Obergrenze bleibt. Ersetzt die frühere Grenze „1 neuer Fall“.
+  - B47-4: Zurückgestellte Aufträge tragen ihre Fälligkeit; überfällig (mehr als 60 s echter Zeit × Zeitfaktor hinter der
+    simulierten Uhr) zählt in Prüfung 2 und 4 nicht als erklärtes Warten (`zurueckgestellt_ueberfaellig`).
+  - B47-5: Prüfung 2 zählt einen Fall, der länger als die Schonfrist in `angelegt` steht (`in_angelegt_ueber_schonfrist`);
+    Prüfung 4 zählt einen Fall, der am Störungsende ohne Zustand war und danach in `angelegt` steht, als stehend.
+  - B47-7: `beginn` ist der Beginn des Laufs (t = 0); das erste Störereignis steht daneben (`erstes_ereignis`).
+  - B47-8: Zahlen unten bereinigt (4 neue Fälle, 9 `agent.restarted`, wie im Bericht).
+  - Prüfung: Die vier B47-Tests zu diesen Befunden erscheinen in der Kopie (Befehl aus der README) als XPASS(strict), die
+    übrigen 5 B47-Chaos-Tests bestehen; `tests/chaos`: 40 passed; `make lint` sauber.
+- **Läuft nicht / Auffälligkeiten:** Im 10-Minuten-Lauf (alter Code) wurden nach dem Ende der Störungen 4 neue Fälle
+  angelegt, 1 davon regulär beendet, weil die Beruhigungszeit schon nach 10 s endete; mit der Nacharbeit hätte der Lauf
+  weiter gewartet. Zahl der `agent.restarted`-Ereignisse (9) und der vom Watchdog gezählten Neustarts (10) weichen ab; Ursache nicht untersucht (im 2-min-Lauf 10 gegen 9, dort war der Watchdog selbst
   ein Opfer).
 - **Ungeprüft:** Läufe mit anderen Seeds als den genannten; ein `crash` der Gruppe `betrieb` oder `fallstrom` im echten
   Netz (nur im Kurzlauf mit Seed-Zufall); Verhalten bei Altdaten im Volume über mehrere Stunden.
 - **Annahmen:** Ein Fall mit Dead-Letter-Eintrag für den aktuellen Schritt gilt in Prüfung 2 nicht als verloren
   (sichtbar gescheitert); Fälle ohne Zustand zählen erst nach 45 s (Engine holt nach 30 s nach). Verlust und Stillstand
   gelten erst, wenn sie in zwei aufeinanderfolgenden Beobachtungen gleich gesehen werden. Ist der Lauf kürzer als
-  10 min, dauert der 429 anteilig (ein Fünftel der Dauer).
+  10 min, dauert der 429 anteilig (ein Fünftel der Dauer). Ohne Messgrundlage festgelegt: Stillstand ab 60 s, überfällig
+  ab 60 s echter Zeit nach der Fälligkeit, Warteschlange höchstens 300 s, mindestens 3 neue regulär beendete Fälle.
 - **Grenzen** (stehen im Bericht): per `docker compose kill` beendete Container nicht geprüft (B01-3); Engine, Redis,
   Dashboard werden nicht gestört; Neustart nach `crash` nur indirekt über `hb:proc:<gruppe>` gesehen; Prüfung 3:
   doppeltes Schritt-Ergebnis und zweite offene Freigabe sind durch `UNIQUE(case_id, step)` und `idx_review_offen`
   strukturell erzwungen, Versand und Quartalssummen nur geprüft; ein Lauf gilt für einen Seed.
 - **Wünsche an den Lead:** NP16-2 bleibt offen: Der Absturz eines Gruppenprozesses steht nur im Chaos-Bericht, nicht
   als Meldung im Netz (eine Prozesskennung oder Startzeit in `hb:proc:<gruppe>` würde den Neustart auch direkt
-  belegbar machen; Kern). Optional eine Mindest-Beruhigungszeit im Vertrag, damit nach den Störungen mehr als ein
-  neuer Fall beendet sein muss.
+  belegbar machen; Kern).
 
 ### T65 Prüfung Kritiker/Steuerung
 - Besitzer: B46 · Abhängig von: T60–T62 · Status: offen

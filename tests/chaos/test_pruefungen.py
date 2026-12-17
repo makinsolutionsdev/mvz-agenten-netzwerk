@@ -108,6 +108,8 @@ async def test_pruefung_2_besteht_wenn_jeder_laufende_fall_einen_nachweis_hat(ct
         "mit_ergebnis": 1,
         "auftrag_im_stream": 1,
         "auftrag_zurueckgestellt": 1,
+        "zurueckgestellt_ueberfaellig": 0,
+        "in_angelegt_ueber_schonfrist": 0,
         "im_dead_letter": 1,
         "ohne_auftrag_beobachtet": 0,
         "verloren": 0,
@@ -253,11 +255,22 @@ async def test_pruefung_3_erkennt_doppelt_gezaehlten_fall_in_der_quartalssumme(c
 
 
 # -- 4. Jeder Fall läuft im Playbook weiter ------------------------------------------------------
+# Die meisten Tests prüfen eine Regel mit einem einzigen neuen Fall; die Mindestzahl hat eigene Tests.
+EINER = {"mindest_neu_beendet": 1}
+
+
 async def _nach_den_stoerungen(ctx) -> tuple[dict, float]:
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     fall(ctx, "NEU-fertig", status="abgeschlossen")  # nach den Störungen angelegt und regulär beendet
     return vorher, t_ende
+
+
+def _alt(ctx, case_id: str, sekunden: float) -> None:
+    """Zustand des Falls seit `sekunden` echten Sekunden unverändert."""
+    ctx.store.db.execute(
+        "UPDATE case_state SET updated_real=? WHERE case_id=?", (time.time() - sekunden, case_id)
+    )
 
 
 async def test_pruefung_4_besteht_wenn_alles_sich_bewegt_oder_auf_simulierte_zeit_wartet(ctx):
@@ -273,17 +286,24 @@ async def test_pruefung_4_besteht_wenn_alles_sich_bewegt_oder_auf_simulierte_zei
     ctx.store.set_case_state(
         "E-ohne", now_sim=1.0, playbook="termin_standard", status="laeuft", step_id=SCHRITT
     )
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert p.bestanden and p.befunde == []
     assert p.zahlen == {
         "faelle_vor_ende_der_stoerungen": 5,
         "davon_bei_ende_offen": 4,
         "seitdem_bewegt": 3,
         "wartet_auf_simulierte_zeit": 1,
+        "zurueckgestellt_ueberfaellig": 0,
+        "neue_faelle_nach_den_stoerungen": 1,
+        "davon_offen": 0,
+        "davon_regulaer_beendet": 1,
         "stehend_beobachtet": 0,
         "stehend": 0,
-        "neue_faelle_nach_den_stoerungen": 1,
-        "davon_regulaer_beendet": 1,
+        "davon_neue_faelle": 0,
+        "mindestens_regulaer_beendet": 1,
+        "stillstand_ab_s": 60.0,
+        "in_warteschlange_eines_taetigen_agenten": 0,
+        "warteschlange_hoechstens_s": 300.0,
     }
 
 
@@ -293,21 +313,108 @@ async def test_pruefung_4_erkennt_stehenden_fall(ctx):
     fall(ctx, "A-bewegt")
     vorher, t_ende = await _nach_den_stoerungen(ctx)
     ctx.store.set_case_state("A-bewegt", now_sim=1.0, step_id="1:ds-pii-scanner", agent="ds-pii-scanner")
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert not p.bestanden and p.zahlen["stehend"] == 1 and p.zahlen["seitdem_bewegt"] == 1
-    assert p.befunde == [f"S-steht: ohne Fortschritt in laeuft auf Schritt {SCHRITT} (Agent {INTAKE})"]
+    assert len(p.befunde) == 1
+    assert p.befunde[0].startswith(
+        f"S-steht: ohne Fortschritt in laeuft auf Schritt {SCHRITT} (Agent {INTAKE})"
+    )
 
 
 async def test_pruefung_4_erkennt_unveraendert_angelegt_und_fall_ohne_zustand(ctx):
     fall(ctx, "G-angelegt", status="angelegt")
     fall(ctx, "O-ohne", status=None)
     vorher, t_ende = await _nach_den_stoerungen(ctx)
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert not p.bestanden and p.zahlen["stehend"] == 2
-    assert p.befunde == [
-        "G-angelegt: steht unverändert in angelegt",
-        "O-ohne: hat nach der Beruhigungszeit keinen Zustand",
-    ]
+    assert p.befunde[0].startswith("G-angelegt: steht in angelegt seit")
+    assert p.befunde[1] == "O-ohne: hat nach der Beruhigungszeit keinen Zustand"
+
+
+async def test_pruefung_4_fall_ohne_zustand_der_danach_in_angelegt_bleibt(ctx):
+    """B47-5: am Ende der Störungen ohne Zustand, danach in angelegt – das ist kein Fortschritt."""
+    fall(ctx, "O-dann-angelegt", status=None)
+    vorher, t_ende = await _nach_den_stoerungen(ctx)
+    ctx.store.set_case_state(
+        "O-dann-angelegt", now_sim=1.0, playbook="termin_standard", status="angelegt", step_id=""
+    )
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
+    assert not p.bestanden and p.zahlen["stehend"] == 1
+    assert p.befunde[0].startswith("O-dann-angelegt: steht in angelegt")
+
+
+async def test_pruefung_4_ueberfaelliger_zurueckgestellter_auftrag_ist_kein_warten(ctx):
+    """B47-4: Fälligkeit vor der simulierten Uhr minus Toleranz → kein erklärtes Warten."""
+    schritt = "9:ueb-befund-ruecklauf"
+    fall(ctx, "U-ueberfaellig", step=schritt, agent="ueb-befund-ruecklauf")
+    fall(ctx, "W-wartet", step=schritt, agent="ueb-befund-ruecklauf")
+    jetzt = 1_000_000.0
+    await ctx.bus.schedule(auftrag("U-ueberfaellig", schritt, "ueb-befund-ruecklauf"), jetzt - 2 * 86400)
+    await ctx.bus.schedule(auftrag("W-wartet", schritt, "ueb-befund-ruecklauf"), jetzt - 10)  # knapp fällig
+    vorher, t_ende = await _nach_den_stoerungen(ctx)
+    kw = {"now_sim": jetzt, "ueberfaellig_ab_s": 86400.0}
+    p4 = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER, **kw)
+    assert not p4.bestanden and p4.zahlen["wartet_auf_simulierte_zeit"] == 1
+    assert p4.zahlen["zurueckgestellt_ueberfaellig"] == 1 and "überfällig" in p4.befunde[0]
+    p2 = await pruefe_verlust(ctx.store, ctx.redis, ctx.registry, **kw)
+    assert not p2.bestanden and p2.zahlen["auftrag_zurueckgestellt"] == 1
+    assert p2.zahlen["zurueckgestellt_ueberfaellig"] == 1 and p2.befunde[0].startswith("U-ueberfaellig")
+
+
+async def test_pruefung_4_neuer_fall_ohne_fortschritt_steht(ctx):
+    """B47-6: Auch nach den Störungen angelegte Fälle müssen sich bewegen."""
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time() - 120
+    for i in range(3):
+        fall(ctx, f"N-fertig-{i}", status="abgeschlossen")
+    fall(ctx, "N-steht")
+    await ctx.bus.send_task(auftrag("N-steht"))
+    fall(ctx, "N-frisch")  # eben erst auf diesen Schritt gekommen
+    await ctx.bus.send_task(auftrag("N-frisch"))
+    _alt(ctx, "N-steht", 90)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    assert not p.bestanden and p.zahlen["stehend"] == 1 and p.zahlen["davon_neue_faelle"] == 1
+    assert (
+        p.befunde[0].startswith("N-steht: ohne Fortschritt") and "nach den Störungen angelegt" in p.befunde[0]
+    )
+    assert p.zahlen["davon_offen"] == 2 and p.zahlen["davon_regulaer_beendet"] == 3
+    _alt(ctx, "N-steht", 1)  # bewegt
+    assert (await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)).bestanden
+
+
+async def test_pruefung_4_anstehen_bei_taetigem_agenten_ist_warteschlange_mit_obergrenze(ctx):
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time() - 120
+    fall(ctx, "N-fertig", status="abgeschlossen")
+    fall(ctx, "Q-wartet")
+    await ctx.bus.send_task(auftrag("Q-wartet"))
+    _alt(ctx, "Q-wartet", 90)
+    kw = {**EINER, "stillstand_s": 60.0, "warteschlange_max_s": 300.0}
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert not p.bestanden and p.zahlen["stehend"] == 1  # Agent ohne Lebenszeichen und ohne Ergebnis
+    hb = {"ts": time.time(), "agent": INTAKE, "status": "gedrosselt"}
+    await ctx.redis.set(hb_key(INTAKE), json.dumps(hb))
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert p.bestanden and p.zahlen["in_warteschlange_eines_taetigen_agenten"] == 1
+    _alt(ctx, "Q-wartet", 400)  # länger als die Obergrenze: steht trotz tätigem Agenten
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert not p.bestanden and p.befunde[0].startswith("Q-wartet: ohne Fortschritt")
+    await ctx.redis.set(hb_key(INTAKE), json.dumps({**hb, "status": "bereit"}))  # bereit, aber holt nichts ab
+    _alt(ctx, "Q-wartet", 90)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert not p.bestanden and p.zahlen["stehend"] == 1
+
+
+async def test_pruefung_4_verlangt_mindestens_drei_neue_beendete_faelle(ctx):
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time()
+    for i in range(2):
+        fall(ctx, f"N-{i}", status="wartet_auf_freigabe")
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    assert not p.bestanden and p.zahlen["mindestens_regulaer_beendet"] == 3
+    assert p.befunde == ["Nach den Störungen wurden 2 neu angelegte Fälle regulär beendet (mindestens 3)"]
+    fall(ctx, "N-2", status="abgeschlossen")
+    assert (await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)).bestanden
 
 
 async def test_pruefung_4_scheitert_wenn_kein_neuer_fall_beendet_wird(ctx):
@@ -315,19 +422,21 @@ async def test_pruefung_4_scheitert_wenn_kein_neuer_fall_beendet_wird(ctx):
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     fall(ctx, "NEU-haengt")  # nach den Störungen angelegt, aber nicht beendet
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert not p.bestanden and p.zahlen["stehend"] == 0
     assert p.zahlen["neue_faelle_nach_den_stoerungen"] == 1 and p.zahlen["davon_regulaer_beendet"] == 0
-    assert p.befunde == ["Nach den Störungen wurde kein neu angelegter Fall regulär beendet"]
+    assert p.befunde == ["Nach den Störungen wurden 0 neu angelegte Fälle regulär beendet (mindestens 1)"]
 
 
 async def test_pruefung_4_zweite_beobachtung_zaehlt_nur_wer_in_beiden_steht(ctx):
     fall(ctx, "S1")
     fall(ctx, "S2")
     vorher, t_ende = await _nach_den_stoerungen(ctx)
-    erste = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    erste = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert erste.zahlen["stehend"] == 2
-    zweite = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, frueher={"S1"})
+    zweite = await pruefe_fortschritt(
+        ctx.store, ctx.redis, ctx.registry, vorher, t_ende, frueher={"S1"}, **EINER
+    )
     assert not zweite.bestanden and zweite.zahlen["stehend_beobachtet"] == 2 and zweite.zahlen["stehend"] == 1
 
 
@@ -341,19 +450,21 @@ async def test_pruefung_4_bei_pause_zaehlt_nur_ein_fall_nach_ende_der_pause(ctx)
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     pause_ende = t_ende + 30.0
+    kw = {"pause_ende": pause_ende, **EINER}
     _neu(ctx, "VOR-PAUSE", t_ende + 1.0)  # zwischen Störungsende und Pausenende angelegt und beendet
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
     assert not p.bestanden and p.zahlen["davon_regulaer_beendet"] == 1
     assert p.zahlen["neue_faelle_nach_ende_der_pause"] == 0
     assert p.befunde == [
-        "Nach dem Ende der Einspeisepause des Orchestrators wurde kein neu angelegter Fall regulär beendet"
+        "Nach dem Ende der Einspeisepause des Orchestrators wurden 0 neu angelegte Fälle regulär beendet "
+        "(mindestens 1)"
     ]
     _neu(ctx, "NACH-PAUSE-OFFEN", pause_ende + 1.0, status="laeuft")  # nach der Pause, aber nicht fertig
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
     assert not p.bestanden and p.zahlen["neue_faelle_nach_ende_der_pause"] == 1
     assert p.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 0
     _neu(ctx, "NACH-PAUSE-FERTIG", pause_ende + 2.0)
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
     assert p.bestanden and p.befunde == []
     assert p.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 1
     assert p.zahlen["einspeisepause_bis"] == round(pause_ende, 1)
@@ -363,7 +474,9 @@ async def test_pruefung_4_pause_vor_dem_ende_der_stoerungen_aendert_nichts(ctx):
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     _neu(ctx, "NEU", t_ende + 1.0)
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=t_ende - 5)
+    p = await pruefe_fortschritt(
+        ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=t_ende - 5, **EINER
+    )
     assert p.bestanden and "einspeisepause_bis" not in p.zahlen
 
 

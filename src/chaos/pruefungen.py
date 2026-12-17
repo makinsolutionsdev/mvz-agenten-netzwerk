@@ -22,6 +22,7 @@ from typing import Any
 
 from src.core.agent import INTAKE_PAUSE_KEY, INTAKE_PAUSE_MAX_S, hb_key
 from src.core.bus import DELAYED, agent_stream
+from src.core.clock import ANCHOR_KEY, SIM_START
 
 AGGREGATOR_INDEX = "abr:quartale"
 VERSAND_AGENT = "ueb-versand-kim-mock"
@@ -29,6 +30,11 @@ BERICHT_AGENT = "abr-bericht"
 INDEX_OFFENE_FREIGABE = "idx_review_offen"
 REGULAERES_ENDE = ("abgeschlossen", "wartet_auf_freigabe")
 MAX_BEFUNDE = 20
+UEBERFAELLIG_AB_S = 86400.0  # simulierte Sekunden; der Ablauf setzt 60 echte Sekunden × Zeitfaktor
+STILLSTAND_S = 60.0  # echte Sekunden ohne Zustandswechsel, ab denen ein offener Fall als stehend gilt
+WARTESCHLANGE_FAKTOR = 5  # so viele Stillstandszeiten darf ein Fall bei einem tätigen Agenten anstehen
+TAETIG = ("arbeitet", "gedrosselt", "wiederholt")
+MINDEST_NEU_BEENDET = 3  # so viele nach den Störungen angelegte Fälle müssen regulär enden
 
 Marke = tuple[str, str, float]  # (Status, Schritt-Kennung, updated_real); ohne Zustand ("", "", 0.0)
 
@@ -88,25 +94,70 @@ def zustandsmarken(store) -> dict[str, Marke]:
     }
 
 
+async def simzeit_untergrenze(redis) -> float:
+    """Untergrenze der simulierten Zeit, ohne den Zeitfaktor zu kennen: Die Uhr beginnt bei SIM_START oder
+    beim Anker in Redis und läuft nur vorwärts."""
+    anker = _json(await redis.get(ANCHOR_KEY))
+    sim = float(anker.get("sim") or SIM_START) if isinstance(anker, dict) else SIM_START
+    return max(SIM_START, sim)
+
+
 async def offene_auftraege(
     redis, agenten: Iterable[str]
-) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+) -> tuple[set[tuple[str, str]], dict[tuple[str, str], float]]:
     """(Fall, Schritt) aller Aufträge in den Agenten-Streams (zugestellt oder nicht, solange
-    unbestätigt) und aller zurückgestellten Aufträge."""
+    unbestätigt) und aller zurückgestellten Aufträge mit ihrer spätesten Fälligkeit (simulierte Zeit)."""
     im_stream: set[tuple[str, str]] = set()
     for name in agenten:
         for _msg_id, fields in await redis.xrange(agent_stream(name)):
             task = _json({_s(k): _s(v) for k, v in (fields or {}).items()}.get("data"))
             if isinstance(task, dict):
                 im_stream.add((str(task.get("case_id")), str(task.get("step"))))
-    zurueckgestellt: set[tuple[str, str]] = set()
-    for raw in await redis.zrange(DELAYED, 0, -1):
+    zurueckgestellt: dict[tuple[str, str], float] = {}
+    for raw, faellig in await redis.zrange(DELAYED, 0, -1, withscores=True):
         obj = _json(raw)
         if not isinstance(obj, dict):
             continue
         task = obj["task"] if isinstance(obj.get("task"), dict) else obj
-        zurueckgestellt.add((str(task.get("case_id")), str(task.get("step"))))
+        key = (str(task.get("case_id")), str(task.get("step")))
+        zurueckgestellt[key] = max(float(faellig), zurueckgestellt.get(key, float("-inf")))
     return im_stream, zurueckgestellt
+
+
+async def taetige_agenten(store, redis, registry, now: float, fenster_s: float) -> set[str]:
+    """Agenten, die gerade arbeiten: ein gespeichertes Ergebnis in den letzten `fenster_s` Sekunden oder ein
+    frisches Lebenszeichen eines Replikats mit Status arbeitet, gedrosselt oder wiederholt. Ein Fall, der bei
+    einem solchen Agenten ansteht, wartet in der Warteschlange und steht nicht still."""
+    taetig = {
+        r["agent"]
+        for r in store.query(
+            "SELECT agent FROM steps GROUP BY agent HAVING MAX(finished_real) >= ?", (now - fenster_s,)
+        )
+    }
+    for spec in registry.agents:
+        for replica in range(spec.replicas):
+            hb = _json(await redis.get(hb_key(spec.name, replica)))
+            if (
+                isinstance(hb, dict)
+                and hb.get("status") in TAETIG
+                and now - float(hb.get("ts") or 0) <= fenster_s
+            ):
+                taetig.add(spec.name)
+    return taetig
+
+
+async def _warten_erklaert(redis, zurueckgestellt, now_sim, ueberfaellig_ab_s):
+    """Funktion (Fall, Schritt) → (zurückgestellt?, überfällig?). Überfällig ist ein Auftrag, dessen
+    Fälligkeit mehr als `ueberfaellig_ab_s` simulierte Sekunden zurückliegt: Die Engine hätte ihn längst
+    freigeben müssen; das ist kein erklärtes Warten mehr (B47-4)."""
+    jetzt = now_sim if now_sim is not None else await simzeit_untergrenze(redis)
+
+    def pruefe(key: tuple[str, str]) -> tuple[bool, bool]:
+        if key not in zurueckgestellt:
+            return False, False
+        return True, zurueckgestellt[key] < jetzt - ueberfaellig_ab_s
+
+    return pruefe
 
 
 # -- 1. Alle Agenten laufen --------------------------------------------------------------------
@@ -160,8 +211,10 @@ async def pruefe_verlust(
     frueher: dict[str, Marke] | None = None,
     schonfrist_s: float = 45.0,
     now: float | None = None,
+    now_sim: float | None = None,
+    ueberfaellig_ab_s: float = UEBERFAELLIG_AB_S,
 ) -> Pruefung:
-    """Jeder Fall hat einen Zustand; jeder Fall in `laeuft` hat für seinen aktuellen Schritt ein
+    """Jeder Fall hat einen Zustand und steht nicht länger als `schonfrist_s` in `angelegt`; jeder Fall in `laeuft` hat für seinen aktuellen Schritt ein
     gespeichertes Ergebnis, einen Auftrag im Stream des Agenten, einen zurückgestellten Auftrag oder
     einen Dead-Letter-Eintrag (der Auftrag ist dann sichtbar gescheitert, nicht verloren).
 
@@ -171,13 +224,16 @@ async def pruefe_verlust(
     zurückgestellter Auftrag wieder in den Stream wandert. Dafür gibt es `frueher`: die Kandidaten
     der vorigen Beobachtung. Verloren ist nur, wer dort mit derselben Zustandsmarke schon stand.
 
-    Fälle ohne Zustand zählen erst nach `schonfrist_s` (die Engine holt sie nach 30 s nach)."""
+    Fälle ohne Zustand zählen erst nach `schonfrist_s` (die Engine holt sie nach 30 s nach).
+    Ein zurückgestellter Auftrag zählt nur, solange er nicht überfällig ist (`now_sim`, sonst die
+    Untergrenze der simulierten Zeit; Toleranz `ueberfaellig_ab_s`)."""
     now = time.time() if now is None else now
     faelle = store.query(
         "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
         " LEFT JOIN case_state s ON s.case_id=c.case_id"
     )
     im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
+    warten = await _warten_erklaert(redis, zurueckgestellt, now_sim, ueberfaellig_ab_s)
     mit_ergebnis = {
         r["case_id"]
         for r in store.query(
@@ -195,6 +251,8 @@ async def pruefe_verlust(
         "mit_ergebnis": 0,
         "auftrag_im_stream": 0,
         "auftrag_zurueckgestellt": 0,
+        "zurueckgestellt_ueberfaellig": 0,
+        "in_angelegt_ueber_schonfrist": 0,
         "im_dead_letter": 0,
         "ohne_auftrag_beobachtet": 0,
         "verloren": 0,
@@ -211,23 +269,39 @@ async def pruefe_verlust(
             kandidaten[case_id] = ("", "", 0.0)
             texte[case_id] = f"{case_id}: Fall ohne Zustand seit {now - float(fall['created_real']):.0f} s"
             continue
+        if fall["status"] == "angelegt":
+            # Die Engine sendet den ersten Auftrag im selben Zug; wer länger in angelegt steht, hat keinen.
+            if now - float(fall["updated_real"]) >= schonfrist_s:
+                zahlen["in_angelegt_ueber_schonfrist"] += 1
+                kandidaten[case_id] = ("angelegt", fall["step_id"], float(fall["updated_real"]))
+                texte[case_id] = (
+                    f"{case_id}: steht seit {now - float(fall['updated_real']):.0f} s in angelegt ohne Auftrag"
+                )
+            continue
         if fall["status"] != "laeuft":
             continue
         zahlen["in_laeuft"] += 1
         key = (case_id, fall["step_id"])
+        zurueck, ueberfaellig = warten(key)
         if case_id in mit_ergebnis:
             zahlen["mit_ergebnis"] += 1
         elif key in im_stream:
             zahlen["auftrag_im_stream"] += 1
-        elif key in zurueckgestellt:
+        elif zurueck and not ueberfaellig:
             zahlen["auftrag_zurueckgestellt"] += 1
         elif key in im_dead_letter:
             zahlen["im_dead_letter"] += 1
         else:
             kandidaten[case_id] = (fall["status"], fall["step_id"], float(fall["updated_real"]))
+            grund = (
+                "nur mit überfälligem zurückgestelltem Auftrag"
+                if zurueck
+                else "ohne Ergebnis und ohne Auftrag"
+            )
+            zahlen["zurueckgestellt_ueberfaellig"] += 1 if zurueck else 0
             texte[case_id] = (
                 f"{case_id}: steht seit {now - float(fall['updated_real']):.0f} s auf Schritt "
-                f"{fall['step_id']} (Agent {fall['agent']}) ohne Ergebnis und ohne Auftrag"
+                f"{fall['step_id']} (Agent {fall['agent']}) {grund}"
             )
     zahlen["ohne_auftrag_beobachtet"] = len(kandidaten)
     verloren = [c for c, marke in kandidaten.items() if frueher is None or frueher.get(c) == marke]
@@ -344,30 +418,56 @@ async def pruefe_fortschritt(
     t_ende: float,
     frueher: set[str] | None = None,
     pause_ende: float | None = None,
+    now: float | None = None,
+    now_sim: float | None = None,
+    ueberfaellig_ab_s: float = UEBERFAELLIG_AB_S,
+    stillstand_s: float = STILLSTAND_S,
+    mindest_neu_beendet: int = MINDEST_NEU_BEENDET,
+    warteschlange_max_s: float | None = None,
 ) -> Pruefung:
-    """`vorher`: Zustandsmarken am Ende der Störungen. Ein Fall von vor dem Ende der Störungen steht,
-    wenn er danach immer noch keinen Zustand hat, unverändert in `angelegt` steht oder mit unveränderter
-    Marke in `laeuft` steht und kein zurückgestellter Auftrag auf simulierte Zeit wartet.
-    `frueher`: stehende Fälle der vorigen Beobachtung; ist sie gegeben, zählt nur, wer in beiden steht
-    (ein zurückgestellter Auftrag ist für einen Augenblick weder im Stream noch zurückgestellt).
-    Dazu: Nach den Störungen angelegte Fälle erreichen ein reguläres Ende ihres Playbooks.
+    """Jeder offene Fall bewegt sich oder wartet erklärt; nach den Störungen enden neue Fälle regulär.
+
+    Stehend ist ein Fall
+    - von vor dem Ende der Störungen (`vorher`: Zustandsmarken in diesem Augenblick), der damals offen war
+      und jetzt keinen Zustand hat, in `angelegt` steht oder mit unveränderter Marke in `laeuft` steht;
+    - jeder Fall, alt oder nach den Störungen angelegt (B47-6), der in `angelegt` oder `laeuft` seit
+      `stillstand_s` echten Sekunden unverändert steht.
+    Ausgenommen ist ein Fall in `laeuft`, dessen Auftrag zurückgestellt ist und nicht überfällig
+    (Fälligkeit nicht mehr als `ueberfaellig_ab_s` simulierte Sekunden vor `now_sim`, B47-4).
+    Ein unveränderter Fall in `laeuft`, dessen Auftrag im Stream liegt und dessen Agent gerade tätig ist (`taetige_agenten`), steht in der
+    Warteschlange (Drosselung, Rückstau) und gilt erst nach `warteschlange_max_s` (Standard: fünf
+    Stillstandszeiten) als stehend.
+    `frueher`: stehende Fälle der vorigen Beobachtung; ist sie gegeben, zählt nur, wer in beiden steht.
+    Dazu müssen mindestens `mindest_neu_beendet` nach den Störungen angelegte Fälle regulär beendet sein.
     `pause_ende`: Ende einer Einspeisepause des Orchestrators, die über das Ende der Störungen hinaus
-    wirkte. Während der Pause entstehen keine Fälle; dann zählt nur ein Fall, der nach dem Ende der Pause
-    angelegt und regulär beendet wurde."""
+    wirkte. Während der Pause entstehen keine Fälle; dann zählen nur Fälle, die nach dem Ende der Pause
+    angelegt und regulär beendet wurden."""
+    now = time.time() if now is None else now
     faelle = store.query(
         "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
         " LEFT JOIN case_state s ON s.case_id=c.case_id"
     )
-    _im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
-    zahlen = {
+    im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
+    warten = await _warten_erklaert(redis, zurueckgestellt, now_sim, ueberfaellig_ab_s)
+    if warteschlange_max_s is None:
+        warteschlange_max_s = WARTESCHLANGE_FAKTOR * stillstand_s
+    taetig = await taetige_agenten(store, redis, registry, now, stillstand_s)
+    zahlen: dict[str, Any] = {
         "faelle_vor_ende_der_stoerungen": 0,
         "davon_bei_ende_offen": 0,
         "seitdem_bewegt": 0,
         "wartet_auf_simulierte_zeit": 0,
+        "in_warteschlange_eines_taetigen_agenten": 0,
+        "zurueckgestellt_ueberfaellig": 0,
+        "neue_faelle_nach_den_stoerungen": 0,
+        "davon_offen": 0,
+        "davon_regulaer_beendet": 0,
         "stehend_beobachtet": 0,
         "stehend": 0,
-        "neue_faelle_nach_den_stoerungen": 0,
-        "davon_regulaer_beendet": 0,
+        "davon_neue_faelle": 0,
+        "mindestens_regulaer_beendet": mindest_neu_beendet,
+        "stillstand_ab_s": stillstand_s,
+        "warteschlange_hoechstens_s": warteschlange_max_s,
     }
     nach_pause = pause_ende is not None and pause_ende > t_ende
     if nach_pause:
@@ -375,47 +475,79 @@ async def pruefe_fortschritt(
         zahlen["neue_faelle_nach_ende_der_pause"] = 0
         zahlen["davon_regulaer_beendet_nach_ende_der_pause"] = 0
     stehend: dict[str, str] = {}
+    neu_ids: set[str] = set()
     for fall in faelle:
         case_id = fall["case_id"]
         marke: Marke = (fall["status"] or "", fall["step_id"] or "", float(fall["updated_real"] or 0.0))
-        if float(fall["created_real"]) >= t_ende:
+        neu = float(fall["created_real"]) >= t_ende
+        offen = marke[0] in ("angelegt", "laeuft")
+        if neu:
+            neu_ids.add(case_id)
             zahlen["neue_faelle_nach_den_stoerungen"] += 1
             zahlen["davon_regulaer_beendet"] += 1 if marke[0] in REGULAERES_ENDE else 0
+            zahlen["davon_offen"] += 1 if offen or marke[0] == "" else 0
             if nach_pause and float(fall["created_real"]) >= pause_ende:
                 zahlen["neue_faelle_nach_ende_der_pause"] += 1
                 zahlen["davon_regulaer_beendet_nach_ende_der_pause"] += (
                     1 if marke[0] in REGULAERES_ENDE else 0
                 )
-            continue
-        zahlen["faelle_vor_ende_der_stoerungen"] += 1
-        alt = vorher.get(case_id, ("", "", 0.0))
-        if alt[0] not in ("", "angelegt", "laeuft"):
-            continue  # lag schon am Ende der Störungen bei einem Menschen oder war beendet
-        zahlen["davon_bei_ende_offen"] += 1
-        if marke[0] == "":
-            stehend[case_id] = f"{case_id}: hat nach der Beruhigungszeit keinen Zustand"
-        elif marke[0] == "angelegt" and marke == alt:
-            stehend[case_id] = f"{case_id}: steht unverändert in angelegt"
-        elif marke[0] == "laeuft" and marke == alt:
-            if (case_id, marke[1]) in zurueckgestellt:
-                zahlen["wartet_auf_simulierte_zeit"] += 1
-            else:
-                stehend[case_id] = (
-                    f"{case_id}: ohne Fortschritt in laeuft auf Schritt {marke[1]} (Agent {fall['agent']})"
-                )
+            alt: Marke | None = None
         else:
-            zahlen["seitdem_bewegt"] += 1
+            zahlen["faelle_vor_ende_der_stoerungen"] += 1
+            alt = vorher.get(case_id, ("", "", 0.0))
+            if alt[0] not in ("", "angelegt", "laeuft"):
+                continue  # lag schon am Ende der Störungen bei einem Menschen oder war beendet
+            zahlen["davon_bei_ende_offen"] += 1
+            if marke[0] == "":
+                stehend[case_id] = f"{case_id}: hat nach der Beruhigungszeit keinen Zustand"
+                continue
+        if not offen:
+            if not neu:
+                zahlen["seitdem_bewegt"] += 1
+            continue
+        unveraendert = (alt is not None and marke == alt) or now - marke[2] >= stillstand_s
+        if marke[0] == "angelegt" and (alt is not None or unveraendert):
+            # Wer nach dem Ende der Störungen in angelegt steht, hat keinen Auftrag (B47-5).
+            stehend[case_id] = f"{case_id}: steht in angelegt seit {now - marke[2]:.0f} s"
+            continue
+        zurueck, ueberfaellig = warten((case_id, marke[1]))
+        if zurueck and not ueberfaellig:
+            zahlen["wartet_auf_simulierte_zeit"] += 1
+            continue
+        if not unveraendert:
+            if not neu:
+                zahlen["seitdem_bewegt"] += 1
+            continue
+        if (
+            (case_id, marke[1]) in im_stream
+            and fall["agent"] in taetig
+            and now - marke[2] < warteschlange_max_s
+        ):
+            zahlen["in_warteschlange_eines_taetigen_agenten"] += 1
+            continue
+        zahlen["zurueckgestellt_ueberfaellig"] += 1 if zurueck else 0
+        zusatz = ", zurückgestellter Auftrag überfällig" if zurueck else ""
+        stehend[case_id] = (
+            f"{case_id}: ohne Fortschritt in laeuft auf Schritt {marke[1]} (Agent {fall['agent']}) "
+            f"seit {now - marke[2]:.0f} s{zusatz}" + (" [nach den Störungen angelegt]" if neu else "")
+        )
     zahlen["stehend_beobachtet"] = len(stehend)
     bestaetigt = sorted(c for c in stehend if frueher is None or c in frueher)
     zahlen["stehend"] = len(bestaetigt)
+    zahlen["davon_neue_faelle"] = sum(1 for c in bestaetigt if c in neu_ids)
     befunde = [stehend[c] for c in bestaetigt]
     if nach_pause:
-        if zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 0:
+        if zahlen["davon_regulaer_beendet_nach_ende_der_pause"] < mindest_neu_beendet:
             befunde.append(
-                "Nach dem Ende der Einspeisepause des Orchestrators wurde kein neu angelegter Fall regulär beendet"
+                f"Nach dem Ende der Einspeisepause des Orchestrators wurden "
+                f"{zahlen['davon_regulaer_beendet_nach_ende_der_pause']} neu angelegte Fälle regulär beendet "
+                f"(mindestens {mindest_neu_beendet})"
             )
-    elif zahlen["davon_regulaer_beendet"] == 0:
-        befunde.append("Nach den Störungen wurde kein neu angelegter Fall regulär beendet")
+    elif zahlen["davon_regulaer_beendet"] < mindest_neu_beendet:
+        befunde.append(
+            f"Nach den Störungen wurden {zahlen['davon_regulaer_beendet']} neu angelegte Fälle regulär beendet "
+            f"(mindestens {mindest_neu_beendet})"
+        )
     return Pruefung(
         4,
         "Jeder Fall läuft im Playbook weiter",

@@ -166,6 +166,7 @@ async def test_kurzlauf_besteht_und_schreibt_den_bericht(net, ctx, tmp_path):
         "seed_aus_uhrzeit": False,
         "chaos_settle_s": SETTLE_S,
         "chaos_sabotage": "",
+        "commit": "abc1234-dirty",
     }
     md, js = bericht.schreibe(bericht.als_dict(lauf, parameter, "Test"), str(tmp_path))
     daten = json.loads(js.read_text(encoding="utf-8"))
@@ -173,6 +174,7 @@ async def test_kurzlauf_besteht_und_schreibt_den_bericht(net, ctx, tmp_path):
     assert daten["parameter"]["chaos_seed"] == 20261217 and len(daten["pruefungen"]) == 4
     text = md.read_text(encoding="utf-8")
     teile = ("CHAOS_SEED=20261217", "## Zeitleiste", "## Grenzen", "Gesamturteil: bestanden", "B01-3")
+    teile += ("- Commit: `abc1234-dirty` (Arbeitsbaum mit nicht eingecheckten", "Beginn des Laufs (t = 0): ")
     for teil in (*teile, "## Einspeisepause des Orchestrators"):
         assert teil in text
 

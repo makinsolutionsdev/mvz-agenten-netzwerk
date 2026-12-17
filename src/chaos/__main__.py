@@ -6,6 +6,7 @@ Umgebungsvariablen:
   CHAOS_SETTLE_S   Beruhigungszeit höchstens, in Sekunden (Standard 180)
   CHAOS_SABOTAGE   `verlust`: löscht am Ende der Störungen einen Auftrag; der Lauf muss dann scheitern
   CHAOS_REPORT_DIR Zielordner des Berichts (Standard `docs/`)
+  CHAOS_COMMIT     Stand des Codes (`make chaos` setzt `git describe --always --dirty`); steht im Bericht
 
 Rückgabewert 0 = bestanden, 1 = nicht bestanden oder abgebrochen (Netz nicht im Mock, nicht bereit).
 Der Bericht landet in `docs/chaos-report.md` und `.json`; ein Sabotage-Lauf schreibt
@@ -43,6 +44,7 @@ def parameter_aus_umgebung(env=os.environ) -> dict:
         "seed_aus_uhrzeit": not seed_roh,
         "chaos_settle_s": settle,
         "chaos_sabotage": sabotage,
+        "commit": (env.get("CHAOS_COMMIT") or "").strip(),
     }
 
 

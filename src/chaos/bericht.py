@@ -34,6 +34,12 @@ GRENZEN = [
     "Prüfung 3: Ein doppeltes Schritt-Ergebnis und eine zweite offene Freigabe verhindert SQLite durch "
     "eindeutige Schlüssel; diese Teilprüfungen können nur scheitern, wenn der Schlüssel fehlt. Der "
     "(Mock-)Versand ist nur als Schritt-Ergebnis sichtbar, es gibt keine Gegenstelle, die mitzählt.",
+    "Festlegungen ohne Messgrundlage: Ein offener Fall gilt nach 60 s ohne Zustandswechsel als stehend (kürzere "
+    "Läufe: ein Drittel der Beruhigungszeit), ein zurückgestellter Auftrag nach 60 s echter Zeit über seiner "
+    "Fälligkeit als überfällig, ein Anstehen bei einem tätigen Agenten zählt höchstens fünf Stillstandszeiten, "
+    "und mindestens 3 neue Fälle müssen regulär enden. Je Falltyp wird kein beendeter "
+    "Fall verlangt (Überweisungen warten simulierte Tage auf den Befund); ein Stillstand eines Typs fällt über die "
+    "Einzelprüfung der offenen Fälle auf.",
     "Die Beruhigungszeit endet, sobald die Prüfungen 1, 2 und 4 bestehen. Was danach geschieht, sieht der "
     "Test nicht.",
     "Eine Einspeisepause des Orchestrators wird beobachtet, nicht geprüft: Ob sie angemessen war, beurteilt der "
@@ -49,6 +55,21 @@ STRUKTUR = {
     "ein_versand_je_ueberweisung": "höchstens ein (Mock-)Versand je Überweisung",
     "quartalssummen": "Quartalssummen zählen jeden Fall einmal",
 }
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds")
+
+
+def commit_hinweis(commit: str) -> str:
+    """Herkunft des Codes, aus `CHAOS_COMMIT` (`git describe --always --dirty`, gesetzt von `make chaos`)."""
+    if not commit:
+        return "unbekannt: CHAOS_COMMIT nicht gesetzt (nicht über `make chaos` gestartet)"
+    if commit.endswith("-dirty"):
+        return (
+            "Arbeitsbaum mit nicht eingecheckten Änderungen: Der Code dieses Laufs entspricht keinem Commit"
+        )
+    return "eingecheckter Stand"
 
 
 def befehl(parameter: dict[str, Any]) -> str:
@@ -73,7 +94,11 @@ def als_dict(lauf: Lauf, parameter: dict[str, Any], vorbedingung: str) -> dict[s
         "vorbedingung": vorbedingung,
         "bestanden": lauf.bestanden,
         "rueckgabewert": 0 if lauf.bestanden else 1,
-        "beginn": lauf.zeitleiste[0]["zeit"] if lauf.zeitleiste else "",
+        "commit": parameter.get("commit") or "",
+        "commit_hinweis": commit_hinweis(parameter.get("commit") or ""),
+        # Beginn des Laufs (Zeitpunkt 0 der Zeitleiste), nicht das erste Ereignis (B47-7).
+        "beginn": _iso(lauf.beginn),
+        "erstes_ereignis": lauf.zeitleiste[0]["zeit"] if lauf.zeitleiste else "",
         "dauer_stoerungen_s": round(lauf.ende_stoerungen - lauf.beginn, 1),
         "dauer_gesamt_s": round(lauf.ende - lauf.beginn, 1),
         "plan": lauf.plan.as_dict(),
@@ -112,7 +137,9 @@ def als_markdown(d: dict[str, Any]) -> str:
         f"- **Gesamturteil: {_urteil(d['bestanden'])}** (Rückgabewert {d['rueckgabewert']})",
         f"- Befehl: `{d['befehl']}` (im Container: `{d['aufruf_im_container']}`; ein freier Dashboard-Port "
         "wird bei Bedarf mit `DASHBOARD_PORT=…` davor gesetzt)",
-        f"- Erzeugt: {d['erzeugt']} (UTC) · Beginn der Störungen: {d['beginn']}",
+        f"- Commit: `{d['commit'] or '–'}` ({d['commit_hinweis']})",
+        f"- Erzeugt: {d['erzeugt']} (UTC) · Beginn des Laufs (t = 0): {d['beginn']} · erstes Störereignis: "
+        f"{d['erstes_ereignis'] or '–'}",
         f"- Seed: `{p['chaos_seed']}`"
         + (" (aus der Uhrzeit, nicht vorgegeben)" if p["seed_aus_uhrzeit"] else ""),
         f"- Dauer der Störungen: {d['dauer_stoerungen_s']} s (geplant {d['plan']['dauer_s']:g} s), "
@@ -212,14 +239,21 @@ def als_markdown(d: dict[str, Any]) -> str:
         "2. Jeder Fall hat einen Zustand (Schonfrist 45 s nach der Anlage; die Engine holt Fälle ohne Zustand "
         "nach 30 s nach). Jeder Fall in `laeuft` hat für seinen aktuellen Schritt ein gespeichertes Ergebnis, "
         "einen Auftrag im Stream des Agenten (auch unbestätigt), einen zurückgestellten Auftrag in `bus:delayed` "
-        "oder einen Dead-Letter-Eintrag. Wer nichts davon hat und in zwei Beobachtungen unverändert so steht, ist verloren.",
+        "oder einen Dead-Letter-Eintrag. Ein zurückgestellter Auftrag zählt nur, wenn er nicht überfällig ist "
+        "(Fälligkeit höchstens `ueberfaellig_ab_simulierte_s` vor der simulierten Uhr, siehe Beruhigung). Ein Fall in "
+        "`angelegt` länger als die Schonfrist hat keinen Auftrag. Wer nichts davon hat und in zwei Beobachtungen "
+        "unverändert so steht, ist verloren.",
         "3. Siehe Tabelle; die Quartalssummen werden aus den gespeicherten Berichten nachgerechnet "
         "(Fälle, Zeilen, Funde) und mit den Summen in Redis verglichen.",
-        "4. Verglichen wird mit dem Zustand am Ende der Störungen. Ein Fall von davor, der noch offen war, muss "
-        "sich seitdem bewegt haben oder mit zurückgestelltem Auftrag auf simulierte Zeit warten "
-        "(Befundrücklauf). Dazu muss mindestens ein danach angelegter Fall `abgeschlossen` oder "
-        "`wartet_auf_freigabe` erreicht haben. Wirkte eine Einspeisepause des Orchestrators über das Ende der "
-        "Störungen hinaus, muss dieser Fall nach dem Ende der Pause angelegt sein.",
+        "4. Ein Fall von vor dem Ende der Störungen, der damals offen war, muss sich seitdem bewegt haben. Jeder "
+        "offene Fall, alt oder nach den Störungen angelegt, darf nicht länger als `stillstand_ab_s` unverändert "
+        "in `angelegt` oder `laeuft` stehen. Ausgenommen sind das Warten mit einem zurückgestellten, nicht "
+        "überfälligen Auftrag (Befundrücklauf) und das Anstehen bei einem tätigen Agenten (Ergebnis in der "
+        "Stillstandszeit oder Lebenszeichen arbeitet/gedrosselt/wiederholt), dies höchstens "
+        "`warteschlange_hoechstens_s`. Dazu müssen mindestens `mindestens_regulaer_beendet` nach den "
+        "Störungen angelegte Fälle `abgeschlossen` oder `wartet_auf_freigabe` erreicht haben; die Beruhigungszeit "
+        "endet nicht vorher (höchstens bis zu ihrer Obergrenze). Wirkte eine Einspeisepause des Orchestrators über "
+        "das Ende der Störungen hinaus, zählen nur Fälle, die nach dem Ende der Pause angelegt wurden.",
         "",
         "## Grenzen",
         "",
