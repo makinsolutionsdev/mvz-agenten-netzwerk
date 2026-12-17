@@ -78,7 +78,8 @@ class Context:
         case_id = case_id or m.new_id()[:16]
         trace_id = m.new_id()
         now = self.clock.now()
-        self.store.create_case(case_id, case_type, trace_id, payload, now, source)
+        if not self.store.create_case(case_id, case_type, trace_id, payload, now, source):
+            return case_id  # Fall gibt es schon: kein zweites case.created (Engine holt Verwaiste nach)
         await self.bus.publish(
             Event(
                 case_id=case_id,

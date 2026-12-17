@@ -305,7 +305,7 @@ class LLM:
         finally:
             with contextlib.suppress(Exception):
                 if acct["reserved"] > 0:  # nicht verbrauchte Reservierung freigeben
-                    await asyncio.shield(self.limits.settle(acct["reserved"], 0.0))
+                    await asyncio.shield(self.limits.settle(acct["reserved"], 0.0, key=acct.get("key")))
             self.store.log_llm_call(
                 agent=agent,
                 model=model,
@@ -322,18 +322,20 @@ class LLM:
             )
 
     # -- Budget: erst reservieren, dann abrechnen ---------------------------------------------
-    async def _reserve(self, acct: dict[str, float], model: str, prompt_chars: int) -> None:
+    async def _reserve(self, acct: dict[str, Any], model: str, prompt_chars: int) -> None:
         """Reserviert vor jeder Runde die Obergrenze ihrer Kosten, atomar gegen das Tagesbudget.
         Damit können auch viele gleichzeitige Aufrufe das Budget nicht überziehen."""
         ceiling = cost_usd(self.prices, model, 0, self.settings.llm_max_tokens, 0, prompt_chars // 2 + 500)
-        if not await self.limits.reserve(ceiling):
+        key = self.limits.budget_key()
+        if not await self.limits.reserve(ceiling, key=key):
             raise BudgetStopped(
                 "Tagesbudget reicht nicht mehr für einen weiteren Aufruf, LLM-Stopp", retry_after=30.0
             )
         acct["reserved"] += ceiling
+        acct["key"] = key  # Abrechnung auf demselben Tag wie die Reservierung
 
     async def _settle(
-        self, acct: dict[str, float], model: str, before: dict[str, int], usage: dict[str, int]
+        self, acct: dict[str, Any], model: str, before: dict[str, int], usage: dict[str, int]
     ) -> None:
         """Ersetzt die Reservierung durch die tatsächlichen Kosten der Runde."""
         delta = {k: usage[k] - before[k] for k in usage}
@@ -345,13 +347,13 @@ class LLM:
             delta["cache_read_tokens"],
             delta["cache_write_tokens"],
         )
-        await self.limits.settle(acct["reserved"], actual)
+        await self.limits.settle(acct["reserved"], actual, key=acct.get("key"))
         acct["reserved"] = 0.0
         acct["booked"] += actual
 
     # -- Mock ------------------------------------------------------------------------------
     async def _call_mock(
-        self, req: LLMRequest, model: str, usage: dict[str, int], acct: dict[str, float]
+        self, req: LLMRequest, model: str, usage: dict[str, int], acct: dict[str, Any]
     ) -> Any:
         if await self.limits.chaos_429_active():
             await self.limits.report_rate_limit(model, 429, 5.0)
@@ -391,7 +393,7 @@ class LLM:
         return self._client
 
     async def _call_live(
-        self, req: LLMRequest, model: str, usage: dict[str, int], acct: dict[str, float]
+        self, req: LLMRequest, model: str, usage: dict[str, int], acct: dict[str, Any]
     ) -> Any:
         import anthropic
 

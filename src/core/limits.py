@@ -155,19 +155,23 @@ class Limits:
         # Der Regler kann die Verzögerung erhöhen, aber nicht abschalten.
         return max(MIN_THROTTLE_S, _num(await self.redis.get("budget:delay"), 2.0))
 
-    async def reserve(self, amount_usd: float) -> bool:
-        """Reserviert einen Betrag gegen das Tagesbudget. False, wenn er nicht mehr hineinpasst."""
+    async def reserve(self, amount_usd: float, key: str | None = None) -> bool:
+        """Reserviert einen Betrag gegen das Tagesbudget. False, wenn er nicht mehr hineinpasst.
+        `key` ist der Tagesschlüssel, den der Aufrufer sich für die Abrechnung merkt."""
         if not math.isfinite(self.daily_budget) or self.daily_budget <= 0:
             return False
         if await self.spent() == math.inf:
             return False
-        return bool(await self.redis.eval(_RESERVE_LUA, 1, self.budget_key(), amount_usd, self.daily_budget))
+        key = key or self.budget_key()
+        return bool(await self.redis.eval(_RESERVE_LUA, 1, key, amount_usd, self.daily_budget))
 
-    async def settle(self, reserved_usd: float, actual_usd: float) -> None:
-        """Ersetzt eine Reservierung durch die tatsächlichen Kosten."""
+    async def settle(self, reserved_usd: float, actual_usd: float, key: str | None = None) -> None:
+        """Ersetzt eine Reservierung durch die tatsächlichen Kosten, auf dem Tagesschlüssel der
+        Reservierung. Ohne `key` träfe eine Abrechnung nach Mitternacht UTC den neuen Tag, dessen
+        Zähler dadurch negativ würde und als ausgeschöpft gälte (B07-K1)."""
         diff = actual_usd - reserved_usd
         if diff != 0:
-            await self.redis.incrbyfloat(self.budget_key(), diff)
+            await self.redis.incrbyfloat(key or self.budget_key(), diff)
 
     async def book(self, cost_usd: float) -> float:
         key = self.budget_key()

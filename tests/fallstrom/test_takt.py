@@ -3,8 +3,8 @@
 Geprüft wird die Basis des Leads mit einem kleinen Probe-Generator. Die Zeit kommt aus einer
 gestellten Uhr (`time.monotonic` der Basis ist ersetzt); kein Test wartet echte Zeit ab.
 
-Als erwarteter Fehlschlag markierte Tests (`xfail`, streng) belegen Mängel der Basis. Sie werden
-nicht hier behoben, sondern stehen in STAND.md, Block T29, als Wunsch an den Lead.
+Die Tests `test_mangel_…` belegten drei Mängel der Basis (M1–M3, STAND.md Block T29). Der Lead hat
+sie beim Zusammenführen in `basis.py` behoben; seitdem sind es gewöhnliche Tests.
 """
 
 from __future__ import annotations
@@ -279,7 +279,7 @@ async def test_absturz_zwischen_gold_und_fallanlage_ergibt_genau_einen_fall(ctx,
 
 async def test_absturz_zwischen_fallanlage_und_zaehler_ergibt_genau_einen_fall(ctx, uhr, monkeypatch):
     gen = _gen(ctx, 30)
-    echt = ctx.redis.incr
+    echt = ctx.redis.eval  # der Zähler wird per Skript gesetzt (seit der Behebung von M3)
     aufrufe = []
 
     async def stirbt_einmal(*args, **kwargs):
@@ -288,7 +288,7 @@ async def test_absturz_zwischen_fallanlage_und_zaehler_ergibt_genau_einen_fall(c
             raise RuntimeError("Absturz vor dem Zähler")
         return await echt(*args, **kwargs)
 
-    monkeypatch.setattr(ctx.redis, "incr", stirbt_einmal)
+    monkeypatch.setattr(ctx.redis, "eval", stirbt_einmal)
     with pytest.raises(RuntimeError):
         await gen.generate_one()
     assert _faelle(ctx) == ["TST-000001"] and await _zaehler(ctx) == 0
@@ -370,12 +370,7 @@ def test_read_gold_ueberspringt_abgeschnittene_zeile_und_nimmt_die_letzte(tmp_pa
 
 
 # -- Mängel der Basis (Belege, erwartete Fehlschläge) -------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason="Basis-Mangel M1: Scheitert build() mit einem anderen Fehler als LLMUnavailable, bleibt "
-    "next_at unverändert. tick() versucht es dann bei jedem Tick (alle 0,5 s) erneut, ohne Pause. "
-    "Im Live-Modus wäre das je Versuch ein Modellaufruf. Gemeldet in STAND.md, Block T29.",
-)
+# Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
 async def test_mangel_fehler_in_build_bremst_den_naechsten_versuch(ctx, uhr):
     gen = _gen(ctx, 30)
     gen.stoerung = [ValueError("Modellausgabe unbrauchbar")] * 2
@@ -383,15 +378,10 @@ async def test_mangel_fehler_in_build_bremst_den_naechsten_versuch(ctx, uhr):
     with pytest.raises(ValueError):
         await gen.tick()
     uhr.vor(0.5)  # nächster Tick der Hauptschleife
-    await gen.tick()  # sollte noch pausieren; tatsächlich wird sofort wieder gebaut (ValueError)
+    await gen.tick()  # pausiert: kein zweiter Bauversuch
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Basis-Mangel M2: tick() setzt next_at = jetzt + Intervall statt letzter Soll-Zeitpunkt + "
-    "Intervall. Jeder Fall verspätet sich um bis zu einen Tick-Abstand, die Verspätung summiert sich. "
-    "Bei 30/h unter 0,2 %, bei 3600/h (Intervall 3 s) fehlen rund 6 %. Gemeldet in STAND.md, Block T29.",
-)
+# Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
 async def test_mangel_takt_haelt_die_rate_auch_wenn_ticks_nicht_aufs_intervall_fallen(ctx, uhr):
     gen = _gen(ctx, 3600)  # Intervall 3 s für diesen Generator
     for _ in range(1500):  # zehn Minuten, Tick alle 0,4 s (3 s ist kein Vielfaches davon)
@@ -400,13 +390,7 @@ async def test_mangel_takt_haelt_die_rate_auch_wenn_ticks_nicht_aufs_intervall_f
     assert len(gen.gebaut) >= 198  # Soll: (600 s − 2 s Anlauf) / 3 s ≈ 199; tatsächlich 187
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Basis-Mangel M3 (nur bei replicas > 1 oder zwei Prozessen desselben Generators): Zähler "
-    "lesen und erhöhen ist nicht atomar. Zwei gleichzeitige Läufe bauen dieselbe Nummer, senden "
-    "case.created doppelt und erhöhen den Zähler zweimal; eine Nummer wird übersprungen. "
-    "Heute läuft je Generator ein Replikat. Gemeldet in STAND.md, Block T29.",
-)
+# Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
 async def test_mangel_zwei_gleichzeitige_laeufe_ueberspringen_keine_nummer(ctx, uhr):
     erster, zweiter = _gen(ctx, 30), _gen(ctx, 30)
     # Beide stehen gleichzeitig in build (wie zwei Replikate während eines Modellaufrufs); so ist

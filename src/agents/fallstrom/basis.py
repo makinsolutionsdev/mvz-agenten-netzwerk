@@ -32,6 +32,13 @@ GENERATORS = 3  # so viele Generatoren teilen sich CASES_PER_HOUR
 SEED = 20261217
 
 
+_ADVANCE_LUA = """
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+if cur < tonumber(ARGV[1]) then redis.call('SET', KEYS[1], ARGV[1]) end
+return 1
+"""
+
+
 def counter_key(name: str) -> str:
     return f"gen:{name}:count"
 
@@ -132,8 +139,12 @@ class Generator(Agent):
                     "created_sim": ctx.clock.iso(),
                 },
             )
-            await ctx.new_case(entwurf.case_type, entwurf.payload, source=self.name, case_id=case_id)
-        await ctx.redis.incr(counter_key(self.name))
+            # Während `build` wartete, kann ein zweiter Lauf dieselbe Nummer angelegt haben.
+            if ctx.store.get_case(case_id) is None:
+                await ctx.new_case(entwurf.case_type, entwurf.payload, source=self.name, case_id=case_id)
+        # Zähler auf mindestens diese Nummer setzen (nicht blind erhöhen): Zwei gleichzeitige Läufe
+        # derselben Nummer überspringen so keine (B12-M3).
+        await ctx.redis.eval(_ADVANCE_LUA, 1, counter_key(self.name), index)
         self._set("bereit", f"{index} Fälle erzeugt")
         return case_id
 
@@ -148,7 +159,10 @@ class Generator(Agent):
             return
         # Schon vor dem Versuch verschieben: Scheitert `build` mit einem Fehler (z. B. 400 der API),
         # wird dieselbe Nummer erst nach einer Pause erneut versucht, nicht bei jedem Tick (B10-W1).
+        due = self.next_at
         self.next_at = now + min(interval, 5.0)
         if await self.generate_one() is None:
             return
-        self.next_at = now + interval
+        # Am Soll-Zeitpunkt ausrichten, nicht am tatsächlichen: Sonst läuft die Verspätung je Fall
+        # auf und die Rate wird unterschritten (B12-M2). Nach einer längeren Pause wird nicht nachgeholt.
+        self.next_at = due + interval if due + interval > now else now + interval

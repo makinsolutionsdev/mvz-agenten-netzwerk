@@ -464,16 +464,14 @@ async def test_agent_laeuft_in_der_schleife_und_meldet(settings, redis):
 
 
 # -- Befund am Kern (nicht geändert, nur belegt) ------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason="Kern-Befund B07-K1: Limits.settle bucht die Differenz auf den Schlüssel des aktuellen Tages. "
-    "Ein Aufruf, der vor Mitternacht UTC reserviert und danach abrechnet, macht den Zähler des neuen "
-    "Tages negativ; ein negativer Zähler gilt als ausgeschöpft, also LLM-Stopp ohne Kosten. "
-    "Behebung liegt in src/core/limits.py (Lead).",
-)
+# Beleg für Kern-Befund B07-K1 (von B07 gefunden, vom Lead in limits.py/llm.py behoben; war xfail).
 async def test_kern_abrechnung_ueber_mitternacht_darf_den_neuen_tag_nicht_sperren(welt):
     welt.uhr.t = TAG_START + 86400 - 1  # 23:59:59 UTC
-    assert await welt.ctx.limits.reserve(0.3) is True
+    # Behebung: Der Aufrufer (llm.call) merkt sich den Tagesschlüssel der Reservierung und rechnet
+    # auf demselben Schlüssel ab.
+    tag = welt.ctx.limits.budget_key()
+    assert await welt.ctx.limits.reserve(0.3, key=tag) is True
     welt.uhr.vor(2)  # 00:00:01 UTC am Folgetag
-    await welt.ctx.limits.settle(0.3, 0.01)
+    await welt.ctx.limits.settle(0.3, 0.01, key=tag)
+    assert welt.ctx.limits.budget_key() != tag
     assert await welt.ctx.limits.budget_level() == "normal"
