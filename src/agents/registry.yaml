@@ -1,0 +1,203 @@
+# Registry der 40 Laufzeit-Agenten. Änderungen nur durch den Lead.
+# kind: llm = ruft das Modell über llm.call, rule = reine Regeln in Code.
+# Implementierung per Konvention: src/agents/<group>/<name_mit_unterstrichen>.py (AGENT = Klasse).
+schema_version: 1
+agents:
+  # --- fallstrom ---
+  - name: gen-termin
+    group: fallstrom
+    kind: llm
+    tier: worker
+    description: Erzeugt synthetische Terminanfragen
+  - name: gen-ueberweisung-diktat
+    group: fallstrom
+    kind: llm
+    tier: worker
+    description: Erzeugt synthetische Überweisungen und Diktate
+  - name: gen-abrechnung
+    group: fallstrom
+    kind: llm
+    tier: worker
+    description: Erzeugt synthetische Abrechnungsfälle für das Quartal
+  # --- eingang ---
+  - name: intake-klassifizierer
+    group: eingang
+    kind: llm
+    tier: worker
+    description: Bestimmt den Falltyp eines Eingangs
+  - name: intake-router-fachrichtung
+    group: eingang
+    kind: llm
+    tier: worker
+    description: Ordnet einen Fall einer Fachrichtung zu
+  - name: intake-router-standort
+    group: eingang
+    kind: llm
+    tier: worker
+    description: Ordnet einen Fall einem Standort zu
+  # --- ueberweisung ---
+  - name: ueb-parser
+    group: ueberweisung
+    kind: llm
+    tier: worker
+    description: Liest die Überweisung in strukturierte Felder
+  - name: ueb-vollstaendigkeit
+    group: ueberweisung
+    kind: llm
+    tier: worker
+    description: Prüft, ob Pflichtangaben der Überweisung vorhanden sind
+  - name: ueb-facharzt-matcher
+    group: ueberweisung
+    kind: llm
+    tier: worker
+    description: Schlägt passende Fachrichtung und Praxis vor
+  - name: ueb-befund-ruecklauf
+    group: ueberweisung
+    kind: llm
+    tier: worker
+    description: Ordnet den zurücklaufenden Befund dem Fall zu
+  - name: ueb-fristen-waechter
+    group: ueberweisung
+    kind: rule
+    description: Überwacht Fristen beim Befundrücklauf und erinnert (Mock)
+  - name: ueb-versand-kim-mock
+    group: ueberweisung
+    kind: rule
+    description: Versendet die Überweisung über einen KIM-Mock, nie echt
+  # --- arztbrief ---
+  - name: brief-diktat-struktur
+    group: arztbrief
+    kind: llm
+    tier: worker
+    description: Gliedert ein Diktat in Abschnitte
+  - name: brief-entwurf
+    group: arztbrief
+    kind: llm
+    tier: worker
+    description: Formuliert den Arztbrief-Entwurf aus dem gegliederten Diktat
+  - name: brief-icd-vorschlag
+    group: arztbrief
+    kind: llm
+    tier: worker
+    description: Schlägt ICD-Codes aus dem Beispielauszug vor
+  - name: brief-medikation-abgleich
+    group: arztbrief
+    kind: llm
+    tier: worker
+    description: Gleicht Medikation im Brief mit dem Diktat ab
+  - name: brief-plausi
+    group: arztbrief
+    kind: llm
+    tier: worker
+    description: Prüft den Entwurf auf innere Plausibilität
+  - name: brief-freigabe-queue
+    group: arztbrief
+    kind: rule
+    description: Stellt den Brief in die Freigabe-Queue für einen Menschen
+  # --- abrechnung ---
+  - name: abr-ebm-pruefer
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Prüft Ziffern gegen den EBM-Beispielauszug
+  - name: abr-diagnose-pflicht
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Prüft, ob zur Ziffer eine begründende Diagnose vorliegt
+  - name: abr-doppelabrechnung
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Findet doppelt abgerechnete Leistungen
+  - name: abr-ausschluesse
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Prüft Ausschlüsse zwischen Ziffern
+  - name: abr-alters-geschlecht
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Prüft Alters- und Geschlechtsbezug von Ziffern
+  - name: abr-korrektur-vorschlag
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Schlägt Korrekturen zu gefundenen Auffälligkeiten vor
+  - name: abr-bericht
+    group: abrechnung
+    kind: llm
+    tier: worker
+    description: Fasst die Prüfung eines Falls als Bericht zusammen
+  - name: abr-quartals-aggregator
+    group: abrechnung
+    kind: rule
+    description: Verdichtet die Fallberichte zur Quartalsübersicht
+  # --- kritiker ---
+  - name: krit-eingang
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Unabhängige Prüfung der Eingangsklassifikation
+  - name: krit-ueberweisung
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Unabhängige Prüfung der Überweisungsbearbeitung
+  - name: krit-arztbrief
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Unabhängige Prüfung des Arztbrief-Entwurfs
+  - name: krit-abrechnung
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Unabhängige Prüfung der Abrechnungsprüfung
+  - name: krit-konsistenz
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Prüft Widersprüche zwischen den Schritten eines Falls
+  - name: krit-belegtreue
+    group: kritiker
+    kind: llm
+    tier: critic
+    description: Prüft, ob jede Aussage durch den Fallinhalt belegt ist
+  # --- betrieb ---
+  - name: orchestrator
+    group: betrieb
+    kind: llm
+    tier: orchestrator
+    description: Greift nur bei Ausnahmen nach Runbook ein und begründet
+  - name: watchdog
+    group: betrieb
+    kind: rule
+    description: Erkennt ausgefallene Agenten am Heartbeat und ordnet Neustarts an
+  - name: kosten-waechter
+    group: betrieb
+    kind: rule
+    description: Regelt Drosselung und Stopp entlang des Tagesbudgets
+  - name: rate-limiter
+    group: betrieb
+    kind: rule
+    description: Regelt die Aufrufrate, reagiert auf 429 und 529
+  - name: audit-logger
+    group: betrieb
+    kind: rule
+    description: Schreibt alle Ereignisse in den Audit-Trail
+  - name: eval-runner
+    group: betrieb
+    kind: rule
+    description: Misst die Fachagenten gegen den Goldstandard
+  # --- datenschutz ---
+  - name: ds-pii-scanner
+    group: datenschutz
+    kind: rule
+    description: Sucht personenbezogene Muster im Fallinhalt
+  - name: ds-policy-pruefer
+    group: datenschutz
+    kind: llm
+    tier: worker
+    description: Prüft Ausgaben gegen die Datenschutzregeln

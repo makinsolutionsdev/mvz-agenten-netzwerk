@@ -1,0 +1,22 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Laufzeitdaten
+data/*.db
+data/*.db-*
+data/runtime/
+.claude/settings.local.json
+.claude/worktrees/
+.DS_Store

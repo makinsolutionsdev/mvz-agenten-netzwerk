@@ -1,0 +1,40 @@
+[project]
+name = "medic-center"
+version = "0.1.0"
+description = "Autonomes Agenten-Netzwerk für einen ambulanten Ärzteverbund (Arbeitsprobe, nur synthetische Daten)"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic",
+    "redis>=5",
+    "pydantic>=2",
+    "fastapi",
+    "uvicorn",
+    "pyyaml",
+    "jsonschema",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "ruff", "fakeredis[lua]"]
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = [".claude/worktrees", "docs/session-logs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S105", "S106"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+".claude/hooks/*.py" = ["UP"]
+"scripts/export_sessions.py" = ["UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: braucht echtes Redis (TEST_REDIS_URL)"]

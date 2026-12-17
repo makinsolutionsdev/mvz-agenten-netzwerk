@@ -1,0 +1,141 @@
+# Ein Prozess pro Agentengruppe, je Agent ein asyncio-Task. Zielrechner: Mac mit Docker Desktop.
+x-agent: &agent
+  build: .
+  image: medic-center:dev
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment: &env
+    REDIS_URL: redis://redis:6379/0
+    DB_PATH: /data/medic.db
+    LLM_MODE: ${LLM_MODE:-mock}
+    CASES_PER_HOUR: ${CASES_PER_HOUR:-30}
+    TIME_FACTOR: ${TIME_FACTOR:-168}
+    DAILY_BUDGET_USD: ${DAILY_BUDGET_USD:-5.00}
+  volumes:
+    - data:/data
+  depends_on:
+    redis:
+      condition: service_healthy
+  stop_grace_period: 40s
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  engine:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--engine"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "engine"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  fallstrom:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "fallstrom"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "fallstrom"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  eingang:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "eingang"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "eingang"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  ueberweisung:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "ueberweisung"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "ueberweisung"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  arztbrief:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "arztbrief"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "arztbrief"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  abrechnung:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "abrechnung"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "abrechnung"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  kritiker:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "kritiker"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "kritiker"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  betrieb:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "betrieb"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "betrieb"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  datenschutz:
+    <<: *agent
+    command: ["python", "-m", "src.core.runner", "--group", "datenschutz"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.core.health", "datenschutz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Nur für Tests: eigenes Profil, startet nicht mit `docker compose up`.
+  test:
+    <<: *agent
+    profiles: ["test"]
+    restart: "no"
+    environment:
+      <<: *env
+      LLM_MODE: mock
+      DB_PATH: /tmp/test.db
+    volumes:
+      - .:/app
+    command: ["pytest", "-q"]
+
+volumes:
+  data:
+  redis:

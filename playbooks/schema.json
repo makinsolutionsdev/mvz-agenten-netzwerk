@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Playbook",
+  "description": "Deklarativer Ablauf für einen Falltyp. Änderungen an diesem Schema nur durch den Lead.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "trigger", "steps"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "description": { "type": "string" },
+    "trigger": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ausdruck über case, z. B. case.type == \"ueberweisung\""
+    },
+    "human_review": {
+      "type": "boolean",
+      "description": "true: Der Fall wartet am Ende in der Freigabe-Queue auf einen Menschen."
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "duration": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[smhdw]$" },
+    "handler": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": { "enum": ["rueckfrage", "eskalation", "abbruch"] },
+            "to": { "type": "string" },
+            "grund": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["agent"],
+          "properties": {
+            "agent": { "type": "string" },
+            "then": { "enum": ["weiter", "ende"] }
+          }
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent"],
+      "properties": {
+        "agent": { "type": "string" },
+        "when": { "type": "string", "minLength": 1 },
+        "timeout": { "$ref": "#/$defs/duration" },
+        "on_fail": { "$ref": "#/$defs/handler" },
+        "on_reject": { "$ref": "#/$defs/handler" },
+        "on_timeout": { "$ref": "#/$defs/handler" },
+        "on_error": { "$ref": "#/$defs/handler" }
+      }
+    }
+  }
+}

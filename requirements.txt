@@ -1,0 +1,13 @@
+# Laufzeit
+anthropic
+redis>=5
+pydantic>=2
+fastapi
+uvicorn
+pyyaml
+jsonschema
+# Entwicklung und Tests (bewusst im selben Image, damit `make test` ohne lokale Installation läuft)
+pytest
+pytest-asyncio
+ruff
+fakeredis[lua]
