@@ -1949,8 +1949,39 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     `brief-entwurf`.
 
 ### T48 Prüfung Eingang/Datenschutz
-- Besitzer: B25 · Abhängig von: T40, T47 · Status: offen
-- Befunde: –
+- Besitzer: B25 · Abhängig von: T40, T47 · Status: geprüft 2026-12-17 (nur Mock), **Zustimmung mit Auflagen**;
+  Behebung der Befunde offen
+- Bericht, Tests und Befehle: `docs/pruefung/phase3/b25/` (`bericht.md`, `README.md`). Kein Produktivcode und kein
+  bestehender Test geändert.
+- Befunde (Einzelheiten, Datei und Zeile, Nachstellung im Bericht):
+  - B25-1 (hoch): Scanner verfehlt bei eigenen freien Texten 34 von 70 PII-Angaben; ein Name im Feld `fragestellung`
+    erreicht den Mock-Versand, ein verfehlter Name im Diktat die Freigabe, der Policy-Prüfer meldet beide Male `ok`.
+  - B25-2 (hoch): 21 von 60 Texten ohne PII bekommen Funde, 31 von 120 Fachbegriffen sind danach nicht mehr lesbar;
+    im strukturierten Feld wird daraus `reject`.
+  - B25-3 (mittel): Quadratische Laufzeit in `muster.injection_verdacht` bei `<` plus Leerraum (64 000 Zeichen: 9,2 s).
+  - B25-4 (mittel): Klassifizierer bekommt den ungeschwärzten Freitext (610 von 610 Fällen mit PII) und kann
+    Klarnamen als Beleg speichern.
+  - B25-5 (mittel): 16 eigene Injection-Formulierungen: Router-Ergebnis geändert in 14, gemeldet je Agent 1 von 16.
+  - B25-6 (mittel): 7 von 29 Routine-Texten werden `dringend` (Verneinungen, Wortteile); jedes Zitat reicht als Beleg.
+  - B25-7 (mittel): Policy-Prüfer lehnt fälschlich ab, wenn der Scanner ein Hauptwort als Namensteil mitnimmt;
+    5 von 7 abgewandelten Schreibweisen bekannter PII unerkannt.
+  - B25-8 (niedrig): Fachrichtungs-Mock ordnet 5 von 36 eigenen Texten über Wortteile falsch zu und meldet `ok`.
+  - B25-9 (niedrig): Policy-Prüfer wertet „nichts prüfbar“ als bestanden.
+  - B25-10 (niedrig): Fallinhalt im Beleg des Standort-Routers (`wunschregion`) und im Feldpfad des Scanners.
+  - B25-11 (niedrig): Klassifizierer entscheidet Widerspruch `dokument`/Felder still; 5 von 12 eigenen Eingängen `unbekannt`.
+- Bestätigt (Netz mit 760 Generator-Fällen): Scanner zweiter Schritt 760/760; kein PII-Wert aus dem Gold in Ergebnissen,
+  Ereignissen, Audit, `llm_calls`, `human_review`, `dead_letter`; Fachagenten hinter dem Scanner bekommen keinen
+  PII-Wert in `case_data`; Policy-Prüfer 0 falsche Ablehnungen in 475 Fällen; Generator-Injection 40/40 gemeldet;
+  Standortregel 21/21 Randfälle; Kennungen nur aus Lookups; harte Regeln eingehalten.
+- Zahlen und Befehle (vollständiger Container-Aufruf im README des Prüfers): eigene Tests
+  `pytest -q tests/_b25` → `200 failed, 300 passed in 62.22s` (rot heißt Befund; jeder rote Test ist im Bericht einem Befund zugeordnet);
+  `python -m tests._b25.messung_scanner_b25 8000 16000 32000 64000`; `python -m tests._b25.messung_netz_b25 100 600 60`;
+  `make test` → `2362 passed, 3 skipped, 7 xfailed in 166.53s`.
+- Ungeprüft: Live-Modus; Auswirkung von B25-3 im laufenden Netz; `make mock` und `make test-int` mit den eigenen Tests;
+  Standortregel bei mehreren Standorten je Region; Dashboard-Sicht; Kritiker (Stubs).
+- Hinweise außerhalb des Prüfgegenstands an den Lead: dieselbe quadratische Regex in `src/core/llm.py:143`
+  (`render_case_data`); die Stubs `krit-eingang`, `krit-ueberweisung`, `krit-arztbrief` geben das ganze `payload`
+  mit ungeschwärztem Freitext als `case_data` weiter.
 
 ### T49 Prüfung Überweisung/Arztbrief
 - Besitzer: B26 · Abhängig von: T41–T44 · Status: geprüft, Urteil **Ablehnung in der jetzigen Form**
