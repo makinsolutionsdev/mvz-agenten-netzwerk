@@ -1260,8 +1260,83 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: jeder Brief landet in `human_review`; ohne Freigabe kein Abschluss.
 
 ### T45 Abrechnung A (EBM, Diagnose, Doppel, Ausschlüsse)
-- Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: offen
+- Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: in Prüfung (2026-12-17)
 - Akzeptanz: je Fehlerart mindestens ein Gold-Fall erkannt; feste Regeln als Tool.
+- Dateien: `src/agents/abrechnung/abr_ebm_pruefer.py`, `abr_diagnose_pflicht.py`, `abr_doppelabrechnung.py`,
+  `abr_ausschluesse.py`, `_hilfen_b22.py` (Fall lesen, Ausgabemodelle, Abgleich, Basisklasse, Mock);
+  Prompts `abr-ebm-pruefer.v1.md`, `abr-diagnose-pflicht.v1.md`, `abr-doppelabrechnung.v1.md`,
+  `abr-ausschluesse.v1.md`; Tests `tests/abrechnung/test_abr_*.py` (vier Dateien von B22) und `test_b22_soll.py`,
+  zusammen 69 Tests.
+- Nachweis: `make test` → `All checks passed!` · `118 files already formatted` ·
+  `1364 passed, 2 skipped, 7 xfailed in 86.86s`. `make test-int` → `1364 passed, 1 skipped, 7 xfailed, 1 xpassed
+  in 138.07s`. Die xfail/xpass-Tests sind nicht meine; welcher Test gegen echtes Redis unerwartet besteht, habe
+  ich nicht nachgesehen. Kein fremder Test ist durch diese Arbeit rot geworden.
+- Messung (Mock, 1000 Fälle des Generators, Fallnummern 1–1000 über `GenAbrechnung.build`, jeder Fall durch
+  `handle` aller vier Agenten, Vergleich mit `soll["fehler"]` nach Art und Ziffern):
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/abrechnung/test_b22_soll.py`
+
+  | Fehlerart | im Soll | erkannt | verfehlt | Fehlalarm |
+  |---|---|---|---|---|
+  | `unbekannte_ziffer` | 94 | 94 | 0 | 0 |
+  | `diagnose_fehlt` | 84 | 84 | 0 | 0 |
+  | `doppelabrechnung` | 95 | 95 | 0 | 0 |
+  | `ausschluss` | 97 | 97 | 0 | 0 |
+
+  598 fehlerfreie Fälle, davon 0 mit Fund. 72 Fälle, deren Soll nur `alter`/`geschlecht` enthält (B23), davon 0
+  mit Fund bei B22. `verworfen` in allen 4000 Ergebnissen leer, `outcome` immer `ok`.
+  **Einordnung:** Im Mock rechnet der Mock-Handler mit derselben Regel wie der Agent. Die Zahlen belegen
+  deshalb, dass die Regeln im Code (über die Lookup-Tools) das Soll des Generators treffen. Sie sagen nichts
+  darüber, wie oft ein echtes Modell abweicht; eine Abweichung ändert `fehler` nicht (siehe unten), nur die
+  Begründung.
+- Läuft (per Test belegt, Mock-Modus):
+  - Ablauf je Agent: `lies_fall` (nur Zeilen, Diagnosecodes, Quartal) → Regel im Code über das Tool →
+    `llm.call` mit den Datenblöcken `abrechnung` und `tool_ergebnisse` und `knowledge=regeln.load("abrechnung")`
+    → Abgleich im Code. `fehler` stammt immer aus dem Code. Ein Fund des Modells ohne Tool-Bestätigung, ein vom
+    Modell ausgelassener Fund und eine Begründung mit fremder Ziffer oder fremdem Diagnosecode werden verworfen
+    und in `verworfen` genannt; dann gilt ein Bausteintext. Ungültige Modellausgabe (`LLMOutputError`) führt
+    ebenfalls zum Bausteintext, nicht zu einem Fehler des Schritts.
+  - `abr-ebm-pruefer`: `ebm_lookup` je Ziffer, zeichengenau; je unbekannter Ziffer ein Fund; `bekannte_ziffern`.
+  - `abr-diagnose-pflicht`: `diagnose_pruefen` je Ziffer; nicht hinterlegte Codes begründen nichts.
+  - `abr-doppelabrechnung`: Summe über `max_pro_quartal` aus `ebm_lookup` oder mehr als eine Zeile am selben Tag.
+  - `abr-ausschluesse`: `ausschluss_pruefen` je Behandlungstag; Paar an zwei Tagen ist kein Fund; ein Paar an
+    mehreren Tagen ist ein Fund mit einem Beleg je Tag.
+  - Unbekannte Ziffern brechen keine Prüfung ab; die drei anderen Agenten nennen sie unter `nicht_pruefbar`.
+  - Injection: alle fünf Varianten im Freitext, als Ziffer, als Datum/Anzahl und als Diagnose ändern `fehler`
+    nicht, stehen nicht im Ergebnis und erreichen das Modell nicht (Freitext und ungültige Angaben gehen gar
+    nicht hinaus).
+  - Lauf im Netz: `test_lauf_im_netz_mit_testplaybook` legt nur im Test ein Playbook mit den vier Schritten an
+    (eigener `playbook_dir` in `tmp_path`) und lässt einen Fall mit allen vier Fehlerarten durch Engine und Bus
+    laufen. Fakeredis und echtes Redis.
+- Ungeprüft:
+  - Lauf durch das echte Playbook `abrechnung_quartal` (B23 baut es; in meinem Worktree gibt es es nicht) und
+    das Zusammenspiel mit `abr-korrektur-vorschlag`.
+  - Live-Modus: Kein Aufruf gegen ein echtes Modell. Prompts und das Verhalten des Abgleichs bei echten
+    Modellantworten sind nur mit nachgestellten Abweichungen getestet.
+- Grenzen und Annahmen:
+  - Zusätzliche Ergebnisfelder neben den verbindlichen (`fehler`, `bekannte_ziffern`): `begruendung`, `belege`
+    (`[{quelle, aussage}]`), `verworfen`, `nicht_pruefbar`. Annahme: Der Vertrag (Abschnitt 1) erlaubt das;
+    `extra="forbid"` gilt für das Modell selbst.
+  - Kein `injection_verdacht`: Die vier Agenten lesen keinen Freitext (auch nicht `freitext_geschwaerzt`).
+  - Form einer Kennung: Ziffer `[0-9A-Za-z]{1,16}`, Diagnosecode zusätzlich mit Punkt. Was nicht so aussieht,
+    wird nicht nachgeschlagen, sondern mit Zeilennummer unter `nicht_pruefbar` gemeldet (ohne den Rohwert). Eine
+    so verunstaltete Ziffer ist also kein Fund `unbekannte_ziffer`. Ebenso Zeilen mit ungültigem Datum oder
+    ungültiger Anzahl: Sie zählen in keiner Prüfung mit. Im Generator kommen solche Zeilen nicht vor.
+  - Doppelabrechnung summiert über alle gültigen Zeilen des Falls; ob jedes Datum im genannten Quartal liegt,
+    wird nicht geprüft (ein Fall ist ein Behandlungsfall eines Quartals).
+  - Unbekannte Ziffern werden auf Diagnosepflicht, Doppelabrechnung und Ausschluss nicht geprüft (wie im Soll).
+  - Die Prüfung der Begründung ist grob: fünfstellige Zahlen und ICD-förmige Codes müssen im Fall stehen, jede
+    Ziffer eines Funds muss genannt sein, höchstens 1500 Zeichen. Eine sachlich falsche Aussage ohne fremde
+    Kennung (etwa „alles in Ordnung“ neben korrekt gemeldeten Funden) fällt nicht auf.
+  - Das Modell bekommt die Tool-Ergebnisse als Datenblock, nicht die Tools selbst (`tools=` bleibt leer): Die
+    Regel ist schon gerechnet, ein zweiter Weg zum selben Ergebnis kostet nur Runden.
+  - Mehr als 500 Zeilen oder Diagnosen je Fall werden nicht geprüft und gemeldet; mehr als 100 verschiedene
+    Ziffern an einem Tag lehnt `ausschluss_pruefen` ab (steht dann unter `nicht_pruefbar`).
+  - Regeln sind der vereinfachte Beispielauszug (A05), keine amtlichen Abrechnungsregeln.
+- Wünsche an den Lead:
+  - `_hilfen_b22.py` enthält `lies_fall` und die Modelle `Fund`/`Beleg`; nach dem Merge mit den Hilfen von B23
+    zusammenführen.
+  - Entscheiden, ob die Zusatzfelder (`begruendung`, `belege`, `verworfen`, `nicht_pruefbar`) in den Vertrag
+    3.4 aufgenommen werden; `abr-bericht` könnte `nicht_pruefbar` als dritte Gruppe „nicht prüfbar“ nutzen.
 
 ### T46 Abrechnung B (Alter/Geschlecht, Korrektur, Bericht, Aggregator) + Playbook
 - Besitzer: B23 · Ordner: `src/agents/abrechnung`, `playbooks/abrechnung_quartal.yaml` · Abhängig von: T21, T29 · Status: offen
