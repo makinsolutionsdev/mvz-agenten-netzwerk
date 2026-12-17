@@ -378,7 +378,19 @@ async def test_mangel_fehler_in_build_bremst_den_naechsten_versuch(ctx, uhr):
     with pytest.raises(ValueError):
         await gen.tick()
     uhr.vor(0.5)  # nächster Tick der Hauptschleife
-    await gen.tick()  # pausiert: kein zweiter Bauversuch
+    await gen.tick()  # pausiert: kein zweiter Bauversuch (sonst käme hier der zweite ValueError)
+    assert len(gen.stoerung) == 1 and gen.gebaut == []
+    uhr.vor(4.0)
+    await gen.tick()  # 4,5 s nach dem Fehlschlag: noch Pause
+    assert len(gen.stoerung) == 1
+    uhr.vor(0.5)  # 5 s nach dem Fehlschlag: nächster Versuch, scheitert erneut
+    with pytest.raises(ValueError):
+        await gen.tick()
+    assert gen.stoerung == [] and _faelle(ctx) == [] and await _zaehler(ctx) == 0
+    uhr.vor(5.0)
+    await gen.tick()  # Störung vorbei: dieselbe Nummer entsteht, kein Gold aus den Fehlversuchen
+    assert gen.gebaut == [1] and _faelle(ctx) == ["TST-000001"]
+    assert len(_gold_zeilen(ctx.settings.gold_path)) == 1
 
 
 # Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
@@ -387,7 +399,8 @@ async def test_mangel_takt_haelt_die_rate_auch_wenn_ticks_nicht_aufs_intervall_f
     for _ in range(1500):  # zehn Minuten, Tick alle 0,4 s (3 s ist kein Vielfaches davon)
         uhr.vor(0.4)
         await gen.tick()
-    assert len(gen.gebaut) >= 198  # Soll: (600 s − 2 s Anlauf) / 3 s ≈ 199; tatsächlich 187
+    # Soll: (600 s − 2 s Anlauf) / 3 s ≈ 199. Vor der Behebung waren es 187 (Verspätung lief auf).
+    assert 198 <= len(gen.gebaut) <= 200
 
 
 # Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
@@ -397,4 +410,9 @@ async def test_mangel_zwei_gleichzeitige_laeufe_ueberspringen_keine_nummer(ctx, 
     # der Ablauf gegen fakeredis und gegen echtes Redis derselbe.
     erster.schranke = zweiter.schranke = asyncio.Barrier(2)
     await asyncio.wait_for(asyncio.gather(erster.generate_one(), zweiter.generate_one()), timeout=5)
-    assert await _zaehler(ctx) == len(_faelle(ctx))  # tatsächlich: Zähler 2, ein Fall
+    # Vor der Behebung: Zähler 2 bei einem Fall, `case.created` doppelt.
+    assert _faelle(ctx) == ["TST-000001"] and await _zaehler(ctx) == 1
+    assert await _erzeugt_ereignisse(ctx, "TST-000001") == 1
+    assert list(read_gold(ctx.settings.gold_path)) == ["TST-000001"]
+    erster.schranke = None
+    assert await erster.generate_one() == "TST-000002"  # keine Nummer übersprungen

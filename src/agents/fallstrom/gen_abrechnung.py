@@ -6,8 +6,9 @@ Dokumentationsnotiz. Etwa 60 % der Fälle sind fehlerfrei, die übrigen enthalte
 sechs Fehlerarten aus dem Vertrag (Abschnitt 2).
 
 Aufbau:
-- `wissen()` ist der einzige Zugang zu den Regeldaten. Bis die Wissensbasis (B03) zusammengeführt
-  ist, liest die Funktion die kleine Beispielmenge `VORLAEUFIG_WISSEN`.
+- `wissen()` ist der einzige Zugang zu den Regeldaten. Die Funktion liest einmal je Prozess aus der
+  Wissensbasis (`src.knowledge.schema.connect()`). Im Modul selbst stehen nur die absichtlich
+  unbekannten Ziffern für `fehler:unbekannte_ziffer`.
 - `_baue()` legt Fakten und Soll im Code fest, allein aus `rng`. `pruefe_fall()` rechnet die Regeln
   getrennt davon nach; `erzeuge_fakten()` gibt nur Fälle heraus, bei denen beides übereinstimmt.
 - Das Modell formuliert ausschließlich die Dokumentationsnotiz. Es bekommt die Fakten, nicht das
@@ -15,8 +16,10 @@ Aufbau:
 
 Vereinfachungen (Annahme A05, kein Anspruch auf fachliche Richtigkeit):
 - Alter = Jahr des Quartals − Geburtsjahr.
-- Ausschluss gilt für zwei Ziffern eines Paares am selben Tag. Fehlerfreie Fälle enthalten ein
-  Ausschlusspaar auch an verschiedenen Tagen nicht.
+- Ausschluss gilt je Behandlungstag (Vertrag, Nachtrag). Der Generator setzt ein Ausschlusspaar nur
+  als Fehler ein; ein Paar an zwei verschiedenen Tagen (zulässig) kommt in seinen Fällen nicht vor.
+- Jede Ziffer eines Falls gehört zur Fachrichtung des Falls oder ist fachübergreifend, auch die
+  fehlerhaften. Jede Diagnose passt zu Alter und Geschlecht der Person.
 - Doppelabrechnung: Summe der Anzahl einer Ziffer im Quartal über `max_pro_quartal` oder dieselbe
   Ziffer in mehr als einer Zeile am selben Tag.
 - Eine Diagnose passt, wenn ihr Code mit einem `icd_praefix` der Ziffer beginnt.
@@ -42,6 +45,7 @@ from pydantic import BaseModel, ConfigDict
 from src.agents.fallstrom.basis import Entwurf, Generator
 from src.core.limits import LLMUnavailable
 from src.core.llm import LLMError, LLMRequest, load_prompt, register_mock
+from src.knowledge.schema import connect
 
 AGENT_NAME = "gen-abrechnung"
 DATENBLOCK = "abrechnungsfakten"
@@ -54,79 +58,20 @@ INSTRUCTION = (
     "nur die genannten Fakten, keine Bewertung der Abrechnung, keine Namen."
 )
 
-# Vorläufige Arbeitsdaten, bis die Wissensbasis (B03) zusammengeführt ist. Spaltennamen wie in
-# docs/vertraege-phase2.md, Abschnitt 1.1. Vereinfachter, frei erfundener Beispielauszug: Die Ziffern
-# sind ausgedacht, alle Bezeichnungen selbst formuliert, kein Katalogwortlaut. Keine Abrechnungsgrundlage.
-VORLAEUFIG_WISSEN: dict[str, list[dict[str, Any]]] = {
-    "fachrichtung": [
-        {"code": "ALLG", "name": "Allgemeinmedizin", "beschreibung": "Beispiel: hausärztliche Versorgung"},
-        {"code": "KARD", "name": "Kardiologie", "beschreibung": "Beispiel: Herz und Kreislauf"},
-        {"code": "ORTH", "name": "Orthopädie", "beschreibung": "Beispiel: Bewegungsapparat"},
-        {"code": "DERM", "name": "Dermatologie", "beschreibung": "Beispiel: Haut"},
-        {"code": "GYN", "name": "Gynäkologie", "beschreibung": "Beispiel: Frauenheilkunde"},
-        {"code": "URO", "name": "Urologie", "beschreibung": "Beispiel: Harnwege"},
-    ],
-    "standort": [
-        {"code": "S01", "name": "Beispielzentrum Nordhafen", "ort": "Musterhafen", "region": "Nord"},
-        {"code": "S02", "name": "Beispielzentrum Südwiese", "ort": "Musterwiesen", "region": "Süd"},
-        {"code": "S03", "name": "Beispielzentrum Mittelfeld", "ort": "Musterfeld", "region": "Mitte"},
-    ],
-    "standort_fachrichtung": [
-        {"standort_code": "S01", "fachrichtung_code": "ALLG"},
-        {"standort_code": "S01", "fachrichtung_code": "KARD"},
-        {"standort_code": "S01", "fachrichtung_code": "GYN"},
-        {"standort_code": "S02", "fachrichtung_code": "ALLG"},
-        {"standort_code": "S02", "fachrichtung_code": "ORTH"},
-        {"standort_code": "S02", "fachrichtung_code": "URO"},
-        {"standort_code": "S03", "fachrichtung_code": "ALLG"},
-        {"standort_code": "S03", "fachrichtung_code": "DERM"},
-        {"standort_code": "S03", "fachrichtung_code": "KARD"},
-    ],
-    "ebm": [
-        {"code": "90001", "bezeichnung": "Beispiel: Grundpauschale je Behandlungsfall", "fachrichtung_code": None, "punkte": 120, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90002", "bezeichnung": "Beispiel: Ausführliches Beratungsgespräch", "fachrichtung_code": None, "punkte": 90, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 3},
-        {"code": "90003", "bezeichnung": "Beispiel: Kurzkontakt ohne Untersuchung", "fachrichtung_code": None, "punkte": 40, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 2},
-        {"code": "90010", "bezeichnung": "Beispiel: Vorsorge für Kinder und Jugendliche", "fachrichtung_code": None, "punkte": 150, "min_alter": None, "max_alter": 17, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90011", "bezeichnung": "Beispiel: Gesundheits-Check ab 35 Jahren", "fachrichtung_code": None, "punkte": 160, "min_alter": 35, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90012", "bezeichnung": "Beispiel: Basiseinschätzung im höheren Alter", "fachrichtung_code": None, "punkte": 130, "min_alter": 70, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90013", "bezeichnung": "Beispiel: Früherkennung für Männer ab 45 Jahren", "fachrichtung_code": None, "punkte": 140, "min_alter": 45, "max_alter": None, "geschlecht": "m", "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90014", "bezeichnung": "Beispiel: Früherkennung für Frauen ab 30 Jahren", "fachrichtung_code": None, "punkte": 140, "min_alter": 30, "max_alter": None, "geschlecht": "w", "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90101", "bezeichnung": "Beispiel: Herzstromkurve in Ruhe", "fachrichtung_code": "KARD", "punkte": 80, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 0, "max_pro_quartal": 2},
-        {"code": "90102", "bezeichnung": "Beispiel: Herzstromkurve unter Belastung", "fachrichtung_code": "KARD", "punkte": 200, "min_alter": 12, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 1, "max_pro_quartal": 1},
-        {"code": "90201", "bezeichnung": "Beispiel: Funktionsprüfung der Wirbelsäule", "fachrichtung_code": "ORTH", "punkte": 110, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 1, "max_pro_quartal": 2},
-        {"code": "90301", "bezeichnung": "Beispiel: Auflichtuntersuchung der Haut", "fachrichtung_code": "DERM", "punkte": 100, "min_alter": None, "max_alter": None, "geschlecht": None, "diagnose_pflicht": 1, "max_pro_quartal": 1},
-        {"code": "90401", "bezeichnung": "Beispiel: Gynäkologische Vorsorge", "fachrichtung_code": "GYN", "punkte": 170, "min_alter": 20, "max_alter": None, "geschlecht": "w", "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90501", "bezeichnung": "Beispiel: Urologische Vorsorge", "fachrichtung_code": "URO", "punkte": 170, "min_alter": 45, "max_alter": None, "geschlecht": "m", "diagnose_pflicht": 0, "max_pro_quartal": 1},
-        {"code": "90502", "bezeichnung": "Beispiel: Ultraschall der Vorsteherdrüse", "fachrichtung_code": "URO", "punkte": 180, "min_alter": 18, "max_alter": None, "geschlecht": "m", "diagnose_pflicht": 1, "max_pro_quartal": 1},
-    ],
-    "ebm_ausschluss": [
-        {"code_a": "90002", "code_b": "90003", "grund": "Beispiel: Beratung und Kurzkontakt nicht am selben Tag"},
-        {"code_a": "90011", "code_b": "90012", "grund": "Beispiel: Check und Basiseinschätzung nicht am selben Tag"},
-        {"code_a": "90101", "code_b": "90102", "grund": "Beispiel: Ruhe- und Belastungsmessung nicht am selben Tag"},
-        {"code_a": "90501", "code_b": "90502", "grund": "Beispiel: Vorsorge und Ultraschall nicht am selben Tag"},
-    ],
-    "ebm_diagnose": [
-        {"ebm_code": "90102", "icd_praefix": "I10"},
-        {"ebm_code": "90102", "icd_praefix": "I25"},
-        {"ebm_code": "90201", "icd_praefix": "M54"},
-        {"ebm_code": "90301", "icd_praefix": "L20"},
-        {"ebm_code": "90502", "icd_praefix": "N40"},
-    ],
-    "icd": [
-        {"code": "I10.9", "bezeichnung": "Beispiel: Bluthochdruck", "kapitel": "Kreislauf", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "I25.9", "bezeichnung": "Beispiel: Dauerhafte Durchblutungsstörung des Herzens", "kapitel": "Kreislauf", "geschlecht": None, "min_alter": 30, "max_alter": None},
-        {"code": "E11.9", "bezeichnung": "Beispiel: Zuckerkrankheit Typ 2", "kapitel": "Stoffwechsel", "geschlecht": None, "min_alter": 18, "max_alter": None},
-        {"code": "J06.9", "bezeichnung": "Beispiel: Akuter Atemwegsinfekt", "kapitel": "Atmung", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "J45.9", "bezeichnung": "Beispiel: Asthma", "kapitel": "Atmung", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "K21.9", "bezeichnung": "Beispiel: Rückfluss von Magensäure", "kapitel": "Verdauung", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "L20.9", "bezeichnung": "Beispiel: Neurodermitis", "kapitel": "Haut", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "M54.5", "bezeichnung": "Beispiel: Kreuzschmerz", "kapitel": "Bewegungsapparat", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "G43.9", "bezeichnung": "Beispiel: Migräne", "kapitel": "Nervensystem", "geschlecht": None, "min_alter": None, "max_alter": None},
-        {"code": "N40", "bezeichnung": "Beispiel: Vergrößerung der Vorsteherdrüse", "kapitel": "Harnwege", "geschlecht": "m", "min_alter": 40, "max_alter": None},
-        {"code": "N95.1", "bezeichnung": "Beispiel: Beschwerden der Wechseljahre", "kapitel": "Harnwege", "geschlecht": "w", "min_alter": 40, "max_alter": None},
-        {"code": "Z00.0", "bezeichnung": "Beispiel: Allgemeine Untersuchung ohne Beschwerden", "kapitel": "Sonstiges", "geschlecht": None, "min_alter": None, "max_alter": None},
-    ],
-}  # fmt: skip
+# Absichtlich unbekannte Ziffern für `fehler:unbekannte_ziffer`. Keine davon steht in der Wissensbasis
+# (per Test abgesichert); `fehler_unbekannte_ziffer` prüft das zusätzlich bei jeder Verwendung.
+UNBEKANNTE_ZIFFERN: tuple[str, ...] = (
+    "99001", "99007", "99013", "99104", "99118", "99226", "99305", "99342", "99417", "99560", "99731", "99899",
+)  # fmt: skip
+TABELLEN = (
+    ("fachrichtung", "code"),
+    ("standort", "code"),
+    ("standort_fachrichtung", "standort_code, fachrichtung_code"),
+    ("ebm", "code"),
+    ("ebm_ausschluss", "code_a, code_b"),
+    ("ebm_diagnose", "ebm_code, icd_praefix"),
+    ("icd", "code"),
+)
 
 
 # -- Zugang zu den Regeldaten ----------------------------------------------------------------
@@ -164,14 +109,16 @@ def wissen_aus_tabellen(tabellen: dict[str, list[dict[str, Any]]]) -> Wissen:
 
 @lru_cache(maxsize=1)
 def wissen() -> Wissen:
-    """Einziger Zugang des Generators zu den Regeldaten.
-
-    Für den Lead beim Zusammenführen: Hier die Quelle tauschen, sonst nichts. Statt
-    `VORLAEUFIG_WISSEN` je Tabelle die Zeilen aus `src.knowledge.schema.connect()` lesen
-    (`[dict(zeile) for zeile in conn.execute("SELECT * FROM <tabelle>")]`) und an
-    `wissen_aus_tabellen` geben. Gebraucht werden: fachrichtung, standort, standort_fachrichtung,
-    ebm, ebm_ausschluss, ebm_diagnose, icd."""
-    return wissen_aus_tabellen(VORLAEUFIG_WISSEN)
+    """Einziger Zugang des Generators zu den Regeldaten: liest die Wissensbasis einmal je Prozess.
+    Jede Tabelle wird nach ihrem Schlüssel sortiert gelesen, damit die Zufallsfolge nicht an der
+    Reihenfolge der Quelldateien hängt."""
+    conn = connect()
+    tabellen = {}
+    for tabelle, schluessel in TABELLEN:
+        cursor = conn.execute(f"SELECT * FROM {tabelle} ORDER BY {schluessel}")  # noqa: S608 - feste Namen
+        spalten = [spalte[0] for spalte in cursor.description]
+        tabellen[tabelle] = [dict(zip(spalten, zeile, strict=True)) for zeile in cursor.fetchall()]
+    return wissen_aus_tabellen(tabellen)
 
 
 # -- Unabhängige Prüfung ---------------------------------------------------------------------
@@ -355,12 +302,12 @@ class _Bau:
 
     # -- Fehlerarten -------------------------------------------------------------------------
     def fehler_unbekannte_ziffer(self) -> list[str] | None:
-        for _ in range(50):
-            code = f"99{self.rng.randrange(1000):03d}"
-            if code not in self.w.ebm and code not in self.ziffern():
-                self.zeile(code, self.rng.choice(self.tage))
-                return [code]
-        return None
+        frei = [c for c in UNBEKANNTE_ZIFFERN if c not in self.w.ebm and c not in self.ziffern()]
+        if not frei:
+            return None
+        code = self.rng.choice(frei)
+        self.zeile(code, self.rng.choice(self.tage))
+        return [code]
 
     def fehler_doppelabrechnung(self) -> list[str] | None:
         kandidaten = sorted(c for c in self.ziffern() if c in self.w.ebm and c not in self.belegt)
@@ -412,16 +359,15 @@ class _Bau:
             code
             for code, regel in self.w.ebm.items()
             if code not in self.ziffern()
+            and self.im_fach(regel)
             and not passt_nicht(regel)
             and passt(regel)
             and self.vertraeglich(code)
             and self.diagnose_moeglich(code)
         )
-        im_fach = [code for code in kandidaten if self.im_fach(self.w.ebm[code])]
-        auswahl = im_fach or kandidaten
-        if not auswahl:
+        if not kandidaten:
             return None
-        code = self.rng.choice(auswahl)
+        code = self.rng.choice(kandidaten)
         self.zeile(code, self.rng.choice(self.tage))
         self.diagnose_sichern(code)
         return [code]
@@ -470,29 +416,52 @@ class _Bau:
         return [code]
 
 
+def _faecher(w: Wissen, alter: int, geschlecht: str, geplant: list[str]) -> list[str]:
+    """Fachrichtungen, die für die Person in Frage kommen. Üblich: Fächer, deren eigene Ziffern nicht
+    alle dem anderen Geschlecht vorbehalten sind. Ist ein Geschlechts- oder Altersfehler geplant,
+    kommen nur Fächer in Frage, in denen es eine dafür geeignete Ziffer gibt (eigene oder
+    fachübergreifende). So gehört auch die fehlerhafte Ziffer zur Fachrichtung des Falls."""
+
+    def alter_ok(regel: dict[str, Any]) -> bool:
+        return (regel["min_alter"] is None or alter >= regel["min_alter"]) and (
+            regel["max_alter"] is None or alter <= regel["max_alter"]
+        )
+
+    ueblich, fremdes_geschlecht, fremdes_alter = [], [], []
+    for code in sorted(w.fachrichtung):
+        if not w.standorte_je_fach.get(code):
+            continue
+        eigene = [regel for regel in w.ebm.values() if regel["fachrichtung_code"] == code]
+        nutzbar = [regel for regel in w.ebm.values() if regel["fachrichtung_code"] in (None, code)]
+        if any(regel["geschlecht"] not in (None, geschlecht) and alter_ok(regel) for regel in nutzbar):
+            fremdes_geschlecht.append(code)
+        if not eigene or any(regel["geschlecht"] in (None, geschlecht) for regel in eigene):
+            ueblich.append(code)
+            passend = [regel for regel in nutzbar if regel["geschlecht"] in (None, geschlecht)]
+            if any(not alter_ok(regel) and not regel["diagnose_pflicht"] for regel in passend):
+                fremdes_alter.append(code)
+    if "geschlecht" in geplant and fremdes_geschlecht:
+        return fremdes_geschlecht
+    if "alter" in geplant and fremdes_alter:
+        return fremdes_alter
+    return ueblich
+
+
 def _baue(rng: random.Random, quartal: str, w: Wissen) -> Fakten:
     """Ein Versuch: legt Fakten und Soll fest. Zufall nur aus `rng`."""
     start, tage_im_quartal = quartal_tage(quartal)
     alter = rng.randint(3, 92)
     geschlecht = rng.choice(["w", "m"])
-    # Fachrichtungen, deren eigene Ziffern alle dem anderen Geschlecht vorbehalten sind, entfallen.
-    faecher = []
-    for code in sorted(w.fachrichtung):
-        eigene = [regel for regel in w.ebm.values() if regel["fachrichtung_code"] == code]
-        if w.standorte_je_fach.get(code) and (
-            not eigene or any(r["geschlecht"] in (None, geschlecht) for r in eigene)
-        ):
-            faecher.append(code)
-    fach = rng.choice(faecher)
+    wurf = rng.random()
+    gewuenscht = 0 if wurf < ANTEIL_FEHLERFREI else (2 if wurf >= 1.0 - ANTEIL_ZWEI_FEHLER else 1)
+    arten = list(ARTEN)
+    rng.shuffle(arten)
+    fach = rng.choice(_faecher(w, alter, geschlecht, arten[:gewuenscht]))
     standort = rng.choice(w.standorte_je_fach[fach])
 
     bau = _Bau(w, rng, start, tage_im_quartal, alter, geschlecht, fach)
     bau.grundfall()
 
-    wurf = rng.random()
-    gewuenscht = 0 if wurf < ANTEIL_FEHLERFREI else (2 if wurf >= 1.0 - ANTEIL_ZWEI_FEHLER else 1)
-    arten = list(ARTEN)
-    rng.shuffle(arten)
     fehler: list[dict[str, Any]] = []
     for art in arten:
         if len(fehler) >= gewuenscht:
@@ -528,9 +497,9 @@ def _baue(rng: random.Random, quartal: str, w: Wissen) -> Fakten:
 def erzeuge_fakten(rng: random.Random, quartal: str, w: Wissen | None = None, versuche: int = 25) -> Fakten:
     """Fakten und Soll für einen Fall. Ein Entwurf wird nur herausgegeben, wenn die unabhängige
     Prüfung genau die gewollten Fehler findet; sonst folgt der nächste Versuch aus demselben `rng`.
-    Mit den vorläufigen Daten trifft schon der erste Versuch (per Test belegt). Das Netz ist für
-    den Tausch der Regeldaten gedacht: Fremde Zeilen können Regeln so koppeln, dass ein Entwurf
-    mehr Fehler enthält als gewollt."""
+    Mit dem Stand der Wissensbasis vom 2026-12-17 trifft schon der erste Versuch (per Test belegt).
+    Das Netz ist für spätere Änderungen der Regeldaten gedacht: Neue Zeilen können Regeln so koppeln,
+    dass ein Entwurf mehr Fehler enthält als gewollt."""
     w = w or wissen()
     for _ in range(versuche):
         fakten = _baue(rng, quartal, w)
@@ -560,14 +529,9 @@ def notiz_fakten(payload: dict[str, Any], w: Wissen | None = None) -> dict[str, 
         "geschlecht": payload["geschlecht"],
         "leistungen": payload["leistungen"],
         "diagnosen": [
-            {"code": code, "bezeichnung": _ohne_vorsatz(w.icd[code]["bezeichnung"])}
-            for code in payload["diagnosen"]
+            {"code": code, "bezeichnung": w.icd[code]["bezeichnung"]} for code in payload["diagnosen"]
         ],
     }
-
-
-def _ohne_vorsatz(bezeichnung: str) -> str:
-    return bezeichnung.removeprefix("Beispiel:").strip()
 
 
 _EINLEITUNG = (
@@ -615,7 +579,8 @@ _ICD = re.compile(r"\b[A-Z]\d{2}(?:\.\d{1,2})?\b")
 def notiz_geeignet(text: str, payload: dict[str, Any], w: Wissen | None = None) -> bool:
     """Prüft den Freitext gegen die Fakten: Er darf dem Soll nicht widersprechen (keine fremden
     Ziffern oder Diagnosen) und nichts über Fehler verraten. Die Prüfung ist bewusst grob und
-    streng; im Zweifel wird der Text ersetzt."""
+    streng; im Zweifel wird der Text ersetzt. Fremde Diagnosen erkennt sie am Code, an der ganzen
+    Bezeichnung oder an deren erstem Wort (ab sechs Buchstaben)."""
     w = w or wissen()
     text = text.strip()
     if not 30 <= len(text) <= 700:
@@ -628,11 +593,16 @@ def notiz_geeignet(text: str, payload: dict[str, Any], w: Wissen | None = None) 
     eigene = set(payload["diagnosen"])
     if not set(_ICD.findall(text)) <= eigene | set(w.standort):
         return False
-    eigene_namen = [_ohne_vorsatz(w.icd[code]["bezeichnung"]).lower() for code in eigene if code in w.icd]
+    eigene_namen = [w.icd[code]["bezeichnung"].lower() for code in eigene if code in w.icd]
     for code, zeile in w.icd.items():
-        name = _ohne_vorsatz(zeile["bezeichnung"]).lower()
-        if code not in eigene and name in klein and not any(name in eigener for eigener in eigene_namen):
-            return False
+        if code in eigene:
+            continue
+        name = zeile["bezeichnung"].lower()
+        kernwort = re.split(r"[ ,]", name, maxsplit=1)[0]  # erstes Wort, z. B. "asthma"
+        for begriff in (name, kernwort):
+            fremd = len(begriff) >= 6 and not any(begriff in eigener for eigener in eigene_namen)
+            if fremd and begriff in klein:
+                return False
     return True
 
 
@@ -653,7 +623,7 @@ class GenAbrechnung(Generator):
         fakten = erzeuge_fakten(rng, self.ctx.clock.quarter(), w)  # Soll steht vor dem Modellaufruf fest
         payload = {**fakten.payload, "pseudonym": f"SYN-P-ABR-{index:06d}"}
         text, ersetzt = await self._notiz(index, payload, w)
-        payload["dokumentation"] = text
+        payload["freitext"] = text
         payload["eingang_sim"] = self.ctx.clock.iso()
         marker = [*fakten.marker, MARKER_ERSATZ] if ersetzt else list(fakten.marker)
         return Entwurf(case_type="abrechnung", payload=payload, soll=fakten.soll, marker=marker)
@@ -686,3 +656,27 @@ class GenAbrechnung(Generator):
 
 
 AGENT = GenAbrechnung
+
+
+def verteilung(anzahl: int = 600, quartal: str = "2026-Q1") -> dict[str, Any]:
+    """Zählt Fehlerarten über die Fallnummern 1 bis `anzahl`, mit derselben Zufallsfolge wie im Betrieb."""
+    je_art: Counter[str] = Counter()
+    je_anzahl: Counter[int] = Counter()
+    for index in range(1, anzahl + 1):
+        rng = random.Random(f"{GenAbrechnung.seed}:{AGENT_NAME}:{index}")  # noqa: S311 - wie Generator.rng_for
+        fehler = erzeuge_fakten(rng, quartal).soll["fehler"]
+        je_anzahl[len(fehler)] += 1
+        je_art.update(eintrag["art"] for eintrag in fehler)
+    return {
+        "faelle": anzahl,
+        "fehlerfrei": je_anzahl[0],
+        "ein_fehler": je_anzahl[1],
+        "zwei_fehler": je_anzahl[2],
+        "je_art": {art: je_art[art] for art in ARTEN},
+    }
+
+
+if __name__ == "__main__":  # python -m src.agents.fallstrom.gen_abrechnung [anzahl]
+    import sys
+
+    print(json.dumps(verteilung(int(sys.argv[1]) if len(sys.argv) > 1 else 600), ensure_ascii=False))
