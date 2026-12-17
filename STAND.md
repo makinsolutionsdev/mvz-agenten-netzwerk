@@ -915,8 +915,24 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - `dev/mock-daten.json` ist rund 140 kB groß; falls das fürs Repo zu viel ist, kann die Zahl der Beispiel-Fallspuren sinken.
 
 ### T33 Prüfung Dashboard
-- Besitzer: B16 · Abhängig von: T31, T32 · Status: offen
-- Befunde: –
+- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14/B15 läuft
+- Bericht, Skripte und 27 Bildschirmfotos: `docs/pruefung/phase2/b16/`. Geprüft gegen das laufende Netz (Mock, `CASES_PER_HOUR=3600`), Stand `c430c6f`.
+- Gehalten hat: Oberfläche gegen echte API ohne Feldabweichung, ohne JS-Ausnahme; 14 Zahlenvergleiche Anzeige ↔ API ↔ Quelle (SQLite/Redis) ohne Abweichung; kein schreibender Endpunkt (alle Schreibmethoden 405; 6468 Anfragen in 60 s ließen Redis und SQLite unverändert); Injektions- und XSS-Proben ohne Wirkung; API übersteht Redis-Ausfall (503 statt Absturz) und erholt sich.
+- **Ungeprüft** (laut B16): andere Browser, Bildschirmleser, große Datenmengen (gemessen bis rund 700 Fälle), Dead Letter und Freigaben mit Daten aus dem echten Netz, mehr als ein Replikat.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| B16-1 | hoch (auf diesem Rechner) | `make mock` nennt `localhost:8080`, dort antwortete ein fremder lokaler Dienst; Docker startete trotzdem ohne Fehler | behoben (Lead): Port nur an 127.0.0.1 gebunden, Start scheitert jetzt laut; Hinweis auf `DASHBOARD_PORT` in der Ausgabe. Noch nicht live nachgestellt |
+| B16-2 | mittel | Meldungen verschwanden nach Minuten aus `/api/alerts` (Strom wird gekürzt) | Vertrag geändert (Quelle: `audit`), Auftrag an B14 |
+| B16-3 | mittel | Offene SSE-Verbindung verzögert das Beenden um 40 s | Auftrag an B14 |
+| B16-4 | mittel | Engine und Gruppen-Prozesse im Dashboard unsichtbar; Fälle ohne Zustand nicht gezeigt | Vertrag ergänzt, Auftrag an B14 und B15 |
+| B16-5 | mittel | Bei Redis-Ausfall blieb die Übersicht bis zu ~25 s grün | Auftrag an B14 (SSE-Ereignis `fehler`) und B15 |
+| B16-6 | niedrig | Ausfall und Neustart eines Agenten hinterlassen keine Spur in der Übersicht | Auftrag an B15 (Meldungen aus dem Audit zeigen) |
+| B16-7 | niedrig | Port an allen Schnittstellen; Dienst erbt die Umgebungsdatei der Agenten | Port behoben (Lead). **Offen:** Umgebungsdatei bleibt (der Dienst braucht Modus, Fallrate, Budget daraus) |
+| B16-8 | niedrig | `HEAD` → 405 | Auftrag an B14 |
+| B16-9 | niedrig | `dev/` (Mock-Server, Mock-Daten) wird vom echten Dienst ausgeliefert | Auftrag an B14 und B15 |
+| B16-10 | niedrig | Annahmen von B14/B15 nicht in der Tabelle; alte Testzahlen in den Blöcken nicht mehr nachstellbar | Sammelverweis A10; Zahlen gelten für den genannten Stand |
+| B16-11 | niedrig | Frische Fälle zeigen eine Zeit in der Zukunft | Auftrag an B15 |
 
 ## Phase 3 – Fachbereiche (parallel)
 
