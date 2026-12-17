@@ -97,8 +97,16 @@ def test_b25_3_render_case_data_bleibt_bei_langem_leerraum_schnell():
 
 
 async def test_b25_stub_gibt_keinen_fallinhalt_an_das_modell(ctx):
+    """Ein Stub gibt nur Typ und Feldnamen an das Modell. Seit alle Agenten der Registry gebaut sind,
+    läuft der Stub hier unter einem eigenen Namen ohne Mock-Handler; `setup()` registriert dann den
+    Stub-Mock, der nach dem Test wieder entfernt wird."""
     from src.agents.stub import StubAgent
+    from src.core import llm
+    from src.core.registry import AgentSpec
 
+    name = "test-stub-opfer"
+    spec = AgentSpec(name=name, group="kritiker", kind="llm", tier="worker", description="Stub im Test")
+    assert name not in ctx.registry.names() and not llm.has_mock(name)
     gesehen = []
     original = ctx.llm.call
 
@@ -108,9 +116,12 @@ async def test_b25_stub_gibt_keinen_fallinhalt_an_das_modell(ctx):
 
     ctx.llm.call = call
     ctx.store.create_case("c1", "termin", "t1", {"freitext": "Frau Testnamer, Tel. 0000 12345"}, 0.0, "test")
-    agent = StubAgent(ctx, ctx.registry.get("krit-eingang"))
-    await agent.setup()
-    await agent.handle(
-        Task(case_id="c1", trace_id="t1", playbook="pb", step="4:krit-eingang", agent="krit-eingang")
-    )
+    agent = StubAgent(ctx, spec)
+    try:
+        await agent.setup()
+        assert llm.has_mock(name)
+        result = await agent.handle(Task(case_id="c1", trace_id="t1", playbook="pb", step=f"4:{name}", agent=name))
+    finally:
+        llm._MOCKS.pop(name, None)
+    assert result.data["stub"] is True and result.data["agent"] == name
     assert gesehen and "Testnamer" not in str(gesehen) and "freitext" in str(gesehen)

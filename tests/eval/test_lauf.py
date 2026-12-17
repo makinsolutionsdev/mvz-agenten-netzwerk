@@ -11,6 +11,7 @@ import os
 import pytest
 
 from src.agents.kritiker._basis import Befund, KritikerErgebnis, ergebnis, quelle, sicht
+from src.agents.stub import StubAgent
 from src.core.agent import Agent
 from src.core.messages import StepResult
 from src.eval import kennzahlen as k
@@ -205,8 +206,13 @@ async def _messe(tmp_path, lauf, klassen, kritiker):
 
 
 async def test_messung_mit_test_kritiker(tmp_path, lauf):
+    # Der zweite Kritiker läuft ausdrücklich als Stub (seit Phase 4 sind alle Kritiker echt): Der Weg
+    # „Stub wird nicht gemessen“ bleibt so geprüft.
     proben = await _messe(
-        tmp_path, lauf, {"krit-eingang": PruefKritEingang}, ("krit-eingang", "krit-arztbrief")
+        tmp_path,
+        lauf,
+        {"krit-eingang": PruefKritEingang, "krit-arztbrief": StubAgent},
+        ("krit-eingang", "krit-arztbrief"),
     )
     w = k.kritiker_befundquote(proben)
     eingang = w["krit-eingang"]
@@ -271,7 +277,8 @@ async def test_eval_bericht_und_wiederholbarkeit(tmp_path):
     assert "%" not in live and live.count("nicht gemessen") >= len(DEFINITIONEN)
     for name, _ in DEFINITIONEN:
         assert f"**{name}:**" in text
-    assert "nicht gemessen (Stub)" in mock  # Kritiker im Worktree als Stub
+    # Seit Phase 4 sind alle sechs Kritiker echt: Keiner darf im Bericht als Stub erscheinen.
+    assert "nicht gemessen (Stub)" not in mock
     assert json.loads(js.read_text(encoding="utf-8"))["kennzahlen"]["routing"]["falltyp"]["nenner"] == 8
 
 

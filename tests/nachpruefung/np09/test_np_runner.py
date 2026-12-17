@@ -12,10 +12,10 @@ import json
 import pytest
 
 from src.agents.betrieb.watchdog import OPS_WATCHDOG, Watchdog
-from src.agents.stub import StubAgent
 from src.core.agent import hb_key
 from src.core.bus import agent_stream, group_name
 from src.core.messages import Task
+from src.core.registry import resolve_class
 from src.core.runner import Supervisor, control_key
 from tests.conftest import wait_for
 
@@ -33,9 +33,14 @@ def _task(case_id: str) -> Task:
 @pytest.fixture
 async def lage(ctx, monkeypatch):
     """Supervisor der Gruppe kritiker. Die ERSTE Instanz von krit-ueberweisung hängt in `handle` und
-    schluckt jeden Abbruch, bis der Test sie freigibt. Spätere Instanzen arbeiten normal."""
+    schluckt jeden Abbruch, bis der Test sie freigibt. Spätere Instanzen arbeiten normal.
+
+    Gepatcht wird die echte Klasse des Opfers (kein Stub mehr). Ohne Vorergebnisse endet ihr Schritt
+    fachlich mit `fail` (nichts prüfbar); auch das ist ein gespeicherter Schritt, wie zuvor beim Stub."""
     ctx.extras["cancel_grace_s"] = 0.2
-    original = StubAgent.handle
+    cls, ist_stub = resolve_class(ctx.registry.get(OPFER))
+    assert not ist_stub
+    original = cls.handle
     state = {
         "haengt": asyncio.Event(),
         "frei": asyncio.Event(),
@@ -59,7 +64,7 @@ async def lage(ctx, monkeypatch):
                         state["abbrueche"] += 1
         return await original(self, task)
 
-    monkeypatch.setattr(StubAgent, "handle", handle)
+    monkeypatch.setattr(cls, "handle", handle)
     for case in ("c1", "c2", "c3", "c4"):
         ctx.store.create_case(case, "ueberweisung", "t1", UEB, 0.0, "test")
     await ctx.bus.ensure_group(agent_stream(OPFER), group_name(OPFER))

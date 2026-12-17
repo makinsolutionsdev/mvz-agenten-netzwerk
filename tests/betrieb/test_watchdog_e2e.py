@@ -17,15 +17,13 @@ from src.core import messages as m
 from src.core.agent import hb_key
 from tests.conftest import wait_for
 from tests.test_netzwerk import (
+    OPFER,
+    OPFER_GRUPPE,
     SCHRITTE,
-    STUB_GRUPPE,
-    STUB_OPFER,
     _events,
     bis_abschluss,
     neue_ueberweisung,
 )
-
-OPFER = STUB_OPFER  # seit Phase 3 ein Agent, der noch Stub ist; ueb-parser ist gebaut
 
 
 @pytest.fixture
@@ -36,7 +34,7 @@ def settings(settings):
 
 async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(net, ctx, monkeypatch):
     ctx.extras["hang_grace_s"] = 0.2
-    supervisor = net.supervisors[STUB_GRUPPE]
+    supervisor = net.supervisors[OPFER_GRUPPE]
     cls = type(supervisor.agents[(OPFER, 0)])
     original = cls.handle
     hanging = asyncio.Event()

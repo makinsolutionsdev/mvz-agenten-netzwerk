@@ -144,7 +144,8 @@ async def messe(
     for name in kritiker:
         spec = ctx.registry.get(name)
         if klassen and name in klassen:
-            cls, stub = klassen[name], False
+            cls = klassen[name]
+            stub = getattr(cls, "is_stub", False)
         else:
             cls, stub = resolve_class(spec)
             stub = stub or getattr(cls, "is_stub", False)

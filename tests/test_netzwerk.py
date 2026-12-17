@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 
-from src.agents.stub import StubAgent
 from src.core import messages as m
 from src.core.agent import hb_key
 from src.core.bus import EVENTS
@@ -17,6 +16,7 @@ from src.core.clock import SimClock
 from src.core.engine import Engine
 from src.core.messages import Event
 from src.core.playbook import load_playbooks
+from src.core.registry import resolve_class
 from src.core.runner import control_key
 from tests.conftest import make_ctx, wait_for
 from tests.ueberweisung.test_playbook_ueberweisung import _vollstaendige_ueberweisung, _vor
@@ -35,9 +35,17 @@ SCHRITTE = [
     "8:ueb-versand-kim-mock",
     "9:ueb-befund-ruecklauf",
 ]
-# Seit Phase 3 sind die Agenten der Überweisung gebaut. Für Hänger- und Kill-Tests dient ein Agent,
-# der noch ein Stub ist und im Playbook der Überweisung vorkommt.
-STUB_OPFER, STUB_GRUPPE, STUB_SCHRITT = "krit-ueberweisung", "kritiker", "5:krit-ueberweisung"
+# Opfer der Hänger- und Kill-Tests: ein echter Agent im Playbook der Überweisung. Die Tests patchen
+# `handle` seiner echten Klasse (`opfer_klasse`), nicht mehr den Stub (seit Phase 4 gibt es keinen
+# Stub mehr in der Überweisung).
+OPFER, OPFER_GRUPPE, OPFER_SCHRITT = "krit-ueberweisung", "kritiker", "5:krit-ueberweisung"
+
+
+def opfer_klasse(ctx):
+    """Die Klasse, die das Netz für das Opfer startet. Bricht ab, falls das Opfer doch ein Stub ist."""
+    cls, ist_stub = resolve_class(ctx.registry.get(OPFER))
+    assert not ist_stub, f"{OPFER} läuft als Stub"
+    return cls
 
 
 async def neue_ueberweisung(ctx) -> str:
@@ -81,8 +89,8 @@ async def test_alle_40_agenten_laufen_und_melden_sich(net, ctx):
     await wait_for(lambda: len(ctx.store.query("SELECT * FROM agent_status")) == 40)
     beat = json.loads(await ctx.redis.get(hb_key("ueb-parser")))
     assert beat["group"] == "ueberweisung" and beat["stub"] is False  # seit Phase 3 gebaut
-    beat = json.loads(await ctx.redis.get(hb_key(STUB_OPFER)))
-    assert beat["group"] == STUB_GRUPPE and beat["stub"] is True
+    beat = json.loads(await ctx.redis.get(hb_key(OPFER)))
+    assert beat["group"] == OPFER_GRUPPE and beat["stub"] is False  # seit Phase 4 gebaut
     assert json.loads(await ctx.redis.get(hb_key("watchdog")))["stub"] is False
 
 
@@ -116,35 +124,36 @@ async def test_fall_ohne_playbook_wird_gemeldet(net, ctx):
 async def test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren(net, ctx, monkeypatch):
     """Ein Agent hängt mitten im Schritt und wird hart beendet. Der Watchdog bemerkt das fehlende
     Lebenszeichen, der Supervisor startet neu, der neue Agent bearbeitet die offene Nachricht."""
-    original = StubAgent.handle
+    cls = opfer_klasse(ctx)
+    original = cls.handle
     hanging = asyncio.Event()
     state = {"first": True}
 
     async def handle(self, task):
-        if self.name == STUB_OPFER and state["first"]:
+        if self.name == OPFER and state["first"]:
             state["first"] = False
             hanging.set()
             await asyncio.sleep(3600)
         return await original(self, task)
 
-    monkeypatch.setattr(StubAgent, "handle", handle)
+    monkeypatch.setattr(cls, "handle", handle)
     case_id = await neue_ueberweisung(ctx)
     await asyncio.wait_for(hanging.wait(), 5)
-    assert ctx.store.get_step(case_id, STUB_SCHRITT) is None
+    assert ctx.store.get_step(case_id, OPFER_SCHRITT) is None
 
-    await ctx.redis.rpush(control_key(STUB_GRUPPE), json.dumps({"cmd": "kill", "agent": STUB_OPFER}))
-    supervisor = net.supervisors[STUB_GRUPPE]
-    await wait_for(lambda: supervisor.tasks[(STUB_OPFER, 0)].done())
+    await ctx.redis.rpush(control_key(OPFER_GRUPPE), json.dumps({"cmd": "kill", "agent": OPFER}))
+    supervisor = net.supervisors[OPFER_GRUPPE]
+    await wait_for(lambda: supervisor.tasks[(OPFER, 0)].done())
 
     await bis_abschluss(ctx, case_id)
     assert [s["step"] for s in ctx.store.get_steps(case_id)] == SCHRITTE  # nichts verloren, nichts doppelt
-    assert supervisor.agents[(STUB_OPFER, 0)].restarts == 1
+    assert supervisor.agents[(OPFER, 0)].restarts == 1
     events = await _events(ctx)
-    stale = [e for e in events if e.type == m.AGENT_STALE and e.data["agent"] == STUB_OPFER]
-    restarted = [e for e in events if e.type == m.AGENT_RESTARTED and e.data["agent"] == STUB_OPFER]
+    stale = [e for e in events if e.type == m.AGENT_STALE and e.data["agent"] == OPFER]
+    restarted = [e for e in events if e.type == m.AGENT_RESTARTED and e.data["agent"] == OPFER]
     assert len(stale) >= 1 and len(restarted) == 1
     # kein anderer Agent wurde grundlos neu gestartet
-    assert {e.data["agent"] for e in events if e.type == m.AGENT_RESTARTED} == {STUB_OPFER}
+    assert {e.data["agent"] for e in events if e.type == m.AGENT_RESTARTED} == {OPFER}
 
 
 async def test_watchdog_selbst_wird_vom_supervisor_neu_gestartet(net, ctx):
