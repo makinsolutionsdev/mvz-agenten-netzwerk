@@ -974,14 +974,22 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - Nicht gemacht: Unterscheidung gestoppt/ausgefallen in der Kachel „Agenten aktiv“ (sie zeigt die Zahlen aus
     `/api/overview`, dort zählt beides als nicht aktiv); kein Blättern über 500 Einträge hinaus.
   - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
-    → ruff sauber, 755 bestanden, 1 übersprungen. `node --check src/dashboard/static/app.js` ohne Fehler. Die
+    → ruff sauber, 761 bestanden, 2 übersprungen (Stand nach dem zweiten Zusammenführen mit main). `node --check src/dashboard/static/app.js` ohne Fehler. Die
     statische `grep`-Prüfung von oben erneut ohne Treffer. Im Browser gegen den Mock-Server: hell und dunkel,
     1280 und 375 px, Schalter `--stoerung`, `--alt`; Konsole ohne Skriptfehler oder CSP-Verstöße.
-  - Ungeprüft: **Die Nacharbeit ist nur gegen den Mock-Server gesehen, nicht gegen die neue echte API** (B14 baut
-    sie parallel). Der Wechsel von „Keine Auffälligkeiten“ auf „Störung“ ist nicht beobachtet, weil die
+  - Gegen die echte, nachgearbeitete API gesehen (nach zweitem `git merge main`; Wegwerf-Instanz im eigenen
+    Worktree: `docker compose --profile test run --rm --no-deps --name b15-wegwerf-api -p 127.0.0.1:8082:8080 test
+    python docs/pruefung/phase2/b16/befuellt.py`, erfundene Testdaten des Prüfers): alle zehn Ansichten ohne
+    Fehlerhinweis und ohne Konsolenfehler; Engine „noch nie ein Lebenszeichen“ und 8 Prozesse ohne Lebenszeichen
+    als Störung; „ohne Zustand: 12“; „die neuesten 50 von 620“ (Fälle), „50 von 510“ (Dead Letter), „50 von 60“
+    (Freigaben); keine Zeit in der Zukunft; `/static/dev/mock_server.py` → 404; Fallspur eines Falls geöffnet.
+    Angepasst an die Mitteilung des Leads: `reviews` kommt aufsteigend und wird neuester zuerst gezeigt; `data`
+    der Meldungen wird als Audit-Eintrag gelesen (leere Felder und `stream_id` ausgeblendet, nichts vorausgesetzt).
+  - Ungeprüft gegen die echte API (nur gegen den Mock-Server gesehen): das SSE-Ereignis `fehler` und 503, weil
+    die Wegwerf-Instanz keinen Redis-Ausfall nachstellt; Meldungen mit Inhalt (die Testdaten enthalten keine,
+    die Ansicht zeigte dort den Leer-Hinweis); Fallspur mit mehreren Freigabe-Einträgen. Der Wechsel von „Keine Auffälligkeiten“ auf „Störung“ ist nicht beobachtet, weil die
     Mock-Daten immer Auffälligkeiten enthalten; beobachtet ist der Wechsel des Chips und das Erscheinen und
-    Verschwinden der Störungszeilen. `X-Total-Count` größer als die Seite (z. B. 50 von 688) ist nur im Code
-    vorgesehen, der Mock hat höchstens 19 Einträge. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
+    Verschwinden der Störungszeilen. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
 
 ### T33 Prüfung Dashboard
 - Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14/B15 läuft

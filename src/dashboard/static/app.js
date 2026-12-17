@@ -1712,7 +1712,7 @@
         );
       });
       root.appendChild(list);
-      if (num(d.total) !== null) root.appendChild(h("p", { class: "table-note", text: "Angezeigt: die neuesten " + fmtInt(rows.length) + " von " + fmtInt(d.total) + "." }));
+      if (num(d.total) !== null) root.appendChild(h("p", { class: "table-note", text: num(d.total) > rows.length ? "Angezeigt: die neuesten " + fmtInt(rows.length) + " von " + fmtInt(d.total) + "." : fmtInt(d.total) + " Einträge, alle angezeigt." }));
       else if (rows.length >= Number(d.limit)) root.appendChild(h("p", { class: "table-note", text: "Angezeigt sind die neuesten " + fmtInt(d.limit) + " Einträge." }));
     },
   };
