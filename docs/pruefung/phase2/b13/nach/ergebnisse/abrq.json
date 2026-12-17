@@ -1,0 +1,169 @@
+{
+ "abrq": {
+  "faelle_je_uhrstand": 1500,
+  "je_uhrstand": {
+   "2026-01-01T00:00:00": {
+    "quartal": "2025-Q4",
+    "eingang": "2026-01-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-01-01T08:00:00": {
+    "quartal": "2025-Q4",
+    "eingang": "2026-01-01T08:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-03-31T23:59:59": {
+    "quartal": "2025-Q4",
+    "eingang": "2026-03-31T23:59:59+00:00",
+    "abweichungen": {
+     "quartal_payload_nicht_vorquartal": 1
+    },
+    "beispiele": [
+     "ABR 385: quartal_payload_nicht_vorquartal 2025-Q4 statt 2026-Q1"
+    ],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-04-01T00:00:00": {
+    "quartal": "2026-Q1",
+    "eingang": "2026-04-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-06-30T23:59:59": {
+    "quartal": "2026-Q1",
+    "eingang": "2026-06-30T23:59:59+00:00",
+    "abweichungen": {
+     "quartal_payload_nicht_vorquartal": 1
+    },
+    "beispiele": [
+     "ABR 393: quartal_payload_nicht_vorquartal 2026-Q1 statt 2026-Q2"
+    ],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-07-01T00:00:00": {
+    "quartal": "2026-Q2",
+    "eingang": "2026-07-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-10-01T00:00:00": {
+    "quartal": "2026-Q3",
+    "eingang": "2026-10-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2026-12-31T23:59:59": {
+    "quartal": "2026-Q3",
+    "eingang": "2026-12-31T23:59:59+00:00",
+    "abweichungen": {
+     "quartal_payload_nicht_vorquartal": 1
+    },
+    "beispiele": [
+     "ABR 384: quartal_payload_nicht_vorquartal 2026-Q3 statt 2026-Q4"
+    ],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2027-01-01T00:00:00": {
+    "quartal": "2026-Q4",
+    "eingang": "2027-01-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2028-01-01T00:00:00": {
+    "quartal": "2027-Q4",
+    "eingang": "2028-01-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2028-02-29T12:00:00": {
+    "quartal": "2027-Q4",
+    "eingang": "2028-02-29T12:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2028-04-01T00:00:00": {
+    "quartal": "2028-Q1",
+    "eingang": "2028-04-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2028-12-31T23:59:59": {
+    "quartal": "2028-Q3",
+    "eingang": "2028-12-31T23:59:59+00:00",
+    "abweichungen": {
+     "quartal_payload_nicht_vorquartal": 1
+    },
+    "beispiele": [
+     "ABR 348: quartal_payload_nicht_vorquartal 2028-Q3 statt 2028-Q4"
+    ],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2029-01-01T00:00:00": {
+    "quartal": "2028-Q4",
+    "eingang": "2029-01-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2024-02-29T00:00:00": {
+    "quartal": "2023-Q4",
+    "eingang": "2024-02-29T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   },
+   "2025-01-01T00:00:00": {
+    "quartal": "2024-Q4",
+    "eingang": "2025-01-01T00:00:00+00:00",
+    "abweichungen": {},
+    "beispiele": [],
+    "groesster_tagesversatz": 89,
+    "kleinster_tagesversatz": 0
+   }
+  },
+  "faelle_ungleich_zu_basis": {
+   "2026-01-01T00:00:00": 0,
+   "2026-01-01T08:00:00": 0,
+   "2026-03-31T23:59:59": 0,
+   "2026-04-01T00:00:00": 0,
+   "2026-06-30T23:59:59": 0,
+   "2026-07-01T00:00:00": 0,
+   "2026-10-01T00:00:00": 0,
+   "2026-12-31T23:59:59": 0,
+   "2027-01-01T00:00:00": 0,
+   "2028-01-01T00:00:00": 0,
+   "2028-02-29T12:00:00": 0,
+   "2028-04-01T00:00:00": 0,
+   "2028-12-31T23:59:59": 0,
+   "2029-01-01T00:00:00": 0,
+   "2024-02-29T00:00:00": 0,
+   "2025-01-01T00:00:00": 0
+  }
+ }
+}

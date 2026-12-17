@@ -1,0 +1,587 @@
+{
+ "takt": {
+  "bis_10800": [
+   {
+    "rate_je_h": 30,
+    "dauer_s": 21600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 60.0,
+    "ist": 60,
+    "abweichung_prozent": 0.01,
+    "intervall_soll_s": 360.0,
+    "abstand_mittel_s": 360.0005,
+    "abstand_min_s": 359.605,
+    "abstand_max_s": 360.409,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "60 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 100,
+    "dauer_s": 10800,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 100.0,
+    "ist": 100,
+    "abweichung_prozent": 0.02,
+    "intervall_soll_s": 108.0,
+    "abstand_mittel_s": 108.0016,
+    "abstand_min_s": 107.439,
+    "abstand_max_s": 108.58,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "100 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 999,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 332.8,
+    "ist": 333,
+    "abweichung_prozent": 0.06,
+    "intervall_soll_s": 10.8108,
+    "abstand_mittel_s": 10.8114,
+    "abstand_min_s": 10.232,
+    "abstand_max_s": 11.426,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "333 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 3600,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 1199.3,
+    "ist": 1200,
+    "abweichung_prozent": 0.06,
+    "intervall_soll_s": 3.0,
+    "abstand_mittel_s": 2.9999,
+    "abstand_min_s": 2.41,
+    "abstand_max_s": 3.621,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1200 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 7200,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 2398.7,
+    "ist": 2400,
+    "abweichung_prozent": 0.06,
+    "intervall_soll_s": 1.5,
+    "abstand_mittel_s": 1.4999,
+    "abstand_min_s": 1.01,
+    "abstand_max_s": 1.925,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "2400 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 10800,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 3598.0,
+    "ist": 3599,
+    "abweichung_prozent": 0.03,
+    "intervall_soll_s": 1.0,
+    "abstand_mittel_s": 1.0,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.295,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "3599 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 30,
+    "dauer_s": 21600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 60.0,
+    "ist": 60,
+    "abweichung_prozent": 0.01,
+    "intervall_soll_s": 360.0,
+    "abstand_mittel_s": 360.0005,
+    "abstand_min_s": 359.605,
+    "abstand_max_s": 360.409,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "60 Fälle erzeugt",
+    "leser": "keiner"
+   },
+   {
+    "rate_je_h": 3600,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 1199.3,
+    "ist": 200,
+    "abweichung_prozent": -83.32,
+    "intervall_soll_s": 3.0,
+    "abstand_mittel_s": 2.9979,
+    "abstand_min_s": 2.432,
+    "abstand_max_s": 3.569,
+    "ticks_mit_backpressure": 5218,
+    "status_am_ende": "Backpressure: Einspeisung pausiert",
+    "leser": "keiner"
+   },
+   {
+    "rate_je_h": 10800,
+    "dauer_s": 3600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 3598.0,
+    "ist": 200,
+    "abweichung_prozent": -94.44,
+    "intervall_soll_s": 1.0,
+    "abstand_mittel_s": 0.9985,
+    "abstand_min_s": 0.503,
+    "abstand_max_s": 1.283,
+    "ticks_mit_backpressure": 5920,
+    "status_am_ende": "Backpressure: Einspeisung pausiert",
+    "leser": "keiner"
+   }
+  ],
+  "ab_10800": [
+   {
+    "rate_je_h": 10800,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 598.0,
+    "ist": 599,
+    "abweichung_prozent": 0.17,
+    "intervall_soll_s": 1.0,
+    "abstand_mittel_s": 1.0,
+    "abstand_min_s": 1.0,
+    "abstand_max_s": 1.0,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "599 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 10800,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 598.0,
+    "ist": 599,
+    "abweichung_prozent": 0.17,
+    "intervall_soll_s": 1.0,
+    "abstand_mittel_s": 1.0002,
+    "abstand_min_s": 0.501,
+    "abstand_max_s": 1.038,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "599 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 10800,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 598.0,
+    "ist": 599,
+    "abweichung_prozent": 0.17,
+    "intervall_soll_s": 1.0,
+    "abstand_mittel_s": 1.0005,
+    "abstand_min_s": 0.501,
+    "abstand_max_s": 1.295,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "599 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 11000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 609.1,
+    "ist": 610,
+    "abweichung_prozent": 0.15,
+    "intervall_soll_s": 0.9818,
+    "abstand_mittel_s": 0.9819,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.0,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "610 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 11000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 609.1,
+    "ist": 610,
+    "abweichung_prozent": 0.15,
+    "intervall_soll_s": 0.9818,
+    "abstand_mittel_s": 0.9822,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.04,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "610 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 11000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 609.1,
+    "ist": 610,
+    "abweichung_prozent": 0.15,
+    "intervall_soll_s": 0.9818,
+    "abstand_mittel_s": 0.9821,
+    "abstand_min_s": 0.502,
+    "abstand_max_s": 1.3,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "610 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 12000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 664.4,
+    "ist": 665,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.9,
+    "abstand_mittel_s": 0.9006,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.0,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "665 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 12000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 664.4,
+    "ist": 665,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.9,
+    "abstand_mittel_s": 0.9002,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.039,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "665 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 12000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 664.4,
+    "ist": 665,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.9,
+    "abstand_mittel_s": 0.9005,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.286,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "665 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 14400,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 797.3,
+    "ist": 798,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.75,
+    "abstand_mittel_s": 0.7503,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.0,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "798 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 14400,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 797.3,
+    "ist": 798,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.75,
+    "abstand_mittel_s": 0.7501,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.039,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "798 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 14400,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 797.3,
+    "ist": 799,
+    "abweichung_prozent": 0.21,
+    "intervall_soll_s": 0.75,
+    "abstand_mittel_s": 0.7496,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.289,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "799 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 18000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 996.7,
+    "ist": 997,
+    "abweichung_prozent": 0.03,
+    "intervall_soll_s": 0.6,
+    "abstand_mittel_s": 0.6004,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.0,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "997 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 18000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 996.7,
+    "ist": 997,
+    "abweichung_prozent": 0.03,
+    "intervall_soll_s": 0.6,
+    "abstand_mittel_s": 0.6,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.035,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "997 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 18000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 996.7,
+    "ist": 983,
+    "abweichung_prozent": -1.37,
+    "intervall_soll_s": 0.6,
+    "abstand_mittel_s": 0.6086,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 1.215,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "983 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 21600,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 1196.0,
+    "ist": 1197,
+    "abweichung_prozent": 0.08,
+    "intervall_soll_s": 0.5,
+    "abstand_mittel_s": 0.5,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.5,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1197 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 21600,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 1196.0,
+    "ist": 1174,
+    "abweichung_prozent": -1.84,
+    "intervall_soll_s": 0.5,
+    "abstand_mittel_s": 0.5098,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.52,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1174 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 21600,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 1196.0,
+    "ist": 1043,
+    "abweichung_prozent": -12.79,
+    "intervall_soll_s": 0.5,
+    "abstand_mittel_s": 0.5738,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.65,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1043 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 36000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 1993.3,
+    "ist": 1197,
+    "abweichung_prozent": -39.95,
+    "intervall_soll_s": 0.3,
+    "abstand_mittel_s": 0.5,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.5,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1197 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 36000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 1993.3,
+    "ist": 1174,
+    "abweichung_prozent": -41.1,
+    "intervall_soll_s": 0.3,
+    "abstand_mittel_s": 0.5098,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.52,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1174 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 36000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 1993.3,
+    "ist": 1045,
+    "abweichung_prozent": -47.58,
+    "intervall_soll_s": 0.3,
+    "abstand_mittel_s": 0.5726,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.65,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1045 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 72000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.5
+    ],
+    "soll": 3986.7,
+    "ist": 1197,
+    "abweichung_prozent": -69.97,
+    "intervall_soll_s": 0.15,
+    "abstand_mittel_s": 0.5,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.5,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1197 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 72000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.52
+    ],
+    "soll": 3986.7,
+    "ist": 1175,
+    "abweichung_prozent": -70.53,
+    "intervall_soll_s": 0.15,
+    "abstand_mittel_s": 0.5097,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.52,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1175 Fälle erzeugt"
+   },
+   {
+    "rate_je_h": 72000,
+    "dauer_s": 600,
+    "tick_s": [
+     0.5,
+     0.65
+    ],
+    "soll": 3986.7,
+    "ist": 1046,
+    "abweichung_prozent": -73.76,
+    "intervall_soll_s": 0.15,
+    "abstand_mittel_s": 0.5724,
+    "abstand_min_s": 0.5,
+    "abstand_max_s": 0.65,
+    "ticks_mit_backpressure": 0,
+    "status_am_ende": "1046 Fälle erzeugt"
+   }
+  ],
+  "schwall": {
+   "anlauf_60s": 20,
+   "nach_4h_stillstand_erste_10s": 4,
+   "leser_tot_1h_faelle": 200,
+   "rueckstau_ereignisse": 200,
+   "status_bei_totem_leser": "Backpressure: Einspeisung pausiert",
+   "max_backlog": 200,
+   "leser_tot_weitere_6h_faelle": 0,
+   "nach_wiederanlauf_erste_30s": 10,
+   "status_nach_wiederanlauf": "234 Fälle erzeugt",
+   "langsamer_leser_4h_faelle": 2599,
+   "langsamer_leser_4h_soll_ohne_bremse": 4800,
+   "langsamer_leser_gelesen_moeglich": 2400,
+   "langsamer_leser_rueckstau_am_ende": 199
+  }
+ }
+}

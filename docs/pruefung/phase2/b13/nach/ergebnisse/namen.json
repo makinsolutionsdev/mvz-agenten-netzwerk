@@ -1,0 +1,97 @@
+{
+ "namen": {
+  "listen": {
+   "termin.VORNAMEN_W": [
+    "Mustrid",
+    "Beispia",
+    "Testine",
+    "Synthara",
+    "Fiktoria",
+    "Probela"
+   ],
+   "termin.VORNAMEN_M": [
+    "Mustolf",
+    "Beispio",
+    "Testian",
+    "Synthor",
+    "Fiktus",
+    "Probert"
+   ],
+   "termin.NACHNAMEN": [
+    "Musterfeld",
+    "Beispielmann",
+    "Testhagen",
+    "Platzhalter",
+    "Erdachtner",
+    "Synthberg",
+    "Fiktivius",
+    "Probedorf"
+   ],
+   "ueb.VORNAMEN_w": [
+    "Testina",
+    "Synthia",
+    "Probina",
+    "Fiktoria"
+   ],
+   "ueb.VORNAMEN_m": [
+    "Fiktor",
+    "Mustrich",
+    "Testian",
+    "Probert"
+   ],
+   "ueb.NACHNAMEN": [
+    "Musterfeld",
+    "Beispielmann",
+    "Probehaus",
+    "Synthberg",
+    "Testinger",
+    "Platzhalter"
+   ],
+   "ueb.STRASSEN": [
+    "Beispielweg",
+    "Musterallee",
+    "Testgasse",
+    "Platzhalterring"
+   ],
+   "ueb.ORTE": [
+    "Musterstadt",
+    "Beispielhausen",
+    "Testdorf",
+    "Fiktivingen"
+   ]
+  },
+  "treffer_in_liste_gebraeuchlicher_namen": [],
+  "nach_kenntnis_des_pruefers_seltene_echte_namen": [
+   "termin.VORNAMEN_M: Probert",
+   "ueb.VORNAMEN_m: Probert",
+   "ueb.VORNAMEN_w: Synthia"
+  ],
+  "namen_ohne_kunstwortstamm": [],
+  "muster_treffer": {
+   "ueb:ziffernfolge_ab_9": 9926,
+   "ueb:kvnr_form": 9926
+  },
+  "kvnr": {
+   "gesamt": 9926,
+   "mit_gueltiger_pruefziffer": 987,
+   "beginnt_mit_X000": 9926
+  },
+  "pseudonyme_gesamt": 30000,
+  "pseudonyme_mehrfach": 0,
+  "praxisnamen_formen": {
+   "Synthetische Hausarztpraxis NN": 27358,
+   "Synthetische Facharztpraxis NN": 10000,
+   "Hausarztpraxis Kardiologie": 425,
+   "Hausarztpraxis Punkt": 3105,
+   "Hausarztpraxis Urologie": 393,
+   "Hausarztpraxis Gynäkologie": 432,
+   "Hausarztpraxis Dermatologie": 411,
+   "Hausarztpraxis Allgemeinmedizin": 410,
+   "Hausarztpraxis Gastroenterologie": 393,
+   "Hausarztpraxis Neurologie": 413,
+   "Hausarztpraxis Orthopädie": 418
+  },
+  "verschiedene_volle_namen": 132,
+  "volle_namen_ohne_kunstwortstamm_in_beiden_teilen": []
+ }
+}
