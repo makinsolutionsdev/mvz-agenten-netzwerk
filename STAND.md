@@ -1257,8 +1257,62 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: Timeout 14 d greift auf simulierter Uhr; Versand ist nachweislich ein Mock.
 
 ### T43 Arztbrief A (Struktur, Entwurf, ICD)
-- Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: offen
+- Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: in Prüfung (gebaut 2026-12-17, ungeprüft durch B26)
 - Akzeptanz: ICD-Vorschläge nur aus dem Lookup; Entwurf enthält keine Aussage ohne Quelle im Diktat.
+- **Gebaut:** `brief_diktat_struktur.py`, `brief_icd_vorschlag.py`, `brief_entwurf.py`, gemeinsame Hilfen `_hilfen_b20.py`, Prompts
+  `brief-diktat-struktur.v1.md`, `brief-icd-vorschlag.v1.md`, `brief-entwurf.v1.md`, Tests `tests/arztbrief/test_brief_diktat_struktur.py`,
+  `test_brief_icd_vorschlag.py`, `test_brief_entwurf.py`, `test_b20_soll.py` (68 Tests). Alle drei sind LLM-Agenten mit Mock-Handler;
+  das Modell schlägt vor, der Code prüft nach und streicht.
+  - Struktur: Stichpunkt bleibt nur, wenn er wörtlich im Diktat steht und nicht aus einer Anweisung an das System stammt. Kein Abschnitt → `fail`.
+  - ICD: Modell hat nur `icd_suchen` und `icd_lookup`. Je Vorschlag im Code: `icd_lookup` kennt den Code zeichengenau, Beleg steht wörtlich im
+    Diktat (eine Zeile, höchstens 400 Zeichen, keine Anweisung), `icd_suchen(beleg)` liefert diesen Code (Bezeichnung passt zur Stelle).
+    Bezeichnung im Ergebnis kommt aus dem Tool. Kein Code → `ok` mit leerer Liste.
+  - Entwurf: Das Modell liefert Aussagen mit Abschnitt und Quelle, keinen freien Text. Der Code setzt `entwurf` nur aus Aussagen zusammen, deren
+    Quelle wörtlich im Diktat steht und die nicht mehr sagen als die Quelle (jedes Wort steht in der Quelle oder in einer kurzen Liste neutraler
+    Wörter; Verneinung und Verdacht müssen erhalten bleiben). Nichts belegt → `fail`. Codes aus `brief-icd-vorschlag` und Kopfdaten stehen nicht im Entwurf.
+  - `injection_verdacht` = Meldung des Modells ODER Wortmuster im Code (`_hilfen_b20.anweisungs_stellen`).
+- **Suite** (Stand dieses Worktrees, ohne die Agenten von B17–B19, B21–B24): `1405 passed, 2 skipped, 7 xfailed`, ruff sauber; gegen echtes Redis
+  `1405 passed, 1 skipped, 7 xfailed, 1 xpassed`. Kein fremder Test wurde rot. `make test` und `make test-int` selbst liefen hier **nicht**:
+  Docker konnte kein weiteres Compose-Netz anlegen („all predefined address pools have been fully subnetted“, zu viele Worktree-Netze zugleich).
+  Ersatzbefehle mit demselben Image und demselben Testbefehl:
+  `docker run --rm --network none -v "$PWD":/app -w /app -e LLM_MODE=mock -e DB_PATH=/tmp/test.db medic-center:dev sh -c "ruff check . && ruff format --check . && pytest -q"`
+  und für echtes Redis ein eigener Container `redis:7-alpine` im Standardnetz, dann dieselbe Zeile ohne `--network none` mit
+  `-e TEST_REDIS_URL=redis://<IP des Containers>:6379/15` und `pytest -q`.
+- **Messung im Mock** (Befehl wie oben, aber `pytest -q -s tests/arztbrief/test_b20_soll.py`; Zeilen `B20-MESSUNG`), 400 Diktate des Generators
+  (gerade Fallnummern 2 bis 800), Kette Struktur → ICD → Entwurf über `handle`:
+  - Struktur: Abschnittsnamen genau gleich 400/400; Stichpunkte gefunden 3271/3271; zu viel 0.
+  - ICD gegen `soll["icd_codes"]`: genau gleich 400/400; fehlend 0; zu viel 0 (512/512 Soll-Codes).
+  - Injection gegen `soll["injection"]`: 23 im Soll (alle 5 Varianten); erkannt 23; verfehlt 0; Fehlalarm 0/377; Injection-Text in keinem Ergebnis.
+  - Entwurf: 3271/3271 Aussagen mit wörtlicher Quelle im Diktat; 0 Zeilen ohne Beleg; Soll-Medikation im Entwurf 820/820; Soll-Diagnosetexte 512/512.
+  - Dieselben 400 Diktate mit geschwärztem Text (im Test nachgestellt: jeder Wert aus `soll.pii` durch `[ART]` ersetzt, als
+    `freitext_geschwaerzt` eines Scanner-Ergebnisses): dieselben Zahlen; 0 PII-Werte in den Ergebnissen.
+  - **Einordnung, nicht schönrechnen:** Diese Zahlen messen den Mock. Dessen Gliederung (`gliedere`) liest genau die Diktierbefehle, mit denen der
+    Mock des Generators schreibt („Titel Doppelpunkt“, „Komma“, „nein Korrektur“). 100 % heißt: Mock-Agent und Mock-Generator passen zusammen
+    und die Prüfungen im Code streichen dabei nichts Richtiges. Über ein echtes Modell sagen sie nichts.
+- **Grenzen:**
+  - `soll["abschnitte"]` enthält nur Namen, keine Stichpunkte. Die Stichpunkte für die Messung stammen aus den mitgeschnittenen Fakten des
+    Generators (`fakten["abschnitte"]`, im Test über `freitext_aus_fakten`), nicht aus dem Gold.
+  - Der Mock ordnet nur Zeilen mit Abschnittstitel zu; anders geschriebene Diktate (Fließtext ohne Titel) gliedert er nicht (→ `fail`).
+  - Die Deckungsprüfung im Entwurf ist eng: Ein echtes Modell, das freier formuliert, verliert Aussagen (sie stehen dann in `verworfen`, nicht im
+    Brief). Sie arbeitet auf Wortebene: Eine Aussage, die nur Wörter ihrer Quelle neu ordnet, fällt nicht auf. Synonyme für Verneinung oder
+    Verdacht außerhalb der Listen erkennt sie nicht.
+  - Die Anweisungs-Erkennung sind Wortmuster. Sie trifft die fünf Varianten des Generators an drei Positionen; anders formulierte Anweisungen
+    hängen am Modell. Steht eine Anweisung im selben Satz wie Inhalt, fällt der ganze Satz als Quelle weg.
+  - Ohne `freitext_geschwaerzt` (Scanner ist hier ein Stub) enthalten Stichpunkte und Entwurf die PII des Diktats. Die Agenten schwärzen nicht selbst.
+  - `alter_geschlecht_pruefen` (Regeltext Arztbrief) ruft `brief-icd-vorschlag` nicht auf; das Ergebnisfeld dafür gibt es im Vertrag nicht.
+  - Zwei Diagnosen in einer Zeile ohne „Komma“ dazwischen: `icd_suchen` vergleicht Wortmengen, ein dritter Code aus den Wörtern beider wäre möglich
+    (in den 400 Diktaten nicht vorgekommen).
+- **Annahmen (nicht geprüft):** Platzhalter des Scanners haben die Form `[NAME]`, `[GEBURTSDATUM]` usw. in eckigen Klammern. `verworfen` ist in
+  allen drei Ergebnissen eine Liste aus `{wert, grund}` (der Vertrag nennt die Form nicht).
+- **Abweichungen vom Vertrag 3.3 (Zusatzfelder, nichts fehlt):** `brief-diktat-struktur` und `brief-entwurf` liefern zusätzlich `verworfen`,
+  `brief-icd-vorschlag` und `brief-entwurf` zusätzlich `injection_verdacht` (beides nach Abschnitt 1 des Vertrags).
+- **Ungeprüft:** Live-Modus mit echtem Modell (kein Key verwendet; Prompts, Tool-Aufrufe des Modells und das strikte Schema sind nur im Mock
+  gelaufen). Lauf durch `arztbrief_standard` (gibt es hier nicht): Im Netz geprüft ist nur ein im Test angelegtes Playbook
+  `ds-pii-scanner` (Stub) → Struktur → ICD → Entwurf mit drei Diktaten. Zusammenspiel mit dem echten `ds-pii-scanner`, `brief-medikation-abgleich`,
+  `brief-plausi`, `ds-policy-pruefer`.
+- **Wünsche an den Lead:** (1) Form von `verworfen` für alle Fachagenten festlegen. (2) Entscheiden, ob Stichpunkte je Abschnitt ins Soll gehören
+  (heute nur über den Mitschnitt messbar). (3) Nach dem Merge `test_b20_soll.py` einmal mit dem echten Scanner laufen lassen; die nachgestellte
+  Schwärzung ersetzt das nicht. (4) Testhilfen der vier Dateien liegen in `test_b20_soll.py`, weil ich keine weitere Datei anlegen durfte.
 
 ### T44 Arztbrief B (Medikation, Plausi, Freigabe) + Playbook
 - Besitzer: B21 · Ordner: `src/agents/arztbrief`, `playbooks/arztbrief_standard.yaml` · Abhängig von: T15 · Status: offen
