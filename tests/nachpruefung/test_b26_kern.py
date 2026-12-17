@@ -13,12 +13,12 @@ from src.core.messages import Task
 from tests.test_netzwerk import _engine, _events, _feed, _start
 
 TAG = 86400
-WARTEN = "8:ueb-befund-ruecklauf"
+WARTEN = "9:ueb-befund-ruecklauf"
 
 
 async def _wartender_fall(settings, redis):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)
+    case_id = await _start(ctx, engine, 9)
     state = ctx.store.get_case_state(case_id)
     assert state["step_id"] == WARTEN and state["deadline_sim"] == ctx.clock.now() + 14 * TAG
     return ctx, engine, clock_fn, case_id

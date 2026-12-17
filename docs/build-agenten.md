@@ -63,15 +63,18 @@ Regel: Kein Agent prüft eigene Arbeit; der Prüfer steht in der letzten Spalte.
 
 ## Phase 4: Qualität und Steuerung (3 Teams parallel)
 
+Die Planung nannte B29–B35. B29–B33 sind in Phase 3 für die Nacharbeit vergeben worden; Phase 4 läuft deshalb
+unter B41–B47 (E22). Vertrag: `docs/vertraege-phase4.md`.
+
 | ID | Team | Rolle | Aufgabe | Eigene Ordner | Ergebnis | Prüfer |
 |---|---|---|---|---|---|---|
-| B29 | Kritiker | Kritiker A | `krit-eingang`, `krit-ueberweisung`, `krit-arztbrief`; eigenes Modell (`MODEL_CRITIC`), sehen Quelle und Ergebnis, nicht die Begründung des Autors | `src/agents/kritiker/{eingang,ueberweisung,arztbrief}*` | offen | B34 |
-| B30 | Kritiker | Kritiker B | `krit-abrechnung`, `krit-konsistenz`, `krit-belegtreue` | `src/agents/kritiker/{abrechnung,konsistenz,belegtreue}*` | offen | B34 |
-| B31 | Steuerung | Orchestrator | `orchestrator` auf `stream:events`, 7 Runbooks, begrenzter Maßnahmenkatalog als Tools, Begründung in `orchestrator_decisions` | `src/agents/betrieb/orchestrator*`, `runbooks` | offen | B34 |
-| B32 | Messung | Eval | `eval-runner`, `make eval`, alle Kennzahlen aus der Anforderung, 3 Wiederholungen je Fall, `docs/eval-report.md` | `src/eval`, `src/agents/betrieb/eval*` | offen | B35 |
-| B33 | Messung | Chaos | `make chaos`: 10 zufällige Agenten, eine ganze Gruppe, 2 min 429; Prüfung auf Verlust, Dubletten, Fortschritt; `docs/chaos-report.md` | `src/chaos`, `scripts/chaos*` | offen | B35 |
-| B34 | – | Prüfer Kritiker/Steuerung | Kritiker nie Autor, Orchestrator nicht im Normalpfad (Test), Runbook-Grenzen eingehalten | nur lesend | offen | – |
-| B35 | – | Prüfer Messung | Rechnet Kennzahlen an einer Stichprobe von Hand nach; prüft, dass der Chaos-Test wirklich scheitern kann (absichtlich eingebauter Verlust wird erkannt) | nur lesend | offen | – |
+| B41 | Kritiker | Kritiker A | `krit-eingang`, `krit-ueberweisung`, `krit-arztbrief`; eigenes Modell (`MODEL_CRITIC`), sehen Quelle und Ergebnis, nicht die Begründung des Autors | `src/agents/kritiker/{krit_eingang,krit_ueberweisung,krit_arztbrief}*` | offen | B46 |
+| B42 | Kritiker | Kritiker B | `krit-abrechnung`, `krit-konsistenz`, `krit-belegtreue` | `src/agents/kritiker/{krit_abrechnung,krit_konsistenz,krit_belegtreue}*` | offen | B46 |
+| B43 | Steuerung | Orchestrator | `orchestrator` auf `stream:events`, 7 Runbooks, geschlossener Maßnahmenkatalog, Begründung in `orchestrator_decisions` | `src/agents/betrieb/orchestrator*`, `runbooks` | offen | B46 |
+| B44 | Messung | Eval | `eval-runner`, `make eval`, alle Kennzahlen aus der Anforderung, 3 Wiederholungen je Fall, `docs/eval-report.md` | `src/eval`, `src/agents/betrieb/eval_runner.py` | offen | B47 |
+| B45 | Messung | Chaos | `make chaos`: 10 zufällige Agenten, eine ganze Gruppe, 2 min 429; Prüfung auf Verlust, Dubletten, Fortschritt; `docs/chaos-report.md` | `src/chaos`, `scripts/chaos*` | offen | B47 |
+| B46 | – | Prüfer Kritiker/Steuerung | Kritiker nie Autor, Orchestrator nicht im Normalpfad (Test), Runbook-Grenzen eingehalten | nur lesend | offen | – |
+| B47 | – | Prüfer Messung | Rechnet Kennzahlen an einer Stichprobe von Hand nach; prüft, dass der Chaos-Test wirklich scheitern kann (absichtlich eingebauter Verlust wird erkannt) | nur lesend | offen | – |
 
 ## Phase 5: Abgabe
 

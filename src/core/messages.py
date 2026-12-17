@@ -26,6 +26,8 @@ STEP_TIMEOUT = "step.timeout"
 AGENT_RESTARTED = "agent.restarted"
 AGENT_STALE = "agent.stale"
 ORCHESTRATOR_COMMAND = "orchestrator.command"
+# Beobachter-Ereignis; die Entscheidung selbst steht in orchestrator_decisions
+ORCHESTRATOR_DECISION = "orchestrator.decision"
 REVIEW_DECIDED = "review.decided"
 OPS_ALERT = "ops.alert"
 

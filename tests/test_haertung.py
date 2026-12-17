@@ -132,9 +132,9 @@ async def test_b02_5_abbrechen_geht_auch_ohne_playbook(settings, redis):
 
 async def test_b02_9_frist_und_rechtzeitiges_ergebnis_ueberholen_sich_nicht(settings, redis):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)
+    case_id = await _start(ctx, engine, 9)
     clock_fn.t += 15 * 86400  # Frist ist abgelaufen, aber das Ergebnis trifft zuerst ein
-    await asyncio.gather(_feed(ctx, engine, case_id, "8:ueb-befund-ruecklauf"), engine.tick())
+    await asyncio.gather(_feed(ctx, engine, case_id, "9:ueb-befund-ruecklauf"), engine.tick())
     assert _status(ctx, case_id) == "abgeschlossen"
     assert ctx.store.query("SELECT * FROM human_review WHERE case_id=?", (case_id,)) == []
 
@@ -159,7 +159,7 @@ async def test_b02_11_wiederholen_fuehrt_den_schritt_wirklich_neu_aus(settings, 
 
 async def test_b02_12_behandler_ohne_antwort_eskaliert(settings, redis):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)
+    case_id = await _start(ctx, engine, 9)
     clock_fn.t += 15 * 86400
     await engine.tick()  # Frist → Fristenwächter
     assert ctx.store.get_case_state(case_id)["agent"] == "ueb-fristen-waechter"
@@ -564,12 +564,12 @@ async def test_b02_18_ueberschneidende_ausloeser_werden_gemeldet(settings, redis
 
 async def test_b02_10_zurueckgestellter_auftrag_eines_beendeten_falls_wird_verworfen(settings, redis):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)
+    case_id = await _start(ctx, engine, 9)
     task = Task(
         case_id=case_id,
         trace_id="t",
         playbook="ueberweisung_standard",
-        step="8:ueb-befund-ruecklauf",
+        step="9:ueb-befund-ruecklauf",
         agent="ueb-befund-ruecklauf",
     )
     await ctx.bus.schedule(task, ctx.clock.now() + 86400)

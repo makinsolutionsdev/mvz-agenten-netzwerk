@@ -404,7 +404,7 @@ async def test_im_netz_steht_der_name_aus_der_fragestellung_in_keinem_aufruf_und
     payload = _payload(fragestellung=MIT_NAMEN["fragestellung"])
     assert VORNAME in payload["fragestellung"] and VORNAME not in _als_text({**payload, "fragestellung": ""})
     case_id = await ctx.new_case("ueberweisung", payload, "test")
-    versand = await wait_for(lambda: ctx.store.get_step(case_id, "7:ueb-versand-kim-mock"), max_s=20)
+    versand = await wait_for(lambda: ctx.store.get_step(case_id, "8:ueb-versand-kim-mock"), max_s=20)
     assert versand["outcome"] == "ok" and versand["result"]["versendet"] is True
 
     steps = ctx.store.get_steps(case_id)

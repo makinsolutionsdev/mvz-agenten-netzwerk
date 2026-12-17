@@ -30,9 +30,10 @@ SCHRITTE = [
     "3:ueb-vollstaendigkeit",
     "4:ueb-facharzt-matcher",
     "5:krit-ueberweisung",
-    "6:ds-policy-pruefer",
-    "7:ueb-versand-kim-mock",
-    "8:ueb-befund-ruecklauf",
+    "6:krit-konsistenz",
+    "7:ds-policy-pruefer",
+    "8:ueb-versand-kim-mock",
+    "9:ueb-befund-ruecklauf",
 ]
 # Seit Phase 3 sind die Agenten der Überweisung gebaut. Für Hänger- und Kill-Tests dient ein Agent,
 # der noch ein Stub ist und im Playbook der Überweisung vorkommt.
@@ -94,7 +95,7 @@ async def test_ueberweisung_laeuft_ende_zu_ende(net, ctx):
     assert len({s["trace_id"] for s in steps}) == 1
     types = [e.type for e in await _events(ctx, case_id)]
     assert types[0] == m.CASE_CREATED and types[-1] == m.CASE_COMPLETED
-    assert types.count(m.STEP_COMPLETED) == 9 and m.STEP_TIMEOUT not in types
+    assert types.count(m.STEP_COMPLETED) == 10 and m.STEP_TIMEOUT not in types
     # LLM-Schritte liefen über llm.call (Mock) und sind mit Fall und Trace geloggt. Regelbasiert und
     # deshalb ohne Aufruf: ds-pii-scanner und ueb-versand-kim-mock.
     calls = ctx.store.query("SELECT * FROM llm_calls WHERE case_id=?", (case_id,))
@@ -217,7 +218,7 @@ async def test_kritiker_ablehnung_eskaliert_an_menschen(settings, redis):
         ctx, engine, case_id, "", type_=m.REVIEW_DECIDED, outcome=None, data={"entscheidung": "freigegeben"}
     )
     state = ctx.store.get_case_state(case_id)
-    assert (state["status"], state["step_id"]) == ("laeuft", "6:ds-policy-pruefer")
+    assert (state["status"], state["step_id"]) == ("laeuft", "6:krit-konsistenz")
 
 
 async def test_dead_letter_ohne_behandlung_eskaliert(settings, redis):
@@ -248,22 +249,22 @@ async def test_dubletten_und_nachzuegler_werden_ignoriert(settings, redis):
 
 async def test_frist_14_tage_ruft_fristenwaechter_dann_weiter(settings, redis):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)
+    case_id = await _start(ctx, engine, 9)
     state = ctx.store.get_case_state(case_id)
-    assert state["step_id"] == "8:ueb-befund-ruecklauf" and state["deadline_sim"] is not None
+    assert state["step_id"] == "9:ueb-befund-ruecklauf" and state["deadline_sim"] is not None
     clock_fn.t += 13 * 86400
     await engine.tick()
-    assert ctx.store.get_case_state(case_id)["step_id"] == "8:ueb-befund-ruecklauf"
+    assert ctx.store.get_case_state(case_id)["step_id"] == "9:ueb-befund-ruecklauf"
     clock_fn.t += 2 * 86400  # Tag 15: Frist abgelaufen
     await engine.tick()
     state = ctx.store.get_case_state(case_id)
     assert (state["agent"], state["step_id"]) == (
         "ueb-fristen-waechter",
-        "8:ueb-befund-ruecklauf~ueb-fristen-waechter",
+        "9:ueb-befund-ruecklauf~ueb-fristen-waechter",
     )
     await engine.tick()  # Frist löst nur einmal aus
     assert len([e for e in await _events(ctx, case_id) if e.type == m.STEP_TIMEOUT]) == 1
-    await _feed(ctx, engine, case_id, "8:ueb-befund-ruecklauf")  # Nachzügler des ursprünglichen Schritts
+    await _feed(ctx, engine, case_id, "9:ueb-befund-ruecklauf")  # Nachzügler des ursprünglichen Schritts
     assert ctx.store.get_case_state(case_id)["status"] == "laeuft"
-    await _feed(ctx, engine, case_id, "8:ueb-befund-ruecklauf~ueb-fristen-waechter")
+    await _feed(ctx, engine, case_id, "9:ueb-befund-ruecklauf~ueb-fristen-waechter")
     assert _status(ctx, case_id) == "abgeschlossen"

@@ -140,6 +140,7 @@ def test_schrittfolge_nach_vertrag(ctx):
         "ueb-vollstaendigkeit",
         "ueb-facharzt-matcher",
         "krit-ueberweisung",
+        "krit-konsistenz",
         POLICY,
         VERSAND,
         WARTEN,

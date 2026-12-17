@@ -32,6 +32,7 @@ SCHRITTE = [
     "abr-korrektur-vorschlag",
     "abr-bericht",
     "krit-abrechnung",  # B28-7: nach dem Bericht, vor den Quartalssummen (Playbook Version 2)
+    "krit-konsistenz",  # Phase 4: nach dem Fachkritiker (Playbook Version 3)
     "abr-quartals-aggregator",
 ]
 
@@ -43,7 +44,7 @@ def _playbook():
 
 def test_playbook_ist_gueltig_und_folgt_dem_vertrag():
     pb = _playbook()
-    assert pb.human_review is True and pb.version == 2
+    assert pb.human_review is True and pb.version == 3
     assert pb.matches({"type": "abrechnung"})
     assert not any(pb.matches({"type": typ}) for typ in ("termin", "ueberweisung", "arztbrief", "unbekannt"))
     assert [step.agent for step in pb.steps] == SCHRITTE

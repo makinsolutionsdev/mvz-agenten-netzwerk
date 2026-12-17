@@ -29,9 +29,10 @@ SCHRITTE = [
     "3:ueb-vollstaendigkeit",
     "4:ueb-facharzt-matcher",
     "5:krit-ueberweisung",
-    "6:ds-policy-pruefer",
-    "7:ueb-versand-kim-mock",
-    "8:ueb-befund-ruecklauf",
+    "6:krit-konsistenz",
+    "7:ds-policy-pruefer",
+    "8:ueb-versand-kim-mock",
+    "9:ueb-befund-ruecklauf",
 ]
 PII_MUSTER = {
     "telefon": r"0000 \d{6}",

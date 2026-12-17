@@ -28,8 +28,10 @@ SCHRITTE = [
     "5:brief-entwurf",
     "6:brief-plausi",
     "7:krit-arztbrief",
-    "8:ds-policy-pruefer",
-    "9:brief-freigabe-queue",
+    "8:krit-belegtreue",
+    "9:krit-konsistenz",
+    "10:ds-policy-pruefer",
+    "11:brief-freigabe-queue",
 ]
 ENDE = ("abgeschlossen", "abgebrochen")
 
@@ -96,6 +98,10 @@ def test_playbook_entspricht_dem_vertrag(ctx):
     assert handler == {
         "brief-plausi": {"on_fail": {"action": "eskalation"}},
         "krit-arztbrief": {"on_reject": {"action": "eskalation", "grund": "Kritiker widerspricht"}},
+        "krit-belegtreue": {"on_reject": {"action": "eskalation", "grund": "Aussage ohne Beleg im Diktat"}},
+        "krit-konsistenz": {
+            "on_reject": {"action": "eskalation", "grund": "Widerspruch zwischen den Schritten"}
+        },
         "ds-policy-pruefer": {"on_reject": {"action": "eskalation", "grund": "Datenschutzbefund"}},
     }
 

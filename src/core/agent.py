@@ -44,6 +44,10 @@ from src.core.store import Store
 log = logging.getLogger("agent")
 
 
+INTAKE_PAUSE_KEY = "ops:orchestrator:einspeisung_pause_bis"
+INTAKE_PAUSE_MAX_S = 600.0
+
+
 def hb_key(name: str, replica: int = 0) -> str:
     return f"hb:{name}:{replica}"
 
@@ -123,7 +127,20 @@ class Context:
         return worst
 
     async def overloaded(self) -> bool:
+        if await self.intake_paused():
+            return True
         return await self.max_backlog() >= self.settings.backpressure_max_len
+
+    async def intake_paused(self) -> bool:
+        """Vom Orchestrator angeordnete Pause der Einspeisung (Runbooks rueckstau, budget-knapp,
+        api-stoerung). Der Schlüssel trägt das Ende in echter Zeit. Grenze im Kern: Eine Pause wirkt
+        höchstens INTAKE_PAUSE_MAX_S ab jetzt, auch wenn ein größerer Wert im Schlüssel steht."""
+        try:
+            until = float(await self.redis.get(INTAKE_PAUSE_KEY) or 0)
+        except (TypeError, ValueError):
+            return False
+        now = time.time()
+        return now < until <= now + INTAKE_PAUSE_MAX_S
 
 
 class Agent:

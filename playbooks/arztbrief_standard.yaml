@@ -1,6 +1,7 @@
 # Arztbrief: vom Diktat bis zur Freigabe. Kein Brief wird ohne Freigabe durch einen Menschen abgeschlossen.
+# Version 2 (Phase 4, Lead): krit-belegtreue und krit-konsistenz nach dem Fachkritiker.
 name: arztbrief_standard
-version: 1
+version: 2
 description: Diktat gliedern, ICD vorschlagen, Medikation abgleichen, Entwurf, Plausibilität, Kritiker, Datenschutz, Freigabe.
 trigger: case.type == "arztbrief"
 human_review: true
@@ -15,6 +16,10 @@ steps:
     on_fail: { action: eskalation } # Grund ist die Notiz des Schritts (Arten der Widersprüche)
   - agent: krit-arztbrief
     on_reject: { action: eskalation, grund: Kritiker widerspricht }
+  - agent: krit-belegtreue
+    on_reject: { action: eskalation, grund: Aussage ohne Beleg im Diktat }
+  - agent: krit-konsistenz
+    on_reject: { action: eskalation, grund: Widerspruch zwischen den Schritten }
   - agent: ds-policy-pruefer
     on_reject: { action: eskalation, grund: Datenschutzbefund }
   - agent: brief-freigabe-queue

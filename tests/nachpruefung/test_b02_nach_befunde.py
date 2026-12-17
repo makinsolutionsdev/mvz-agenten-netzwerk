@@ -400,7 +400,7 @@ async def test_n7_mock_und_live_behandeln_dasselbe_ausgabemodell_gleich(settings
 )
 async def test_n8_unlesbarer_zurueckgestellter_eintrag_blockiert_die_fristen(settings, redis, eintrag):
     ctx, engine, clock_fn = _engine(settings, redis)
-    case_id = await _start(ctx, engine, 8)  # 8:ueb-befund-ruecklauf mit 14 Tagen Frist
+    case_id = await _start(ctx, engine, 9)  # 9:ueb-befund-ruecklauf mit 14 Tagen Frist
     await redis.zadd(DELAYED, {eintrag: 0})
     clock_fn.t += 15 * 86400
     fehler = []

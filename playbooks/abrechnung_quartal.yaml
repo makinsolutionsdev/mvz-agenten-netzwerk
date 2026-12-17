@@ -2,8 +2,9 @@
 # Kein Prüfschritt bricht den Ablauf ab: Jeder liefert ok und seine Funde (Vertrag Phase 3, 3.4).
 # Version 2 (Befund B28-7, Entscheidung des Leads): Der Kritiker steht nach dem Bericht und vor den
 # Quartalssummen, damit er den Bericht sieht, der einem Menschen zur Freigabe vorliegt.
+# Version 3 (Phase 4, Lead): krit-konsistenz nach dem Fachkritiker.
 name: abrechnung_quartal
-version: 2
+version: 3
 description: Abrechnungsfall gegen den Beispielauszug prüfen, Korrekturen vorschlagen, Bericht, Quartalssummen.
 trigger: case.type == "abrechnung"
 human_review: true
@@ -19,4 +20,6 @@ steps:
   - agent: abr-bericht
   - agent: krit-abrechnung
     on_reject: { action: eskalation, grund: Kritiker widerspricht }
+  - agent: krit-konsistenz
+    on_reject: { action: eskalation, grund: Widerspruch zwischen den Schritten }
   - agent: abr-quartals-aggregator

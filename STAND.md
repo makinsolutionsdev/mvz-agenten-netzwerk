@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **4 – beginnt. Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
+Aktuelle Phase: **4 – läuft seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -2334,32 +2334,35 @@ Live-Modus ungeprüft)
 
 ## Phase 4 – Qualität und Steuerung (parallel)
 
+Vertrag: `docs/vertraege-phase4.md`. Kennungen B41–B47 (B29–B33 sind seit der Nacharbeit zu Phase 3 vergeben).
+Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
+
 ### T60 Kritiker A (Eingang, Überweisung, Arztbrief)
-- Besitzer: B29 · Ordner: `src/agents/kritiker` · Abhängig von: Phase 3 · Status: offen
-- Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors.
+- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: läuft
+- Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors; kein Fehlalarm auf 200 Generator-Fällen je Typ.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
-- Besitzer: B30 · Ordner: `src/agents/kritiker` · Abhängig von: Phase 3 · Status: offen
+- Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: läuft
 - Akzeptanz: unbelegte Aussage wird mit Fundstelle gemeldet; Widerspruch zwischen Bereichen erkannt.
 
 ### T62 Orchestrator + Runbooks
-- Besitzer: B31 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: offen
+- Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: läuft
 - Akzeptanz: 7 Runbooks; jede Ausnahmeart löst eine begründete Entscheidung aus; im Normalfall kein Orchestrator-Aufruf (Test).
 
 ### T63 Eval
-- Besitzer: B32 · Ordner: `src/eval` · Abhängig von: T60, T61 · Status: offen
+- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 (gegen den Vertrag gebaut, echte Zahlen nach dem Zusammenführen) · Status: läuft
 - Akzeptanz: `make eval` erzeugt `docs/eval-report.md` mit allen geforderten Kennzahlen, Mock- und Live-Werte getrennt.
 
 ### T64 Chaos-Test
-- Besitzer: B33 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: offen
-- Akzeptanz: `make chaos` nach Vorgabe; Bericht mit Nachweis zu Verlust, Dubletten, Fortschritt.
+- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: läuft
+- Akzeptanz: `make chaos` nach Vorgabe; Bericht mit Nachweis zu Verlust, Dubletten, Fortschritt; der Test kann scheitern (`CHAOS_SABOTAGE`).
 
 ### T65 Prüfung Kritiker/Steuerung
-- Besitzer: B34 · Abhängig von: T60–T62 · Status: offen
+- Besitzer: B46 · Abhängig von: T60–T62 · Status: offen
 - Befunde: –
 
 ### T66 Prüfung Messung
-- Besitzer: B35 · Abhängig von: T63, T64 · Status: offen
+- Besitzer: B47 · Abhängig von: T63, T64 · Status: offen
 - Befunde: –
 
 ## Phase 5 – Abgabe
@@ -2398,6 +2401,9 @@ Live-Modus ungeprüft)
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
 | E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | Nachprüfung abgeschlossen 2026-12-17, Phase 3 läuft |
 | E19 | 2026-12-17 | Arztbrief und Abrechnung enden in der Freigabe (`human_review: true`); der PII-Scanner läuft als zweiter Schritt in allen Playbooks, Fachagenten lesen den geschwärzten Freitext | Akzeptanz T44 und T46 verlangen Freigabe; Datensparsamkeit gegenüber dem Modell. Folge: Im Mock ohne Mensch bleiben diese Fälle in `wartet_auf_freigabe` | entschieden, Umsetzung in Phase 3 |
+| E20 | 2026-12-17 | Phase 4 ist freigegeben; unabhängige Nachprüfung der Phase-3-Nacharbeit und Live-Stichprobe nur auf ausdrücklichen Wunsch | Antwort des Auftraggebers vor dem Leeren des Verlaufs, danach wörtlich „Starte Phase 4“ | freigegeben 2026-12-17 |
+| E21 | 2026-12-17 | `krit-konsistenz` läuft in Überweisung, Arztbrief und Abrechnung, `krit-belegtreue` im Arztbrief (Playbook-Versionen 3, 2, 3). Der Orchestrator bekommt einen geschlossenen Maßnahmenkatalog ohne Abbruch und ohne Neustart; die Engine wiederholt einen Schritt auf Anordnung höchstens zweimal; eine angeordnete Pause der Einspeisung wirkt höchstens 600 s | Beide Querkritiker standen in keinem Playbook und wären nie aufgerufen worden. Neustarts ordnet allein der Watchdog an (E10). Grenzen im Kern, damit kein Modellvorschlag sie lockern kann (B02: Wiederholen ohne Obergrenze) | umgesetzt im Kern, Bau in T60–T62 |
+| E22 | 2026-12-17 | Kennungen der Phase 4 sind B41–B47 statt B29–B35 | B29–B33 wurden in der Nacharbeit zu Phase 3 vergeben | umgesetzt |
 
 ## Annahmen
 

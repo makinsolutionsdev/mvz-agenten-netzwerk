@@ -60,6 +60,8 @@ GROUP = group_name("engine")
 DEFAULT_HANDLER = {"action": "eskalation"}
 HB_KEY = "hb:engine"
 HANDLER_TIMEOUT_S = 86400.0  # simulierte Sekunden: Auch ein Behandler darf nicht ewig schweigen
+MAX_REPEATS = 2  # Wiederholungen eines Schritts auf Anordnung des Orchestrators
+REPEAT_COUNTER_TTL_S = 7 * 86400  # echte Sekunden; so lange merkt sich die Engine die Zählung
 ORPHAN_REPEAT_S = 60.0  # echte Sekunden, bevor ein Fall ein zweites Mal nachgeholt wird
 ORPHAN_GRACE_S = 30.0  # echte Sekunden, bevor ein Fall ohne Zustand nachgeholt wird
 OPEN = ("angelegt", "laeuft")
@@ -460,7 +462,11 @@ class Engine:
         if repeat:
             # Wiederholung auf Anordnung: eigene Schritt-Kennung, damit der Agent wirklich neu arbeitet
             # und nicht nur sein altes Ergebnis erneut meldet. Das alte Ergebnis bleibt nachvollziehbar.
-            sid = f"{sid}#{self.ctx.store.count_steps_like(case['case_id'], sid) + 1}"
+            nummer = self.ctx.store.count_steps_like(case["case_id"], sid) + 1
+            alt = self.ctx.store.get_case_state(case["case_id"])
+            while alt and alt["step_id"] == f"{sid}#{nummer}":  # läuft noch: nicht dieselbe Kennung vergeben
+                nummer += 1
+            sid = f"{sid}#{nummer}"
         task = Task(
             case_id=case["case_id"],
             trace_id=case["trace_id"],
@@ -648,6 +654,19 @@ class Engine:
             if loaded is None:
                 return
             case, state, playbook, step = loaded
+            # Obergrenze im Kern (B02, T62): Ein Schritt wird auf Anordnung höchstens MAX_REPEATS-mal
+            # wiederholt. Danach entscheidet ein Mensch, egal was der Orchestrator anordnet.
+            # Gezählt wird jede Anordnung, auch wenn die Wiederholung noch ohne Ergebnis läuft.
+            key = f"engine:wiederholt:{case['case_id']}:{step_id(step.index, step.agent)}"
+            done = int(await self.ctx.redis.incr(key))
+            await self.ctx.redis.expire(key, REPEAT_COUNTER_TTL_S)
+            if done > MAX_REPEATS:
+                await self._escalate_raw(
+                    case["case_id"],
+                    f"Schritt {step.agent} wurde schon {MAX_REPEATS}-mal wiederholt; "
+                    "weitere Wiederholung abgelehnt",
+                )
+                return
             await self._dispatch(
                 case,
                 playbook,

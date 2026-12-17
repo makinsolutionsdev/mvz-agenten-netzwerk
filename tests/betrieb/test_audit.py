@@ -88,7 +88,7 @@ async def test_audit_trail_ist_lueckenlos_je_fall(net, ctx):
     await wait_for(vollstaendig)
     events = await im_stream()
     rows = _audit(ctx, case_id)
-    assert len(events) >= 20  # angelegt, 9x gesendet, 9x erledigt, abgeschlossen
+    assert len(events) >= 22  # angelegt, 10x gesendet, 10x erledigt, abgeschlossen
     # Zu jedem Ereignis des Falls genau ein Eintrag, in der Reihenfolge des Streams.
     assert [r["dedup_key"] for r in rows] == list(events)
     for row in rows:
