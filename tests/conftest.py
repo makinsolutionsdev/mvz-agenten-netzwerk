@@ -64,7 +64,7 @@ def settings(tmp_path):
 
 def make_ctx(settings, redis, store=None, clock=None, **extras) -> Context:
     store = store or Store(settings.db_path)
-    limits = Limits(redis, settings.daily_budget_usd)
+    limits = Limits(redis, settings.daily_budget_usd, max_throttle_s=settings.step_timeout_s / 2)
     return Context(
         settings=settings,
         redis=redis,
