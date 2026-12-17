@@ -197,10 +197,12 @@ async def test_pii_und_injection_stehen_woertlich_im_freitext(entwuerfe):
 
 
 async def test_payload_folgt_den_synthetischen_mustern(entwuerfe):
+    # B13-8: Ein Pseudonym steht für genau eine Person, hier also je Fall ein eigenes.
+    assert [e.payload["pseudonym"] for e in entwuerfe] == [f"SYN-P-U{i:06d}" for i in range(1, ANZAHL + 1)]
     for e in entwuerfe:
         p = e.payload
         assert p["synthetisch"] is True and p["eingang_sim"]
-        assert re.fullmatch(r"SYN-P-\d{6}", p["pseudonym"])
+        assert re.fullmatch(r"SYN-P-U\d{6}", p["pseudonym"])
         assert p["geschlecht"] in ("w", "m") and 1940 <= p["geburtsjahr"] <= 2005
         assert "patient" not in p  # Patientenfelder stehen flach im payload (Nachtrag zum Vertrag)
         for eintrag in e.soll["pii"]:
@@ -255,7 +257,7 @@ async def test_ueberweisung_soll_stimmt_mit_payload_ueberein(entwuerfe):
         assert soll["fehlende_optionale_felder"] == [
             feld for feld in mod.FELDER if feld not in pflicht and feld not in p
         ]
-        assert p["ziel_fachrichtung"] in mod.FACH[fach]["wunsch"]
+        assert p["ziel_fachrichtung"] in [mod.wissen()[fach]["name"], *mod.FACH[fach]["wunsch"]]
         assert "fachrichtung_code" not in p  # das soll der Matcher herausfinden
         if "diagnose" in fehlend or "diagnose" not in p:
             assert "diagnose_icd" not in p and soll["icd_code"] is None
@@ -417,6 +419,41 @@ def test_einfuegen_zerreisst_keine_woertlichen_bausteine():
     assert mod.einfuegen(text, "ZUSATZ", "mitte", []).index("ZUSATZ") not in (0, len(text) + 1)
     # Gibt es nur eine Grenze und läge sie in einem Baustein, wandert der Zusatz ans Ende.
     assert mod.einfuegen("Herr A. B aus X", "ZUSATZ", "mitte", ["A. B"]) == "Herr A. B aus X\nZUSATZ"
+
+
+def _woerter(text: str) -> set[str]:
+    return {wort.lower() for wort in re.findall(r"\w+", text)}
+
+
+async def test_nur_als_bezeichnung_genannte_soll_codes_sind_ueber_woerter_auffindbar(entwuerfe):
+    """B13-1/E17: Das Soll nennt ICD-Codes, die im Fall nur als Bezeichnung stehen. Bis es `icd_suchen(text)`
+    gibt, kann ein Agent sie nicht nachschlagen. Hier ist nur belegt, dass eine Suche auf Wortebene über die
+    Bezeichnungen der Wissensbasis genau die Soll-Codes fände (Diktat: im Freitext; Überweisung: im Feld
+    `diagnose`, der Freitext der Überweisung nennt die Diagnose nicht)."""
+    bezeichnungen = {
+        icd["code"]: icd["bezeichnung"] for daten in mod.wissen().values() for icd in daten["icd"]
+    }
+
+    def treffer(text: str) -> set[str]:
+        return {
+            code for code, bezeichnung in bezeichnungen.items() if _woerter(bezeichnung) <= _woerter(text)
+        }
+
+    nur_bezeichnung = Counter()
+    for e in entwuerfe:
+        if e.case_type == "arztbrief":
+            assert treffer(e.payload["freitext"]) == set(e.soll["icd_codes"])
+            nur_bezeichnung["diktat"] += sum(not d["code_genannt"] for d in e.soll["diagnosen"])
+        elif e.soll["icd_code"] and "diagnose_icd" not in e.payload:
+            assert treffer(e.payload["diagnose"]) == {e.soll["icd_code"]}
+            assert treffer(e.payload["freitext"]) == set()
+            nur_bezeichnung["ueberweisung"] += 1
+    assert nur_bezeichnung["diktat"] > 0 and nur_bezeichnung["ueberweisung"] > 0
+
+
+def test_ausgabemodell_lehnt_zusatzfelder_ab():
+    with pytest.raises(ValueError):
+        mod.Freitext.model_validate({"text": "a", "zusatz": 1})
 
 
 def test_stammdaten_kommen_aus_der_wissensbasis():

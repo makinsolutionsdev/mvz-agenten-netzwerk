@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from src.agents.fallstrom.basis import Entwurf, Generator
 from src.core.clock import SIM_START
@@ -82,15 +82,16 @@ def wissen() -> dict[str, dict[str, Any]]:
 
 
 # Frei erfundene Textbausteine je Fachrichtung (kein Fachwissen, nur Stoff für die Formulierung).
+# `wunsch` sind Umschreibungen; der Name der Fachrichtung selbst kommt aus der Wissensbasis dazu.
 FACH: dict[str, dict[str, Any]] = {
     "KARD": {
-        "wunsch": ["Kardiologie", "Herzspezialist", "kardiologische Mitbeurteilung"],
+        "wunsch": ["Herzspezialist", "kardiologische Mitbeurteilung"],
         "beschwerde": ["Luftnot bei Belastung seit einigen Wochen", "gelegentlichem Herzstolpern in Ruhe"],
         "frage": ["Kardiologische Abklärung erbeten", "Bitte um Belastungsuntersuchung und Einschätzung"],
         "befund": "Herztöne rein, Puls regelmäßig, keine Schwellung der Beine",
     },
     "ORTH": {
-        "wunsch": ["Orthopädie", "Orthopäde", "orthopädische Vorstellung"],
+        "wunsch": ["Orthopäde", "orthopädische Vorstellung"],
         "beschwerde": [
             "Schmerzen bei Bewegung seit einigen Wochen",
             "Beschwerden nach sportlicher Belastung",
@@ -99,37 +100,37 @@ FACH: dict[str, dict[str, Any]] = {
         "befund": "Beweglichkeit eingeschränkt, kein Erguss, Druckschmerz vorhanden",
     },
     "DERM": {
-        "wunsch": ["Dermatologie", "Hautarzt", "hautärztliche Mitbeurteilung"],
+        "wunsch": ["Hautarzt", "hautärztliche Mitbeurteilung"],
         "beschwerde": ["juckender Hautveränderung seit einigen Wochen", "wiederkehrenden Hautbeschwerden"],
         "frage": ["Mitbeurteilung der Hautveränderung erbeten", "Bitte um Sicherung der Diagnose"],
         "befund": "Hautstelle umschrieben, gerötet, nicht nässend",
     },
     "NEUR": {
-        "wunsch": ["Neurologie", "Nervenarzt", "neurologische Abklärung"],
+        "wunsch": ["Nervenarzt", "neurologische Abklärung"],
         "beschwerde": ["wiederkehrenden Beschwerden seit Monaten", "Beschwerden, die den Schlaf stören"],
         "frage": ["Neurologische Abklärung erbeten", "Bitte um Messung und Einschätzung"],
         "befund": "Orientierung unauffällig, Reflexe seitengleich, Kraft erhalten",
     },
     "GAST": {
-        "wunsch": ["Gastroenterologie", "Magen-Darm-Spezialist", "gastroenterologische Abklärung"],
+        "wunsch": ["Magen-Darm-Spezialist", "gastroenterologische Abklärung"],
         "beschwerde": ["Oberbauchbeschwerden nach dem Essen", "Sodbrennen seit einigen Wochen"],
         "frage": ["Weitere Diagnostik erbeten", "Bitte um Spiegelung nach eigenem Ermessen"],
         "befund": "Bauch weich, leichter Druckschmerz im Oberbauch, keine Abwehrspannung",
     },
     "GYN": {
-        "wunsch": ["Gynäkologie", "Frauenarzt", "gynäkologische Mitbeurteilung"],
+        "wunsch": ["Frauenarzt", "gynäkologische Mitbeurteilung"],
         "beschwerde": ["Beschwerden seit einem halben Jahr", "Schlafstörungen und Unwohlsein"],
         "frage": ["Gynäkologische Abklärung erbeten", "Bitte um Mitbeurteilung"],
         "befund": "Allgemeinzustand gut, Unterbauch weich, kein Druckschmerz",
     },
     "URO": {
-        "wunsch": ["Urologie", "Urologe", "urologische Abklärung"],
+        "wunsch": ["Urologe", "urologische Abklärung"],
         "beschwerde": ["Beschwerden beim Wasserlassen", "häufigem Harndrang in der Nacht"],
         "frage": ["Urologische Abklärung erbeten", "Bitte um Ultraschall und Einschätzung"],
         "befund": "Nierenlager frei, Unterbauch weich, Urinprobe ohne klares Ergebnis",
     },
     "HAUS": {
-        "wunsch": ["Hausarzt", "Allgemeinmedizin", "hausärztliche Weiterbetreuung"],
+        "wunsch": ["Hausarzt", "hausärztliche Weiterbetreuung"],
         "beschwerde": [
             "allgemeinem Unwohlsein seit einigen Tagen",
             "Müdigkeit und auffälligen Werten bei der Vorsorge",
@@ -208,7 +209,9 @@ INSTRUCTION = (
 
 
 class Freitext(BaseModel):
-    """Ausgabe des Modells: nur der formulierte Text."""
+    """Ausgabe des Modells: nur der formulierte Text. Zusatzfelder sind ein Fehler."""
+
+    model_config = ConfigDict(extra="forbid")
 
     text: str
 
@@ -324,12 +327,13 @@ def einfuegen(text: str, zusatz: str, position: str, woertlich: list[str]) -> st
 
 
 # -- Bausteine aus rng --------------------------------------------------------------------------
-def _patient(rng: random.Random, fach: str) -> dict[str, Any]:
+def _patient(rng: random.Random, fach: str, index: int) -> dict[str, Any]:
     geschlecht = rng.choice(["w", "m"])
     if fach == "GYN":
         geschlecht = "w"
     return {
-        "pseudonym": f"SYN-P-{rng.randrange(10**6):06d}",
+        # Aus Generator und Fallnummer abgeleitet: Ein Pseudonym steht für genau eine Person (B13-8).
+        "pseudonym": f"SYN-P-U{index:06d}",
         "geburtsjahr": rng.randint(1940, 2005),
         "geschlecht": geschlecht,
     }
@@ -461,7 +465,7 @@ class GenUeberweisungDiktat(Generator):
     async def _ueberweisung(self, index: int, rng: random.Random) -> Entwurf:
         fach = rng.choice(list(wissen()))
         bausteine = FACH[fach]
-        patient = _patient(rng, fach)
+        patient = _patient(rng, fach, index)
         icd = rng.choice(_icd_auswahl(fach, patient))
         icd_code, icd_text = icd["code"], icd["bezeichnung"]
         verdacht = rng.random() < 0.4
@@ -475,7 +479,7 @@ class GenUeberweisungDiktat(Generator):
             "medikation": "; ".join(m["wortlaut"] for m in medikation) or "keine Dauermedikation",
             "dringlichkeit": "dringend" if rng.random() < 0.2 else "routine",
         }
-        wunsch = rng.choice(bausteine["wunsch"])
+        wunsch = rng.choice([wissen()[fach]["name"], *bausteine["wunsch"]])
         beschwerde = rng.choice(bausteine["beschwerde"])
         variante = rng.randrange(6)
 
@@ -560,7 +564,7 @@ class GenUeberweisungDiktat(Generator):
     async def _diktat(self, index: int, rng: random.Random) -> Entwurf:
         fach = rng.choice(list(wissen()))
         bausteine = FACH[fach]
-        patient = _patient(rng, fach)
+        patient = _patient(rng, fach, index)
         auswahl = _icd_auswahl(fach, patient)
         diagnosen = [
             {"icd": icd["code"], "text": icd["bezeichnung"], "code_genannt": rng.random() < 0.5}
