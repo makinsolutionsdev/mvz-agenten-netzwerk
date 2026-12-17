@@ -18,5 +18,6 @@ data/*.db
 data/*.db-*
 data/runtime/
 .claude/settings.local.json
+.claude/redact.local
 .claude/worktrees/
 .DS_Store

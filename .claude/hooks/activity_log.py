@@ -27,6 +27,14 @@ REDACT = [
 _USER = os.path.basename(os.path.expanduser("~"))
 if len(_USER) >= 3:
     REDACT.append((re.compile(re.escape(_USER), re.IGNORECASE), "USER"))
+# Lokale Zusatzmuster (Namensteile, Firmenkürzel): .claude/redact.local, nicht im Repo.
+_LOCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "redact.local")
+if os.path.exists(_LOCAL):
+    with open(_LOCAL, encoding="utf-8") as _fh:
+        for _line in _fh:
+            _line = _line.strip()
+            if _line and not _line.startswith("#"):
+                REDACT.append((re.compile(_line, re.IGNORECASE), "[NAME]"))
 
 
 def clean(text: str, limit: int = 240) -> str:

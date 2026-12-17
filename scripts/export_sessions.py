@@ -65,6 +65,13 @@ def add_local_user_redaction() -> None:
     user = Path.home().name
     if len(user) >= 3:
         REDACTIONS.append((re.compile(re.escape(user), re.IGNORECASE), "USER"))
+    # Lokale Zusatzmuster (Namensteile, Firmenkürzel): .claude/redact.local, nicht im Repo.
+    local = Path(__file__).resolve().parent.parent / ".claude" / "redact.local"
+    if local.exists():
+        for line in local.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                REDACTIONS.append((re.compile(line, re.IGNORECASE), "[NAME]"))
 
 
 def redact_obj(obj):
