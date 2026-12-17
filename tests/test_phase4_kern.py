@@ -49,6 +49,32 @@ async def test_wiederholen_hat_eine_obergrenze_im_kern(settings, redis):
     assert state["status"] == "eskaliert" and "wiederholt" in state["detail"]
 
 
+async def test_befehle_nimmt_die_engine_nur_vom_orchestrator_an(settings, redis):
+    """B46-6: Ein Agent, der nicht der Orchestrator ist, kann keinen Fall abbrechen, eskalieren oder
+    wiederholen lassen. Gegenprobe: Derselbe Befehl vom Orchestrator wirkt."""
+    ctx, engine, _ = _engine(settings, redis)
+    case_id = await _start(ctx, engine, 2)
+    vorher = ctx.store.get_case_state(case_id)
+    for absender in ("", "krit-eingang", "ueb-parser", "Orchestrator"):
+        for command in ("abbrechen", "eskalieren", "wiederholen"):
+            await _feed(
+                ctx,
+                engine,
+                case_id,
+                "",
+                type_=m.ORCHESTRATOR_COMMAND,
+                outcome=None,
+                data={"command": command},
+                agent=absender,
+            )
+            state = ctx.store.get_case_state(case_id)
+            assert (state["status"], state["step_id"]) == (vorher["status"], vorher["step_id"])
+    await _feed(
+        ctx, engine, case_id, "", type_=m.ORCHESTRATOR_COMMAND, outcome=None, data={"command": "abbrechen"}
+    )
+    assert ctx.store.get_case_state(case_id)["status"] == "abgebrochen"
+
+
 def test_kritiker_sicht_entfernt_die_begruendung_des_autors():
     results = {
         "a": {"code": "X", "begruendung": "weil", "liste": [{"hinweis": "h", "wert": 1}], "geprueft": ["x"]},

@@ -60,6 +60,7 @@ GROUP = group_name("engine")
 DEFAULT_HANDLER = {"action": "eskalation"}
 HB_KEY = "hb:engine"
 HANDLER_TIMEOUT_S = 86400.0  # simulierte Sekunden: Auch ein Behandler darf nicht ewig schweigen
+ORCHESTRATOR_AGENT = "orchestrator"  # einziger zulässiger Absender von orchestrator.command (B46-6)
 MAX_REPEATS = 2  # Wiederholungen eines Schritts auf Anordnung des Orchestrators
 REPEAT_COUNTER_TTL_S = 7 * 86400  # echte Sekunden; so lange merkt sich die Engine die Zählung
 ORPHAN_REPEAT_S = 60.0  # echte Sekunden, bevor ein Fall ein zweites Mal nachgeholt wird
@@ -629,6 +630,11 @@ class Engine:
 
     async def _on_command(self, event: Event) -> None:
         """Eingriff des Orchestrators: data.command = abbrechen | eskalieren | wiederholen."""
+        if event.agent != ORCHESTRATOR_AGENT:
+            # B46-6: Steuerbefehle für Fälle nimmt die Engine nur vom Orchestrator an. Andere Absender
+            # werden protokolliert und verworfen, nicht ausgeführt.
+            log.warning("orchestrator.command von %r verworfen (Fall %s)", event.agent, event.case_id)
+            return
         store = self.ctx.store
         state = store.get_case_state(event.case_id)
         case = store.get_case(event.case_id)

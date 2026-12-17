@@ -180,8 +180,11 @@ def _engine(settings, redis):
     return ctx, Engine(ctx, load_playbooks(settings.playbook_dir, ctx.registry.names())), clock_fn
 
 
-async def _feed(ctx, engine, case_id, step, outcome="ok", type_=m.STEP_COMPLETED, data=None):
+async def _feed(ctx, engine, case_id, step, outcome="ok", type_=m.STEP_COMPLETED, data=None, agent=None):
     case = ctx.store.get_case(case_id)
+    if agent is None:
+        # Befehle nimmt die Engine nur vom Orchestrator an (B46-6); als Standard kommen sie von dort.
+        agent = "orchestrator" if type_ == m.ORCHESTRATOR_COMMAND else ""
     await engine.process_event(
         Event(
             case_id=case_id,
@@ -191,6 +194,7 @@ async def _feed(ctx, engine, case_id, step, outcome="ok", type_=m.STEP_COMPLETED
             type=type_,
             outcome=outcome,
             data=data or {},
+            agent=agent,
         )
     )
 
