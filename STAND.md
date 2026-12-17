@@ -1568,8 +1568,93 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     3.4 aufgenommen werden; `abr-bericht` könnte `nicht_pruefbar` als dritte Gruppe „nicht prüfbar“ nutzen.
 
 ### T46 Abrechnung B (Alter/Geschlecht, Korrektur, Bericht, Aggregator) + Playbook
-- Besitzer: B23 · Ordner: `src/agents/abrechnung`, `playbooks/abrechnung_quartal.yaml` · Abhängig von: T21, T29 · Status: offen
+- Besitzer: B23 · Ordner: `src/agents/abrechnung`, `playbooks/abrechnung_quartal.yaml` · Abhängig von: T21, T29 · Status: in Prüfung
+  (2026-12-17, gebaut und im Mock getestet; ungeprüft durch Dritte, Lauf mit den echten Agenten von B22 steht aus)
 - Akzeptanz: Quartalsabschluss auf simulierter Uhr; Korrekturen sind Vorschläge mit Freigabe.
+- Dateien: `src/agents/abrechnung/abr_alters_geschlecht.py`, `abr_korrektur_vorschlag.py`, `abr_bericht.py`,
+  `abr_quartals_aggregator.py`, `_hilfen_b23.py`; Prompts `abr-alters-geschlecht.v1.md`, `abr-korrektur-vorschlag.v1.md`,
+  `abr-bericht.v1.md`; `playbooks/abrechnung_quartal.yaml` (11 Schritte wie Vertrag 3.4, `human_review: true`);
+  Tests in `tests/abrechnung/`: `test_abr_alters_geschlecht.py` (29), `test_abr_korrektur_vorschlag.py` (27),
+  `test_abr_bericht.py` (24), `test_abr_quartals_aggregator.py` (17), `test_playbook_abrechnung.py` (3).
+- Was die Agenten tun:
+  - `abr-alters-geschlecht`: Alter = Jahr aus `payload["quartal"]` − `geburtsjahr` (nicht Eingang, nicht `payload["alter"]`).
+    Die Regel rechnet der Code je Ziffer über `alter_geschlecht_pruefen`; das Modell formuliert nur `begruendung`. Weicht seine
+    Fundliste ab oder nennt sein Text fremde Ziffern, gilt das Tool-Ergebnis und die Abweichung steht in `verworfen`.
+    Zusatzfelder neben `fehler`: `begruendung`, `belege`, `nicht_pruefbar`, `nicht_gefunden`, `verworfen`.
+  - `abr-korrektur-vorschlag`: führt `fehler` der fünf Prüfer im Code zusammen (Form und Reihenfolge wie `soll["fehler"]`),
+    rechnet `korrekt_abrechenbar` im Code (Nachtrag B13) und baut je Fund einen Vorschlag; das Modell liefert nur den Wortlaut,
+    `beleg` schreibt der Code. Zusatzfelder: `pruefung_vollstaendig`, `fehlende_pruefer`, `nicht_pruefbar`, `verworfen`.
+  - `abr-bericht`: `kennzahlen` zählt der Code; der Bericht besteht aus einem festen Teil aus dem Code (drei Gruppen des
+    Regeltexts) und einer Zusammenfassung des Modells, die im Code geprüft und sonst durch einen festen Satz ersetzt wird.
+    Zusatzfelder: `grundlage_vollstaendig`, `belege`, `verworfen`.
+  - `abr-quartals-aggregator`: Hash `abr:quartal:<quartal>` (`faelle`, `zeilen`, `fehler_gesamt`, `faelle_mit_fehler`,
+    `nach_abschluss`, `art:<fehlerart>`); jeder Fall zählt einmal (Lua: Fallkennung merken und Summen erhöhen zusammen).
+    `tick()` schreibt Marke `abr:quartal-abschluss:<quartal>` und Ereignis `ops.alert` (`art: "quartalsabschluss"`) in einer
+    Redis-Transaktion. Weitere Schlüssel: `abr:quartal-faelle:<quartal>`, `abr:quartale`.
+  - Keiner der vier Agenten liest `freitext`; Modellaufrufe bekommen weder Freitext noch Pseudonym noch Geburtsjahr.
+    Die Abrechnung im Fall wird nirgends geschrieben.
+- Nachweis (2026-12-17):
+  - `make test` → `All checks passed!` · `117 files already formatted` · `1395 passed, 2 skipped, 7 xfailed in 93.88s`
+  - `make test-int` → `1395 passed, 1 skipped, 7 xfailed, 1 xpassed in 143.72s` (welche fremden Tests übersprungen, xfailed
+    oder xpassed sind, habe ich nicht nachgesehen; in meinen Dateien gibt es weder `skip` noch `xfail`)
+  - `docker compose --profile test run --rm --no-deps test python -m src.core.runner --check` → `OK: 40 Agenten, 2 Playbooks`
+- Messungen im Mock, je 600 Fälle des Generators (Fallnummern 1–600), Befehl
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/abrechnung -k soll`:
+  - `abr-alters-geschlecht` gegen `soll["fehler"]` (nur `alter`/`geschlecht`): 54 Soll-Funde, erkannt 54, verfehlt 0,
+    Fehlalarm 0; `alter` 24/0/0, `geschlecht` 30/0/0; 600 von 600 Fällen genau wie das Soll.
+  - `abr-korrektur-vorschlag` mit aus dem Soll nachgebildeten Prüfer-Ergebnissen (233 der 600 Fälle mit Fehler):
+    `korrekt_abrechenbar` gleich Soll in 600 von 600, `fehler` gleich Soll in 600 von 600. Dasselbe mit dem echten
+    `abr-alters-geschlecht` als fünftem Prüfer (vier aus dem Soll): 600 von 600.
+  - `abr-bericht`: `kennzahlen` gleich der Zählung aus dem Soll in 600 von 600.
+  - Einordnung: Generator und Agent rechnen dieselbe einfache Regel über dieselbe Wissensbasis. 100 % im Mock sagen, dass
+    Lesen des Falls, Altersrechnung und Zusammenführung stimmen, nicht, wie gut ein Live-Modell formuliert.
+- Akzeptanz, Stand:
+  - `alter`/`geschlecht` in Gold-Fällen erkannt: ja (Messung oben).
+  - `korrekt_abrechenbar` gleich Soll, wenn die Funde dem Soll entsprechen: ja (Messung oben).
+  - Genau ein Abschluss je Quartal, auch nach Neustart: Tests `test_abschluss_genau_einmal_auch_nach_neustart`,
+    `test_gleichzeitige_takte_mehrerer_instanzen_schliessen_einmal_ab`, `test_abschluss_im_laufenden_agenten_und_nach_dessen_neustart`.
+  - Vorschläge mit Freigabe, Abrechnung unverändert, Lauf durch das Playbook im Netz:
+    `test_abrechnungsfaelle_laufen_durch_das_ganze_playbook` (drei Generatorfälle, Ende `wartet_auf_freigabe`, `payload`
+    unverändert, ohne Freigabe kein `case.completed`, nach Freigabe `abgeschlossen`).
+- Grenzen:
+  - Die vier Prüfer von B22 sind in diesem Worktree Stubs. Die Zusammenführung ist nur mit nachgebildeten Ergebnissen in
+    der Form des Vertrags getestet. Der Lauf mit den echten Agenten ist erst nach dem Zusammenführen prüfbar; der Netztest
+    ist so geschrieben, dass er dann `fehler` und `korrekt_abrechenbar` gegen das Soll prüft.
+  - Mit Stubs liefert `abr-korrektur-vorschlag` `pruefung_vollstaendig: false` und ein leeres `korrekt_abrechenbar`
+    (Vorsichtsregel, siehe Annahmen). Bis zum Zusammenführen sind die Quartalssummen deshalb nur für `alter` und
+    `geschlecht` gefüllt.
+  - Live ungeprüft: Kein Aufruf gegen ein echtes Modell. Ob das Modell die Funde unverändert übernimmt und brauchbare
+    Texte schreibt, ist ungemessen; der Code verwirft Abweichungen, misst aber nicht, wie oft das live nötig wird.
+  - Die Textprüfungen sind grob: fünfstellige Zahlen und ICD-förmige Kennungen außerhalb des Falls, Anrede, Pseudonym,
+    Jahreszahl, „keine Auffälligkeit“ trotz Funden. Eine sachlich falsche Aussage ohne solche Merkmale fällt nicht auf.
+  - Die Zuordnung Grund → Fehlerart in `abr-alters-geschlecht` hängt am Wortlaut des Tools (Sätze beginnen mit „Alter“
+    oder „Geschlecht“). Ein Test prüft das über alle Ziffern; ändert B04 den Wortlaut, wird der Test rot, und der Agent
+    meldet die Ziffer als nicht prüfbar statt falsch.
+  - Der Abschluss gilt nur für Quartale mit mindestens einem gezählten Fall. Fälle nach dem Abschluss werden gezählt und
+    in `nach_abschluss` ausgewiesen; das Abschluss-Ereignis wird nicht berichtigt.
+  - Mehrere Replikate des Aggregators: `faelle` im Schritt-Ergebnis ist der Stand beim Zählen, die Reihenfolge ist nicht fest.
+  - Der Bericht rechnet keine Punktsummen (der Regeltext nennt sie; die Kennzahlen des Vertrags enthalten sie nicht).
+  - Kein Agent prüft die Funde der anderen Prüfer inhaltlich nach; geprüft werden Form, Fehlerart und dass die Ziffern
+    im Fall stehen. Inhaltliche Gegenprüfung ist Sache von `krit-abrechnung` (Phase 4).
+- Annahmen (eigene Festlegungen, vom Lead zu bestätigen):
+  - Quartalsabschluss: fällig, sobald das auf das Leistungsquartal folgende Quartal zu Ende ist
+    (`versatz_quartale = 1`). Der Generator rechnet das Vorquartal ab; wörtlich gelesen („nach Quartalsende“) käme der
+    Abschluss für 2025-Q4 beim ersten Fall, mit `faelle: 1`. Folge: Im 1-h-Lauf mit `TIME_FACTOR=168` (eine simulierte
+    Woche) entsteht kein Abschluss. Mit `versatz_quartale = 0` gilt die wörtliche Lesart (Test vorhanden).
+  - Vorsichtsregel: Fehlt das Ergebnis eines der fünf Prüfer, ist `korrekt_abrechenbar` leer. Ziffern, die
+    `abr-alters-geschlecht` als nicht prüfbar meldet, zählen nicht als abrechenbar.
+  - Funde werden von jedem der fünf Prüfer angenommen, auch wenn die Fehlerart nicht seine ist; geprüft wird die Form.
+  - Fehlt Quartal oder Bericht, liefert der Aggregator `fail` (Standardbehandlung der Engine: Eskalation).
+  - Alle drei LLM-Agenten rufen das Modell auch dann, wenn es nichts zu formulieren gibt (kein Fund).
+- Rot gewordene fremde Tests: keine in der Suite. Außerhalb der Suite erwartet
+  `docs/pruefung/phase2/b13/test_b13_netz.py::test_faelle_ohne_playbook_sind_sichtbar_und_nicht_still_verloren` für einen
+  Abrechnungsfall den Zustand `ohne_playbook`; das gilt mit diesem Playbook nicht mehr (aus dem Lesen, nicht ausgeführt).
+- Wünsche an den Lead:
+  - Lesart des Quartalsabschlusses entscheiden (Versatz 1 oder 0), siehe Annahmen.
+  - Nach dem Zusammenführen mit B22: `tests/abrechnung` neu laufen lassen und prüfen, ob B22 Ziffern meldet, die er nicht
+    prüfen konnte (ein Feld wie `nicht_pruefbar` kennt die Zusammenführung bisher nur von `abr-alters-geschlecht`).
+  - `_hilfen_b23.py` und `_hilfen_b22.py` zusammenführen (Lesen der Leistungen, Reihenfolge der Fehlerarten).
+  - Das Dashboard kennt die neuen Redis-Schlüssel `abr:quartal:*` und das Ereignis `quartalsabschluss` noch nicht.
 
 ### T47 Datenschutz
 - Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: offen
