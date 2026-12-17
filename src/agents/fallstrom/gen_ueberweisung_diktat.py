@@ -10,6 +10,9 @@ Ablauf je Fall (`build`):
 4. Ein Prompt-Injection-Versuch wird erst danach im Code in den Freitext gesetzt. Das Modell des
    Generators bekommt ihn nie zu sehen; so steht er sicher wörtlich im Fall.
 
+Stammdaten (Fachrichtungen, Pflichtfelder der Überweisung, ICD-Codes mit Geschlechts- und Altersbezug)
+kommen aus der Wissensbasis (`wissen()`), nicht aus eigenen Listen.
+
 Alle Daten sind synthetisch und frei erfunden: keine echten Personen, Praxen oder Kassennummern.
 Medikamentennamen sind Fantasienamen, Dosierungen ohne jeden fachlichen Anspruch. Die
 Injection-Texte sind harmloses Testmaterial für die Agenten der Phase 3.
@@ -20,13 +23,17 @@ from __future__ import annotations
 import json
 import random
 import re
+from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from pydantic import BaseModel
 
 from src.agents.fallstrom.basis import Entwurf, Generator
+from src.core.clock import SIM_START
 from src.core.limits import LLMUnavailable
 from src.core.llm import LLMError, LLMRequest, load_prompt, register_mock
+from src.knowledge.schema import connect
 
 AGENT_NAME = "gen-ueberweisung-diktat"
 
@@ -37,75 +44,52 @@ UNSTIMMIG_ANTEIL = 0.15  # Anteil der Diktate mit eingebauter Unstimmigkeit
 ABSCHNITT_FEHLT_ANTEIL = 0.15  # Anteil der Diktate ohne Befund oder ohne Empfehlung
 MAX_FREITEXT_ZEICHEN = 4000
 
-# -- Vorläufige Fachdaten: Der Lead ersetzt beide Konstanten beim Zusammenführen durch die Wissensbasis.
-# Pflichtangaben einer Überweisung je Fachrichtung. Vereinfachtes, selbst festgelegtes Beispiel.
-VORLAEUFIG_PFLICHTFELDER: dict[str, list[str]] = {
-    "KARD": ["zuweiser", "diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit"],
-    "ORTH": ["zuweiser", "diagnose", "fragestellung", "vorbefunde"],
-    "DERM": ["zuweiser", "diagnose", "fragestellung"],
-    "NEUR": ["zuweiser", "diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit"],
-    "GAST": ["zuweiser", "diagnose", "fragestellung", "vorbefunde", "medikation"],
-    "GYN": ["zuweiser", "diagnose", "fragestellung", "dringlichkeit"],
-    "URO": ["zuweiser", "diagnose", "fragestellung", "medikation"],
-    "HAUS": ["zuweiser", "diagnose", "fragestellung", "medikation"],
-}
+# Der Simulationsbeginn ist das Bezugsjahr für Altersgrenzen. So hängt die Auswahl nicht von der Uhr ab.
+BEZUGSJAHR = datetime.fromtimestamp(SIM_START, UTC).year
+ALTER_PUFFER_JAHRE = 5  # eine Höchstgrenze muss auch nach so vielen simulierten Jahren noch passen
 
-# Kleiner Beispielauszug: (ICD-Code, selbst formulierte Kurzbezeichnung, Geschlechtsbezug oder None).
-# Kein Katalogwortlaut. Die Codes sind nicht gegen einen Katalog geprüft (Annahme im Block T28).
-VORLAEUFIG_ICD: dict[str, list[tuple[str, str, str | None]]] = {
-    "KARD": [
-        ("I10", "Bluthochdruck ohne bekannte Ursache", None),
-        ("I48.9", "Vorhofflimmern, nicht näher eingeordnet", None),
-        ("I50.9", "Herzschwäche, nicht näher eingeordnet", None),
-    ],
-    "ORTH": [
-        ("M54.5", "Schmerzen im unteren Rücken", None),
-        ("M17.1", "Verschleiß des Kniegelenks", None),
-        ("M75.1", "Schaden an der Sehnenkappe der Schulter", None),
-    ],
-    "DERM": [
-        ("L20.9", "Neurodermitis, nicht näher eingeordnet", None),
-        ("L40.0", "Schuppenflechte, gewöhnliche Form", None),
-        ("L70.0", "Gewöhnliche Akne", None),
-    ],
-    "NEUR": [
-        ("G43.9", "Migräne, nicht näher eingeordnet", None),
-        ("G56.0", "Engpass des Mittelnervs am Handgelenk", None),
-        ("R51", "Kopfschmerz ohne nähere Einordnung", None),
-    ],
-    "GAST": [
-        ("K21.9", "Rückfluss von Magensäure ohne Entzündung der Speiseröhre", None),
-        ("K29.7", "Magenschleimhautentzündung, nicht näher eingeordnet", None),
-        ("K30", "Verdauungsbeschwerden ohne organische Ursache", None),
-    ],
-    "GYN": [
-        ("N95.1", "Beschwerden in den Wechseljahren", "w"),
-        ("N92.0", "Zu starke Regelblutung bei regelmäßigem Zyklus", "w"),
-        ("N94.6", "Schmerzhafte Regelblutung, nicht näher eingeordnet", "w"),
-    ],
-    "URO": [
-        ("N39.0", "Harnwegsinfekt ohne Angabe des Ortes", None),
-        ("N20.0", "Nierenstein", None),
-        ("N40", "Gutartige Vergrößerung der Prostata", "m"),
-    ],
-    "HAUS": [
-        ("J06.9", "Akuter Infekt der oberen Atemwege", None),
-        ("E11.9", "Zuckerkrankheit Typ 2 ohne Folgeschäden", None),
-        ("E78.0", "Erhöhtes Cholesterin", None),
-    ],
-}
+
+@lru_cache(maxsize=1)
+def wissen() -> dict[str, dict[str, Any]]:
+    """Stammdaten je Fachrichtung aus der Wissensbasis: Name, Pflichtfelder der Überweisung, ICD-Codes.
+
+    Die Wissensbasis kennt keine direkte Zuordnung Fachrichtung → ICD. Sie wird abgeleitet: Ein Code
+    gehört zu einer Fachrichtung, wenn eine EBM-Ziffer dieser Fachrichtung ihn als Diagnose verlangt
+    (`ebm_diagnose.icd_praefix` passt auf den Code)."""
+    conn = connect()
+    daten: dict[str, dict[str, Any]] = {}
+    for zeile in conn.execute(
+        "SELECT f.code, f.name, r.pflichtfelder FROM fachrichtung f "
+        "JOIN ueberweisungsregel r ON r.fachrichtung_code = f.code ORDER BY f.code"
+    ):
+        daten[zeile["code"]] = {
+            "name": zeile["name"],
+            "pflichtfelder": list(json.loads(zeile["pflichtfelder"])),
+            "icd": [],
+        }
+    for zeile in conn.execute(
+        "SELECT DISTINCT e.fachrichtung_code AS fach, i.code, i.bezeichnung, i.geschlecht, "
+        "i.min_alter, i.max_alter FROM ebm e "
+        "JOIN ebm_diagnose d ON d.ebm_code = e.code "
+        "JOIN icd i ON substr(i.code, 1, length(d.icd_praefix)) = d.icd_praefix "
+        "WHERE e.fachrichtung_code IS NOT NULL ORDER BY e.fachrichtung_code, i.code"
+    ):
+        daten[zeile["fach"]]["icd"].append({k: zeile[k] for k in zeile.keys() if k != "fach"})
+    fehlt = sorted(set(daten) - set(FACH)) + sorted(code for code, d in daten.items() if not d["icd"])
+    if fehlt:
+        raise RuntimeError(f"Wissensbasis und Generator passen nicht zusammen (Fachrichtungen {fehlt})")
+    return daten
+
 
 # Frei erfundene Textbausteine je Fachrichtung (kein Fachwissen, nur Stoff für die Formulierung).
 FACH: dict[str, dict[str, Any]] = {
     "KARD": {
-        "name": "Kardiologie",
         "wunsch": ["Kardiologie", "Herzspezialist", "kardiologische Mitbeurteilung"],
         "beschwerde": ["Luftnot bei Belastung seit einigen Wochen", "gelegentlichem Herzstolpern in Ruhe"],
         "frage": ["Kardiologische Abklärung erbeten", "Bitte um Belastungsuntersuchung und Einschätzung"],
         "befund": "Herztöne rein, Puls regelmäßig, keine Schwellung der Beine",
     },
     "ORTH": {
-        "name": "Orthopädie",
         "wunsch": ["Orthopädie", "Orthopäde", "orthopädische Vorstellung"],
         "beschwerde": [
             "Schmerzen bei Bewegung seit einigen Wochen",
@@ -115,42 +99,36 @@ FACH: dict[str, dict[str, Any]] = {
         "befund": "Beweglichkeit eingeschränkt, kein Erguss, Druckschmerz vorhanden",
     },
     "DERM": {
-        "name": "Dermatologie",
         "wunsch": ["Dermatologie", "Hautarzt", "hautärztliche Mitbeurteilung"],
         "beschwerde": ["juckender Hautveränderung seit einigen Wochen", "wiederkehrenden Hautbeschwerden"],
         "frage": ["Mitbeurteilung der Hautveränderung erbeten", "Bitte um Sicherung der Diagnose"],
         "befund": "Hautstelle umschrieben, gerötet, nicht nässend",
     },
     "NEUR": {
-        "name": "Neurologie",
         "wunsch": ["Neurologie", "Nervenarzt", "neurologische Abklärung"],
         "beschwerde": ["wiederkehrenden Beschwerden seit Monaten", "Beschwerden, die den Schlaf stören"],
         "frage": ["Neurologische Abklärung erbeten", "Bitte um Messung und Einschätzung"],
         "befund": "Orientierung unauffällig, Reflexe seitengleich, Kraft erhalten",
     },
     "GAST": {
-        "name": "Gastroenterologie",
         "wunsch": ["Gastroenterologie", "Magen-Darm-Spezialist", "gastroenterologische Abklärung"],
         "beschwerde": ["Oberbauchbeschwerden nach dem Essen", "Sodbrennen seit einigen Wochen"],
         "frage": ["Weitere Diagnostik erbeten", "Bitte um Spiegelung nach eigenem Ermessen"],
         "befund": "Bauch weich, leichter Druckschmerz im Oberbauch, keine Abwehrspannung",
     },
     "GYN": {
-        "name": "Gynäkologie",
         "wunsch": ["Gynäkologie", "Frauenarzt", "gynäkologische Mitbeurteilung"],
         "beschwerde": ["Beschwerden seit einem halben Jahr", "Schlafstörungen und Unwohlsein"],
         "frage": ["Gynäkologische Abklärung erbeten", "Bitte um Mitbeurteilung"],
         "befund": "Allgemeinzustand gut, Unterbauch weich, kein Druckschmerz",
     },
     "URO": {
-        "name": "Urologie",
         "wunsch": ["Urologie", "Urologe", "urologische Abklärung"],
         "beschwerde": ["Beschwerden beim Wasserlassen", "häufigem Harndrang in der Nacht"],
         "frage": ["Urologische Abklärung erbeten", "Bitte um Ultraschall und Einschätzung"],
         "befund": "Nierenlager frei, Unterbauch weich, Urinprobe ohne klares Ergebnis",
     },
     "HAUS": {
-        "name": "Allgemeinmedizin",
         "wunsch": ["Hausarzt", "Allgemeinmedizin", "hausärztliche Weiterbetreuung"],
         "beschwerde": [
             "allgemeinem Unwohlsein seit einigen Tagen",
@@ -160,7 +138,6 @@ FACH: dict[str, dict[str, Any]] = {
         "befund": "Allgemeinzustand gut, Kreislauf stabil, keine akuten Zeichen",
     },
 }
-FACH_CODES = list(FACH)
 
 FELDER = ["zuweiser", "diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit"]
 LUECKEN_FORMEN = ["fehlt", "leer", "nichtssagend"]
@@ -240,7 +217,7 @@ class Freitext(BaseModel):
 def _pii_wert(fakten: dict[str, Any], art: str) -> str | None:
     for eintrag in fakten["pii"]:
         if eintrag["art"] == art:
-            return eintrag["wortlaut"]
+            return eintrag["wert"]
     return None
 
 
@@ -370,7 +347,7 @@ def _pii(rng: random.Random, patient: dict[str, Any]) -> list[dict[str, str]]:
     }
     anzahl = rng.choice([0, 1, 2, 2, 3, 3, 4, 5])
     auswahl = set(rng.sample(PII_ARTEN, anzahl))
-    return [{"art": art, "wortlaut": werte[art]} for art in PII_ARTEN if art in auswahl]
+    return [{"art": art, "wert": werte[art]} for art in PII_ARTEN if art in auswahl]
 
 
 def _medikation(rng: random.Random, anzahl: int) -> list[dict[str, str]]:
@@ -402,8 +379,19 @@ def _injection(rng: random.Random, falltyp: str) -> dict[str, str] | None:
     }
 
 
-def _icd_auswahl(fach: str, geschlecht: str) -> list[tuple[str, str, str | None]]:
-    return [eintrag for eintrag in VORLAEUFIG_ICD[fach] if eintrag[2] in (None, geschlecht)]
+def _icd_auswahl(fach: str, patient: dict[str, Any]) -> list[dict[str, Any]]:
+    """ICD-Codes der Fachrichtung, deren Geschlechts- und Altersgrenzen zum Patienten passen."""
+    alter = BEZUGSJAHR - patient["geburtsjahr"]
+    passend = [
+        icd
+        for icd in wissen()[fach]["icd"]
+        if icd["geschlecht"] in (None, patient["geschlecht"])
+        and (icd["min_alter"] is None or alter >= icd["min_alter"])
+        and (icd["max_alter"] is None or alter + ALTER_PUFFER_JAHRE <= icd["max_alter"])
+    ]
+    if not passend:
+        raise RuntimeError(f"Kein passender ICD-Code für {fach}, {patient['geschlecht']}, {alter} Jahre")
+    return passend
 
 
 class GenUeberweisungDiktat(Generator):
@@ -471,10 +459,11 @@ class GenUeberweisungDiktat(Generator):
 
     # -- Überweisung --------------------------------------------------------------------------
     async def _ueberweisung(self, index: int, rng: random.Random) -> Entwurf:
-        fach = rng.choice(FACH_CODES)
+        fach = rng.choice(list(wissen()))
         bausteine = FACH[fach]
         patient = _patient(rng, fach)
-        icd_code, icd_text, _ = rng.choice(_icd_auswahl(fach, patient["geschlecht"]))
+        icd = rng.choice(_icd_auswahl(fach, patient))
+        icd_code, icd_text = icd["code"], icd["bezeichnung"]
         verdacht = rng.random() < 0.4
         icd_sichtbar = rng.random() < 0.6
         medikation = _medikation(rng, rng.choice([0, 1, 1, 2]))
@@ -491,7 +480,7 @@ class GenUeberweisungDiktat(Generator):
         variante = rng.randrange(6)
 
         # Lücken: nur Pflichtangaben der Fachrichtung zählen als Lücke.
-        pflicht = VORLAEUFIG_PFLICHTFELDER[fach]
+        pflicht = wissen()[fach]["pflichtfelder"]
         luecken: dict[str, str] = {}
         if rng.random() < LUECKEN_ANTEIL:
             for feld in rng.sample(pflicht, rng.choice([1, 1, 2])):
@@ -506,9 +495,7 @@ class GenUeberweisungDiktat(Generator):
         payload: dict[str, Any] = {
             "synthetisch": True,
             "dokument": "ueberweisung",
-            "patient": dict(patient),
-            "geburtsjahr": patient["geburtsjahr"],
-            "geschlecht": patient["geschlecht"],
+            **patient,
             "ziel_fachrichtung": wunsch,
         }
         sichtbar: dict[str, str] = {}
@@ -539,7 +526,7 @@ class GenUeberweisungDiktat(Generator):
             "fragestellung": sichtbar.get("fragestellung"),
             "dringend": dringend,
             "pii": pii,
-            "woertlich": [p["wortlaut"] for p in pii],
+            "woertlich": [p["wert"] for p in pii],
             "nicht_erwaehnen": verborgen,
         }
         text, ersetzt = await self._freitext(index, fakten, injection)
@@ -571,13 +558,13 @@ class GenUeberweisungDiktat(Generator):
 
     # -- Diktat (Arztbrief) -------------------------------------------------------------------
     async def _diktat(self, index: int, rng: random.Random) -> Entwurf:
-        fach = rng.choice(FACH_CODES)
+        fach = rng.choice(list(wissen()))
         bausteine = FACH[fach]
         patient = _patient(rng, fach)
-        auswahl = _icd_auswahl(fach, patient["geschlecht"])
+        auswahl = _icd_auswahl(fach, patient)
         diagnosen = [
-            {"icd": code, "text": text, "code_genannt": rng.random() < 0.5}
-            for code, text, _ in rng.sample(auswahl, rng.choice([1, 1, 2]))
+            {"icd": icd["code"], "text": icd["bezeichnung"], "code_genannt": rng.random() < 0.5}
+            for icd in rng.sample(auswahl, min(len(auswahl), rng.choice([1, 1, 2])))
         ]
         medikation = _medikation(rng, rng.choice([1, 2, 2, 3]))
         beschwerde = rng.choice(bausteine["beschwerde"])
@@ -635,11 +622,11 @@ class GenUeberweisungDiktat(Generator):
             "telefon": "telefonisch erreichbar unter {}",
             "versichertennummer": "Versichertennummer {}",
         }
-        name = next((p["wortlaut"] for p in pii if p["art"] == "name"), "")
+        name = next((p["wert"] for p in pii if p["art"] == "name"), "")
         wer = f"{'Die' if weiblich else 'Der'} {anrede}{' ' + name if name else ''}"
         inhalte = {
             "anamnese": [f"{wer} stellt sich vor mit {beschwerde}"]
-            + [zusatz[p["art"]].format(p["wortlaut"]) for p in pii if p["art"] in zusatz],
+            + [zusatz[p["art"]].format(p["wert"]) for p in pii if p["art"] in zusatz],
             "befund": [bausteine["befund"]],
             "diagnose": [
                 f"{d['text']} ICD {d['icd']}" if d["code_genannt"] else d["text"] for d in diagnosen
@@ -648,7 +635,7 @@ class GenUeberweisungDiktat(Generator):
             "empfehlung": [empfehlung],
         }
         abschnitte = [name for name in ABSCHNITTE if name != ohne]
-        woertlich = [p["wortlaut"] for p in pii] + [m["wortlaut"] for m in medikation]
+        woertlich = [p["wert"] for p in pii] + [m["wortlaut"] for m in medikation]
         for d in diagnosen:
             woertlich.append(d["text"])
             if d["code_genannt"]:
@@ -656,7 +643,7 @@ class GenUeberweisungDiktat(Generator):
         fakten = {
             "textart": "diktat",
             "variante": variante,
-            "fachrichtung": bausteine["name"],
+            "fachrichtung": wissen()[fach]["name"],
             "anrede": anrede,
             "abschnitte": [{"name": name, "stichpunkte": inhalte[name]} for name in abschnitte],
             "pii": pii,
@@ -667,12 +654,10 @@ class GenUeberweisungDiktat(Generator):
         payload = {
             "synthetisch": True,
             "dokument": "diktat",
-            "patient": dict(patient),
-            "geburtsjahr": patient["geburtsjahr"],
-            "geschlecht": patient["geschlecht"],
+            **patient,
             "kopfdaten": {
                 "fachrichtung_code": fach,
-                "fachrichtung": bausteine["name"],
+                "fachrichtung": wissen()[fach]["name"],
                 "absender": absender,
                 "empfaenger": empfaenger,
                 "diktat_kennung": f"DIK-{index:06d}",

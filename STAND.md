@@ -462,8 +462,39 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)
 - Akzeptanz: eingebaute Lücken und einzelne Prompt-Injection-Versuche, im Gold markiert.
 - Dateien: `src/agents/fallstrom/gen_ueberweisung_diktat.py`, `src/agents/prompts/gen-ueberweisung-diktat.v1.md`,
-  `tests/fallstrom/test_gen_ueberweisung_diktat.py` (14 Tests).
-- Nachweis (2026-12-17, im Worktree von B11):
+  `tests/fallstrom/test_gen_ueberweisung_diktat.py` (15 Tests).
+- Nacharbeit nach dem Zusammenführen (2026-12-17, Auftrag des Leads, nach `git merge main`):
+  - `VORLAEUFIG_PFLICHTFELDER` und `VORLAEUFIG_ICD` sind entfernt. Fachrichtungen (Code, Name),
+    Pflichtfelder (`ueberweisungsregel`) und ICD-Codes mit Bezeichnung, Geschlechts- und Altersbezug
+    (`icd`) liest `wissen()` aus `src.knowledge.schema.connect()`.
+  - Zuordnung Fachrichtung → ICD ist abgeleitet: Ein Code gehört zu einer Fachrichtung, wenn eine
+    EBM-Ziffer dieser Fachrichtung ihn über `ebm_diagnose` verlangt. Folge: Codes ohne solche Ziffer
+    (z. B. I10.9, M54.5, J06.9) kommen in diesem Fallstrom nicht vor; HAUS hat damit nur E11.9.
+  - Alter für die ICD-Grenzen: Bezugsjahr ist das Jahr des Simulationsbeginns (`SIM_START`, 2026), nicht
+    die laufende Uhr, damit Fall n unabhängig von der Uhr gleich bleibt. Mindestalter muss im Bezugsjahr
+    erfüllt sein, ein Höchstalter auch noch 5 Jahre später (`ALTER_PUFFER_JAHRE`). Annahme: Die Agenten
+    rechnen Alter als Jahr des Eingangs minus `geburtsjahr`; läuft die Simulation länger als 5 Jahre,
+    kann ein Fall mit Z34.9 (Höchstalter 55) die Grenze reißen.
+  - payload: Patientenfelder nur noch flach (`pseudonym`, `geburtsjahr`, `geschlecht`), kein `patient`.
+    `soll.pii` ist `[{art, wert}]`. Freitextfeld bleibt `freitext`. Die Medikation im Soll behält ihr
+    Feld `wortlaut` (keine PII, vom Nachtrag nicht berührt).
+  - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `632 passed in 18.95s` (Stand main 631, dazu 1 neuer Test). Gegen echtes Redis nach der Nacharbeit
+    nicht erneut gelaufen.
+  - Geänderte Tests: (1) PII-Prüfungen lesen `wert` statt `wortlaut`, (2) Musterprüfung verlangt flache
+    Patientenfelder und kein `patient`, (3) Soll-Prüfungen für Überweisung und Diktat holen Pflichtfelder
+    und ICD über die Lookup-Tools `ueberweisungsregel`, `icd_lookup`, `alter_geschlecht_pruefen` statt aus
+    den Listen des Moduls, (4) der Test der vorläufigen Listen ist ersetzt durch
+    `test_stammdaten_kommen_aus_der_wissensbasis`, neu ist `test_icd_auswahl_beachtet_geschlecht_und_alter`.
+  - Der 600-Fälle-Test ist unverändert und besteht mit den echten Regeln: Jedes der 6 Felder ist in der
+    Wissensbasis bei mindestens einer Fachrichtung Pflicht (per Test abgesichert), jede Lücke und jede
+    Form kommt weiter vor. Keine Schwelle wurde gelockert.
+  - Basis-Befunde: Fehler in `build` führt jetzt zu einer Pause (vom Lead behoben, B10-W1). Der wiederholte
+    Modellaufruf nach einem Absturz zwischen `build` und Fallanlage bleibt bewusst so; es gilt die letzte
+    Gold-Zeile (`read_gold`).
+  - Die Zeilen unten unter „Annahmen“ zu `VORLAEUFIG_…` und zur Lage der Patientenfelder sowie die ersten
+    beiden und die beiden Basis-Wünsche sind damit erledigt.
+- Nachweis vor dem Zusammenführen (2026-12-17, im Worktree von B11):
   - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
     → `All checks passed!` · `52 files already formatted` · `129 passed in 9.64s` (vorher 115, dazu 14 neue).
   - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q` (echtes Redis)
