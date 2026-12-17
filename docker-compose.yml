@@ -129,6 +129,9 @@ services:
   # sonst stimmen Fallrate, Zeitfaktor, Modus und Budget in der Anzeige nicht.
   dashboard:
     <<: *agent
+    # Das Dashboard ruft kein Modell auf und bekommt deshalb die Umgebungsdatei der Agenten nicht (B16-7, NP16-6).
+    # Modus, Fallrate und Budget kommen über `environment` oben.
+    env_file: []
     command: ["python", "-m", "src.dashboard.api"]
     # Nur an der lokalen Schnittstelle: Das Dashboard hat keine Anmeldung und zeigt Fallinhalte.
     # Ist der Port schon belegt, scheitert der Start laut; dann DASHBOARD_PORT in der Umgebung setzen.
