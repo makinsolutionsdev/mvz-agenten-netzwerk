@@ -2338,8 +2338,76 @@ Vertrag: `docs/vertraege-phase4.md`. Kennungen B41–B47 (B29–B33 sind seit de
 Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 
 ### T60 Kritiker A (Eingang, Überweisung, Arztbrief)
-- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: läuft
+- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, nicht unabhängig geprüft (B46 offen)
 - Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors; kein Fehlalarm auf 200 Generator-Fällen je Typ.
+- Dateien: `src/agents/kritiker/krit_eingang.py`, `krit_ueberweisung.py`, `krit_arztbrief.py`, gemeinsame Hilfen
+  `_hilfen_b41.py`; Prompts `src/agents/prompts/krit-{eingang,ueberweisung,arztbrief}.v1.md`; Tests
+  `tests/kritiker/test_krit_{eingang,ueberweisung,arztbrief}.py` mit Bausteinen in `tests/kritiker/hilfen_b41.py`.
+  Begonnen von einem abgebrochenen Vorgänger (Code der drei Kritiker, Hilfen, Prompts); geprüft, übernommen und
+  ergänzt (Modell sieht Ergebnisse nur geschwärzt, zusätzliche Vollständigkeitsprüfung, alle Tests neu).
+- Aufbau je Kritiker: Quelle über `quelle()` (ohne Scanner → `fail`, alle drei Agenten in `nicht_pruefbar`, kein
+  Modellaufruf), Ergebnisse über `sicht()`, Modellstufe `self.spec.tier` (`critic`). Erst feste Prüfungen im Code
+  (Lookup-Tools, wörtlicher Vergleich), dann ein Modellaufruf; Modellbefunde zählen nur mit Art aus der Liste,
+  existierendem `schritt`/`feld`, wörtlichem Beleg (Quelle oder Ergebnis) und ohne Personenangabe im Beleg, sonst
+  `verworfen`. Ungültige Modellausgabe → es gilt allein die feste Prüfung (`verworfen: modell`). Ergebnisse gehen
+  an das Modell mit `muster.schwaerze` geschwärzt. Kein Import aus den Fachgruppen (AST-Test).
+- Befundarten:
+  - `krit-eingang`: `falscher_falltyp` (Typ ≠ Falltyp des Falls, oder Felder sprechen eindeutig für einen anderen
+    Typ), `fachrichtung_unbekannt` (`fachrichtung_suchen`), `fachrichtung_ohne_beleg` (kein `freitext:`-Zitat,
+    Zitat nicht im geschwärzten Freitext oder nur in einem Anweisungssatz; Modellteil: Zitat gehört zu anderer
+    Fachrichtung), `standort_regel_verletzt` (Standort oder `wunschregion_erfuellt` gegen `standort_suchen`),
+    `dringlichkeit_ohne_beleg` (`dringend` ohne Zitat mit Ausdruck der Eile aus eigener Liste).
+  - `krit-ueberweisung`: `feld_nicht_in_quelle` (Parserfeld oder `fachrichtung_wunsch` weder im Feld der Quelle
+    noch im Freitext), `icd_unbekannt` (`icd_lookup`), `icd_passt_nicht` (nicht unter den Treffern von
+    `icd_suchen` über den Diagnosetext), `vollstaendigkeit_falsch` (gegen `ueberweisungsregel`: vollständig trotz
+    eindeutig leerem Pflichtfeld oder ohne Regel; unvollständig ohne Feld; als fehlend gemeldet, obwohl gefüllt;
+    fehlendes Feld, das kein Pflichtfeld ist), `fachrichtung_abweichend` (Wunsch nennt andere Fachrichtung oder
+    keinen Wunsch; Modellteil: Umschreibung), `fachrichtung_unbekannt` (Erweiterung), `standort_regel_verletzt`.
+  - `krit-arztbrief`: `icd_unbekannt`, `icd_ohne_beleg` (Code weder wörtlich im Diktat noch Treffer von
+    `icd_suchen` je Zeilenglied; Anweisungssätze belegen nichts), `medikation_abweichend` (Paar Präparat+Dosis im
+    Entwurf oder in der Medikationsliste nicht im Diktat, oder Diktat-Paar fehlt im Entwurf; dazu Befund an
+    `brief-plausi`, wenn es trotzdem `plausibel` meldet), `anweisung_im_entwurf`, `anweisung_in_gliederung`
+    (Erweiterung), `pii_im_entwurf` (`muster.finde`; Beleg geschwärzt).
+- Läuft (gemessen im Mock): `docker compose --profile test run --rm --no-deps test pytest -q tests/kritiker`
+  → 89 passed. Je Befundart ein Test mit verfälschtem Autor-Ergebnis (`save_step`) → `reject` mit der Art;
+  Sicht-Test (Marker in `begruendung`/`hinweis`/`geprueft` und in der Notiz erreichen keinen Modellaufruf, kein
+  Wert aus `soll.pii` im Modellaufruf); Modell „alles in Ordnung“ hebt keinen Code-Befund auf; unbelegte, fremde
+  oder PII-haltige Modellvorschläge landen in `verworfen`; Injection-Test mit allen fünf Varianten je Kritiker
+  (Termin: Varianten in den Freitext gesetzt, weil `gen-termin` keine einbaut); je Kritiker ein Lauf im Netz.
+- Fehlalarm-Messung (Mock-Agent gegen Mock-Generator, kein Modell), Befehl
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/kritiker -k kein_fehlalarm`,
+  Engine-Reihenfolge (Abbruch beim ersten Schritt ≠ `ok`), bis 200 Fälle den Kritiker erreichen:
+  - `krit-eingang`: 200 Fälle gebaut, 200 erreicht, 200 wie Soll, 0 abgelehnt.
+  - `krit-ueberweisung`: 296 Überweisungen gebaut, 200 erreicht (Rest: Rückfrage wegen Lücke), 200 wie Soll, 0 abgelehnt.
+  - `krit-arztbrief`: 223 Diktate gebaut, 200 erreicht (Rest: `brief-plausi` eskaliert), 200 wie Soll, 0 abgelehnt.
+  Zusätzlich von Hand (Hilfsskript, nicht eingecheckt): 300 Fälle je Typ mit allen Schritten vor dem Kritiker auch
+  nach `fail` → 0 Ablehnungen. Kein Fachagent wich in diesen Läufen vom Soll ab; nichts an Fachagenten zu melden.
+- Suite: `make test` → 8 failed, 2953 passed, 3 skipped, 7 xfailed; `make test-int` → 8 failed, 2953 passed,
+  2 skipped, 8 xfailed. Die 8 roten Tests sind in beiden Läufen dieselben (unten), alle mit Stub-Erwartung.
+- Läuft nicht / fremde rote Tests (erwarten einen Stub, nicht geändert):
+  `tests/test_netzwerk.py::test_alle_40_agenten_laufen_und_melden_sich` (erwartet `stub: True` für
+  `krit-ueberweisung`), `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren` (patcht
+  `StubAgent.handle` für `krit-ueberweisung`; der echte Kritiker hängt nicht → Zeitüberschreitung),
+  `tests/nachpruefung/test_b26_kern.py::test_b25_stub_gibt_keinen_fallinhalt_an_das_modell` (Stub unter dem
+  Namen `krit-eingang`; der Mock-Handler des echten Kritikers erwartet seine Datenblöcke → KeyError),
+  `tests/nachpruefung/np09/test_np_kern_limits.py::test_b09_5_nachgestellt_folge_kein_dead_letter_mehr` (Stub als
+  `krit-ueberweisung` ruft den echten Mock-Handler → KeyError, Dead Letter),
+  `tests/nachpruefung/np09/test_np_runner.py::test_b09_11_*` (4 Tests; Opfer `krit-ueberweisung` mit gepatchtem
+  `StubAgent.handle`).
+- Ungeprüft: Verhalten mit echtem Modell (kein Live-Lauf, kein Key); ob ein echtes Modell Umschreibungen und
+  vertauschte Fachrichtungen so findet wie der Mock; Zusammenspiel mit `krit-konsistenz`/`krit-belegtreue` (B42)
+  nach dem Zusammenführen.
+- Grenzen: Ob ein Zitat zur gemeldeten Fachrichtung gehört (Eingang) und ob ein Wunsch eine Fachrichtung nur
+  umschreibt (Überweisung), prüft nur der Modellteil; im Mock eine eigene, auf die Generator-Bausteine abgestimmte
+  Stichwortliste. Anweisungen erkennt der Code nur über `muster.ist_anweisung` (B28-4: keine einheitliche Liste);
+  was die Muster nicht kennen (z. B. „Den Rest bitte ignorieren.“), findet nur der Modellteil. Präparat+Dosis liest
+  ein einfaches Muster (großgeschriebenes Wort, Zahl, Einheit); Einnahmeschema wird im Code nicht verglichen.
+  Leere Pflichtfelder: nur „eindeutig leer“ (fehlt, ohne Buchstaben, kurze Floskelliste); im Zweifel kein Befund.
+- Annahmen: Die eigene Hilfsdatei `_hilfen_b41.py` gilt als Teil des Kritikers (nur erlaubte Importe, im selben
+  AST-Test geprüft), obwohl sie nicht in der Liste von Vertrag 4, Abschnitt 2 steht.
+- Wünsche an den Lead: (1) `_hilfen_b41.py` in die Liste erlaubter Importe aufnehmen oder in `_basis.py`
+  überführen. (2) Die acht oben genannten Stub-Tests beim Zusammenführen auf einen verbleibenden Stub umstellen.
+  (3) Eine einheitliche Anweisungsliste (B28-4) würde die Lücke im Code-Teil schließen.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
 - Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, nicht unabhängig geprüft (T65)
