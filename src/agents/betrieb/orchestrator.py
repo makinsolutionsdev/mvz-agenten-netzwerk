@@ -45,6 +45,7 @@ Zustand in Redis
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -88,6 +89,10 @@ MAX_VERSUCHE = 5  # so oft wird ein Ereignis versucht, bevor es mit Audit-Eintra
 HINWEIS = "orchestrator-hinweis"
 AKTION = "orchestrator.entscheidung"
 UNGUELTIG = "[ungueltig]"
+# Für Kennungen ohne geschlossene Menge im Ereignis (Falltyp, Modell): steht der Wert nicht in der
+# bekannten Menge, geht nur dieser Platzhalter weiter. Die Kennungsform allein ließe Sätze mit
+# Bindestrichen durch (B46-5).
+UNBEKANNT = "[unbekannt]"
 STAND = "ops:orchestrator"
 
 ALERT_RUNBOOK = {
@@ -123,6 +128,7 @@ WIEDERHOLBAR = ("laeuft", "eskaliert", "wartet_auf_rueckfrage")  # wie Engine._o
 
 _KENNUNG = re.compile(r"[a-z0-9_.:-]{1,64}")
 _SCHRITT = re.compile(r"\d{1,3}:[a-z0-9-]{1,48}(~[a-z0-9-]{1,48})?(#\d{1,3})?")
+_TRIGGER_TYP = re.compile(r"""case\.type\s*==\s*["']([a-z0-9_-]{1,64})["']""")
 
 ANWEISUNG = (
     "Ein Auslöser ist eingetreten. Im Datenblock `ausloeser` stehen seine Kennungen und Zahlen, im "
@@ -172,6 +178,31 @@ def _kennung(wert: Any, erlaubt=None) -> str:
     if erlaubt is not None and wert not in erlaubt:
         return UNGUELTIG
     return wert
+
+
+def _bekannt(wert: Any, bekannt: set[str]) -> str:
+    """Wie `_kennung` mit Menge, aber ein unbekannter Wert wird zu `UNBEKANNT`: Falltyp und Modell haben
+    keinen Platzhalter für „ungültig“, nur für „nicht aus Playbooks bzw. Konfiguration bekannt“."""
+    if isinstance(wert, str) and wert in bekannt and _KENNUNG.fullmatch(wert):
+        return wert
+    return UNBEKANNT
+
+
+def bekannte_falltypen(playbooks: dict[str, Any]) -> set[str]:
+    """Falltypen, die in einem Playbook-Auslöser als `case.type == "…"` stehen."""
+    return {typ for pb in playbooks.values() for typ in _TRIGGER_TYP.findall(pb.trigger or "")}
+
+
+def bekannte_modelle(ctx) -> set[str]:
+    """Modell-IDs aus der Konfiguration (MODEL_WORKER, MODEL_CRITIC, MODEL_ORCHESTRATOR) und die
+    Platzhalter des Mock-Modus aus der Preistabelle. Nichts davon kommt aus einem Ereignis."""
+    s = ctx.settings
+    modelle = {s.model_worker, s.model_critic, s.model_orchestrator}
+    preise = getattr(getattr(ctx, "llm", None), "prices", None) or {}
+    mock = preise.get("mock") if isinstance(preise, dict) else None
+    if isinstance(mock, dict):
+        modelle |= {v for v in mock.values() if isinstance(v, str)}
+    return {x for x in modelle if x}
 
 
 def _zahlen(data: dict[str, Any]) -> dict[str, float]:
@@ -233,6 +264,8 @@ class Orchestrator(Agent):
         self.playbooks = load_playbooks(ctx.settings.playbook_dir, ctx.registry.names())
         self.prompt, self.prompt_version = load_prompt(NAME)
         self.agenten = {*ctx.registry.names(), "engine", "supervisor"}
+        self.falltypen = bekannte_falltypen(self.playbooks)
+        self.modelle = bekannte_modelle(ctx)
         self.entschieden = 0
         self.modellaufrufe = 0
         self._gesehen: dict[str, float] = {}  # Stream-ID → erster Blick (für die Karenzzeit)
@@ -366,7 +399,7 @@ class Orchestrator(Agent):
                 gruppe = str(data["gruppe"]).removeprefix("g:").removesuffix(" (fehlt)")
                 basis["gruppe"] = _kennung(gruppe, {*GROUPS, *self.agenten})
             if "modell" in data and data["modell"]:
-                basis["modell"] = _kennung(data["modell"])
+                basis["modell"] = _bekannt(data["modell"], self.modelle)
             if runbook == "agent-fehlerhaeufung":
                 betroffen = basis.get("agent") or basis.get("gruppe") or UNGUELTIG
                 schluessel = f"{art}:{betroffen}"
@@ -414,7 +447,7 @@ class Orchestrator(Agent):
         if event.type == m.CASE_NO_PLAYBOOK:
             if not event.case_id:
                 return None
-            basis.update(art="kein-playbook", falltyp=_kennung(data.get("type")))
+            basis.update(art="kein-playbook", falltyp=_bekannt(data.get("type"), self.falltypen))
             return Ausloeser(
                 runbook="fall-ohne-playbook",
                 schluessel=f"fall:{event.case_id}",
@@ -461,12 +494,20 @@ class Orchestrator(Agent):
                 continue
             if not math.isfinite(bis) or bis <= now:
                 continue
-            modell = _kennung(key[len("cb:") : -len(":open_until")])
+            roh = key[len("cb:") : -len(":open_until")]
+            modell = _bekannt(roh, self.modelle)
+            # Abklingzeit und Erledigt-Marke je Schlüssel: Ein unbekannter Name wird zum Platzhalter plus
+            # Prüfsumme, damit verschiedene Breaker getrennt bleiben, ohne dass Text aus dem Namen weitergeht.
+            einheit = (
+                modell
+                if modell != UNBEKANNT
+                else f"{UNBEKANNT}-{hashlib.sha256(roh.encode()).hexdigest()[:12]}"
+            )
             await self.bearbeite(
                 Ausloeser(
-                    kennung=f"cb:{modell}:{int(bis)}",
+                    kennung=f"cb:{einheit}:{int(bis)}",
                     runbook="api-stoerung",
-                    schluessel=f"cb:{modell}",
+                    schluessel=f"cb:{einheit}",
                     trigger="cb:offen",
                     typ="cb.offen",
                     art="breaker-offen",
