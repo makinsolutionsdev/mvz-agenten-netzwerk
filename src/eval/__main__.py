@@ -64,11 +64,35 @@ def befehl() -> str:
     return " ".join([*teile, BEFEHL])
 
 
+UNGESICHERT = "ungesicherte Änderungen im Arbeitsbaum"
+UNGEPRUEFT = "Arbeitsbaum ungeprüft: ohne `EVAL_COMMIT` lässt sich nicht feststellen, ob ungesicherte Änderungen vorlagen"
+
+
+def commit_angabe(beschreibung: str) -> str:
+    """Wortlaut für den Kopf aus `git describe --always --dirty` (B47-1): Endet die Angabe auf `-dirty`,
+    sagt der Bericht ausdrücklich, dass ungesicherter Code gemessen wurde; sonst, dass der Arbeitsbaum
+    sauber war."""
+    beschreibung = beschreibung.strip()
+    if beschreibung.endswith("-dirty"):
+        return f"{beschreibung} ({UNGESICHERT}; gemessen wurde nicht genau dieser Commit)"
+    return f"{beschreibung} (Arbeitsbaum ohne ungesicherte Änderungen laut `git describe --dirty`)"
+
+
 def commit(root: Path = ROOT) -> str:
-    """Commit aus `.git` lesen, ohne Git aufzurufen. In einem Worktree zeigt `.git` auf einen Pfad
-    außerhalb des Repos; ist er nicht lesbar (z. B. im Container), steht das so im Bericht."""
-    if os.environ.get("EVAL_COMMIT"):
-        return os.environ["EVAL_COMMIT"]
+    """Commit des Laufs. Mit `EVAL_COMMIT` (von `make eval` aus `git describe --always --dirty`) samt
+    Kennzeichen für ungesicherte Änderungen. Ohne `EVAL_COMMIT` wird der Commit aus `.git` gelesen, ohne
+    Git aufzurufen; ob der Arbeitsbaum dem Commit entspricht, ist dann nicht feststellbar und steht so im
+    Bericht (kein stilles „sauber“). In einem Worktree zeigt `.git` auf einen Pfad außerhalb des Repos; ist er
+    nicht lesbar (z. B. im Container), steht das so im Bericht."""
+    if os.environ.get("EVAL_COMMIT", "").strip():
+        return commit_angabe(os.environ["EVAL_COMMIT"])
+    gelesen = _commit_aus_git(root)
+    if gelesen is None:
+        return "nicht lesbar (Git-Verzeichnis im Lauf nicht erreichbar)"
+    return f"{gelesen} ({UNGEPRUEFT})"
+
+
+def _commit_aus_git(root: Path) -> str | None:
     git = root / ".git"
     try:
         if git.is_file():
@@ -82,16 +106,16 @@ def commit(root: Path = ROOT) -> str:
             common = (git / (git / "commondir").read_text().strip()).resolve()
         for basis in (git, common):
             if (basis / ref).exists():
-                return f"{(basis / ref).read_text().strip()[:12]} ({ref.rsplit('/', 1)[-1]})"
+                return f"{(basis / ref).read_text().strip()[:12]}, Zweig {ref.rsplit('/', 1)[-1]}"
         for basis in (git, common):
             packed = basis / "packed-refs"
             if packed.exists():
                 for zeile in packed.read_text().splitlines():
                     if zeile.endswith(" " + ref):
-                        return f"{zeile.split()[0][:12]} ({ref.rsplit('/', 1)[-1]})"
+                        return f"{zeile.split()[0][:12]}, Zweig {ref.rsplit('/', 1)[-1]}"
     except (OSError, IndexError):
         pass
-    return "nicht lesbar (Git-Verzeichnis im Lauf nicht erreichbar)"
+    return None
 
 
 async def eval_laufen(

@@ -64,6 +64,28 @@ def test_reine_funktionen():
     assert er.messen([])["routing.falltyp"]["wert"] is None
 
 
+def test_stub_loest_keine_abweichung_aus():
+    """B47-2: Läuft der Fachrichtungs-Router als Stub, ist das Routing nicht gemessen, nicht 0 %."""
+    soll = {"falltyp": "termin", "fachrichtung_code": "KARD", "standort_code": "S01"}
+    akten = [
+        {
+            "case_id": f"T{i}",
+            "type": "termin",
+            "soll": soll,
+            "marker": [],
+            "results": {
+                "intake-klassifizierer": {"falltyp": "termin"},
+                "intake-router-fachrichtung": {"stub": True},
+            },
+            "outcomes": {"intake-klassifizierer": "ok", "intake-router-fachrichtung": "ok"},
+        }
+        for i in range(10)
+    ]
+    kz = er.messen(akten)
+    assert kz["routing.termin_fachrichtung"]["wert"] is None
+    assert er.unterschritten(kz, er.SCHWELLEN) == []
+
+
 async def test_handle_liefert_fail(ctx):
     runner = _runner(ctx)
     task = Task(

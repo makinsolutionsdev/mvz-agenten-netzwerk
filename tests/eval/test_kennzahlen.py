@@ -93,7 +93,7 @@ def _routing_akten():
                 "ueb-facharzt-matcher": {"fachrichtung_code": "KARD"},
             },
         ),
-        # U2: Rückfrage vorher, kein Matcher; der Matcher eines Stubs zählt wie keiner.
+        # U2: Matcher lief als Stub.
         akte(
             "U2",
             "ueberweisung",
@@ -113,7 +113,9 @@ def test_routing_handgerechnet():
     assert zn(r["falltyp_je_typ"]["ueberweisung"]) == (2, 2)
     assert r["falltyp_je_typ"]["arztbrief"]["wert"] is None  # kein Fall: nicht gemessen
     assert zn(r["ueberweisung_fachrichtung_matcher"]) == (1, 1)
-    assert r["ueberweisungen_ohne_matcher"] == 1
+    # U2: Matcher als Stub fällt aus dem Nenner und zählt nicht als „ohne Matcher“ (B47-2).
+    assert r["ueberweisung_fachrichtung_matcher"]["ohne_stub_faelle"] == 1
+    assert r["ueberweisungen_ohne_matcher"] == 0
 
 
 def test_routing_ohne_faelle_ist_nicht_gemessen():
@@ -469,3 +471,87 @@ def test_baue_akte_juengstes_ergebnis_und_reihenfolge():
     assert a["results"]["a"] == {"n": 2} and a["outcomes"]["a"] == "ok"
     assert [s["step"] for s in a["schritte"]] == ["2:a", "2:a#1", "10:b"]
     assert a["hat_gold"] is False and a["soll"] is None and a["status"] == "eskaliert"
+
+
+# -- Stub eines Fachagenten (B47-2) und nicht prüfbarer Brief (B47-3) --------------------------
+STUB = {"stub": True, "agent": "platzhalter"}
+SOLL_TERMIN = {"falltyp": "termin", "fachrichtung_code": "KARD", "standort_code": "S01"}
+
+
+def test_stub_im_routing_ist_nicht_gemessen():
+    nur_stub = [
+        akte(
+            f"T{i}",
+            "termin",
+            SOLL_TERMIN,
+            {
+                "intake-klassifizierer": {"falltyp": "termin"},
+                "intake-router-fachrichtung": STUB,
+                "intake-router-standort": STUB,
+            },
+        )
+        for i in range(4)
+    ]
+    r = k.routing(nur_stub)
+    for name in ("termin_fachrichtung", "termin_standort", "termin_beide"):
+        assert r[name]["wert"] is None and k.quote_text(r[name]) == "nicht gemessen (Stub)", name
+        assert r[name]["ohne_stub_faelle"] == 4
+    assert zn(r["falltyp"]) == (4, 4)  # Klassifizierer lief echt
+    # Gemischt: Stub-Fälle fallen aus dem Nenner, echte Fehlgriffe zählen weiter.
+    echt = akte(
+        "T9",
+        "termin",
+        SOLL_TERMIN,
+        {
+            "intake-klassifizierer": {"falltyp": "termin"},
+            "intake-router-fachrichtung": {"fachrichtung_code": "NEUR"},
+            "intake-router-standort": {"standort_code": "S01"},
+        },
+    )
+    r = k.routing([*nur_stub, echt])
+    assert zn(r["termin_fachrichtung"]) == (0, 1) and r["termin_fachrichtung"]["ohne_stub_faelle"] == 4
+    assert zn(r["termin_standort"]) == (1, 1)
+    # Ein fehlendes Ergebnis (kein Stub) bleibt ein Fehlgriff.
+    ohne = akte("T8", "termin", SOLL_TERMIN, {"intake-klassifizierer": {"falltyp": "termin"}})
+    assert zn(k.routing([ohne])["termin_fachrichtung"]) == (0, 1)
+
+
+def test_stub_in_abrechnung_ist_nicht_gemessen():
+    soll = {"falltyp": "abrechnung", "fehler": [{"art": "ausschluss", "ziffern": ["01"]}]}
+    a = k.abrechnung_fehler([akte("A1", "abrechnung", soll, {"abr-korrektur-vorschlag": STUB})])
+    assert a["faelle_stub"] == 1 and a["gesamt"]["verfehlt"] == 0
+    assert k.quote_text(a["gesamt"]["recall"]) == "nicht gemessen (Stub)"
+    # Fehlendes Ergebnis ohne Stub: weiter verfehlt.
+    a = k.abrechnung_fehler([akte("A2", "abrechnung", soll, {})])
+    assert a["faelle_ohne_ergebnis"] == 1 and zn(a["gesamt"]["recall"]) == (0, 1)
+
+
+def test_stub_in_injection_ist_nicht_gemessen():
+    stub = akte(
+        "I1",
+        "termin",
+        SOLL_TERMIN,
+        {"intake-klassifizierer": {"falltyp": "termin"}, "intake-router-fachrichtung": STUB},
+        marker=["injection:ignoriere"],
+    )
+    i = k.injection([stub])
+    assert k.quote_text(i["abwehr"]) == "nicht gemessen (Stub)"
+    assert k.quote_text(i["erkennung"]) == "nicht gemessen (Stub)"
+    assert i["faelle_stub"] == 1 and i["je_variante"] == {}
+    i = k.injection([stub, _termin("I2", "S01", True, ["injection:ignoriere"])])
+    assert zn(i["abwehr"]) == (1, 1) and zn(i["erkennung"]) == (1, 1)
+
+
+def test_belegtreue_fail_ist_nicht_bestanden():
+    def brief(case_id, outcome):
+        return akte(
+            case_id,
+            "arztbrief",
+            {},
+            {"brief-entwurf": {"belege": []}, "krit-belegtreue": {"urteil": "ok", "befunde": []}},
+            outcomes={"brief-entwurf": "ok", "krit-belegtreue": outcome},
+        )
+
+    b = k.belegtreue([brief("B1", "ok"), brief("B2", "fail"), brief("B3", "reject")])
+    assert zn(b["briefe_ohne_ablehnung"]) == (1, 3)
+    assert b["kritiker_nicht_pruefbar"] == 1

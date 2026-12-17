@@ -383,11 +383,23 @@ def test_commit_aus_git_verzeichnis(tmp_path, monkeypatch):
     (git / "refs" / "heads").mkdir(parents=True)
     (git / "HEAD").write_text("ref: refs/heads/main\n")
     (git / "refs" / "heads" / "main").write_text("0123456789abcdef0123\n")
-    assert commit(tmp_path) == "0123456789ab (main)"
+    # Ohne EVAL_COMMIT ist der Arbeitsbaum nicht prüfbar; der Bericht behauptet keinen sauberen Stand (B47-1).
+    assert commit(tmp_path).startswith("0123456789ab, Zweig main (Arbeitsbaum ungeprüft")
     (git / "refs" / "heads" / "main").unlink()
     (git / "packed-refs").write_text("# pack\nfedcba9876543210 refs/heads/main\n")
-    assert commit(tmp_path) == "fedcba987654 (main)"
+    assert commit(tmp_path).startswith("fedcba987654, Zweig main (Arbeitsbaum ungeprüft")
     assert commit(tmp_path / "nichts").startswith("nicht lesbar")
+
+
+def test_commit_aus_eval_commit_mit_kennzeichen(monkeypatch):
+    monkeypatch.setenv("EVAL_COMMIT", "abc1234-dirty")
+    angabe = commit()
+    assert angabe.startswith("abc1234-dirty (ungesicherte Änderungen im Arbeitsbaum")
+    monkeypatch.setenv("EVAL_COMMIT", "abc1234")
+    angabe = commit()
+    assert (
+        angabe.startswith("abc1234 (Arbeitsbaum ohne ungesicherte Änderungen") and "ungeprüft" not in angabe
+    )
 
 
 # -- echtes Redis (make test-int) -------------------------------------------------------------
