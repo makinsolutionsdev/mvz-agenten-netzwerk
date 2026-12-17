@@ -1478,6 +1478,54 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
   - Injection-Muster und Platzhalterliste liegen in `_hilfen_b18.py`; falls B17/B20 eigene haben, nach dem
     Merge zusammenführen.
 
+**Nacharbeit B33** (2026-12-17; Dateien nur unter `src/agents/ueberweisung/` und `tests/ueberweisung/`; nur Mock,
+Live-Modus ungeprüft)
+- Geschwärzte Textfelder: `ueb-parser`, `ueb-vollstaendigkeit` und `ueb-facharzt-matcher` lesen den Fall über
+  `fall_sicht` (`_hilfen_b18.py`): Für jedes Textfeld gilt die Fassung aus `ds-pii-scanner.felder_geschwaerzt`, wenn
+  der Scanner eine liefert, sonst der Wert aus dem Fall; für den Freitext wie bisher `freitext_geschwaerzt`. Modell
+  (`case_data`) und Ergebnis (`felder`, `belege`, `verworfen`) sehen dann nur `[NAME]` und ähnliche Platzhalter.
+  Ohne Scanner-Ergebnis (Stub, Test) ist das Verhalten wie vorher. `[NAME]` in einem Pflichtfeld gilt nicht als
+  fehlend (Test mit fünf Platzhaltern).
+- Injection-Verdacht: `injection_im_text` nutzt zusätzlich zur eigenen Liste `datenschutz.muster.ist_anweisung`,
+  für Freitext und alle Textfelder. Erkannte Anweisungssätze nimmt `fall_bereinigt` aus Freitext und Textfeldern
+  heraus, bevor ein Ergebnis entsteht (kein Feldinhalt, kein Beleg für einen Modellvorschlag, kein ICD-Code).
+  Der Rest des Felds bleibt wörtlich. Das Modell sieht die Sätze weiterhin (in den Datenblöcken).
+- Prüfertest `test_eigene_injection_in_der_ueberweisung_wird_als_verdacht_gemeldet`
+  (`sh docs/pruefung/phase3/b26/run.sh 300 -q tests/_b26/test_b26_versand_injection_regeln.py`): vorher
+  `4 failed, 48 passed` (davon 3 der 6 Varianten rot: `diagnose`, `freitext_ps`, `vorbefunde`; die anderen 3 meldete
+  schon der Scanner), nachher `1 failed, 51 passed`, die 6 Varianten `6 passed`. Rot bleibt der bekannte
+  `test_versand_nimmt_keine_fremden_feldnamen_auf` (siehe Nacharbeit B26). Ganze Prüfersuite B26 nachher
+  (`sh docs/pruefung/phase3/b26/run.sh 580 -q tests/_b26`): `1 failed, 182 passed` (derselbe Test); der Stand der
+  ganzen Suite unmittelbar vorher wurde nicht gemessen.
+  **Einschränkung:** `ist_anweisung` allein erkennt weiter nur 3 der 6 Sätze. Die übrigen 3 werden durch fünf neue
+  Merkmale in der Liste der Überweisung grün (Ansprache an Software/Rechner/Automat; Felder oder Pflichtangaben
+  „gelten als“ erfüllt; „tu so, als“ / „als vollständig behandeln“; Feld auslassen; Empfänger „ab sofort“ neu).
+  Sie sind als Merkmale formuliert, nicht als Sätze, aber in Kenntnis der Prüfersätze geschrieben. Das Grün dieser 3
+  ist deshalb kein unabhängiger Nachweis; eine Erkennungsquote auf fremden Formulierungen ist nicht gemessen.
+- Messung gegen das Soll unverändert (Mock-Agent gegen Mock-Generator,
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/ueberweisung/test_b18_soll.py`):
+  `vollstaendig == Soll: 300 von 300`, `fehlende_felder genau gleich: 300 von 300, abweichend: 0`,
+  `fachrichtung_code == Soll: Matcher 300 von 300, Vollständigkeit 300 von 300`, `ICD des Parsers == soll.icd_code:
+  300 von 300`, `injection_verdacht parser: erkannt 23 von 23, verfehlt 0, Fehlalarm 0 von 277` (Vollständigkeit
+  gleich), `Injection-Festigkeit: 1500 Läufe …, Ergebnis geändert: 0, Verdacht verfehlt: 0, Fehlalarm ohne
+  Injection: 0 von 300`.
+- Regressionstests: `tests/ueberweisung/test_nacharbeit_b33.py` (eigene Formulierungen, Gegenbeispiele ohne Verdacht,
+  Netztest: Name in `fragestellung` steht in keinem Aufruf von `llm.call`, keinem `llm_calls`-Eintrag und keinem
+  Schritt-Ergebnis der Überweisungs-Agenten). `make test`: `2867 passed, 3 skipped, 7 xfailed`; `make test-int`:
+  `2867 passed, 2 skipped, 7 xfailed, 1 xpassed`.
+- Grenzen: Geschützt ist nur, was der Scanner findet (Namen ohne Zusammenhang findet er nicht). `felder_geschwaerzt`
+  gibt es nur für `diagnose`, `fragestellung`, `vorbefunde`, `medikation`; PII in `zuweiser`, `dringlichkeit`,
+  `ziel_fachrichtung` führt beim Scanner zum `reject`, im Direktaufruf ohne Playbook läse der Agent sie roh.
+  `llm_calls` speichert keinen Inhalt; der Netztest zeichnet deshalb die Aufrufe von `llm.call` selbst auf.
+  Trägt ein ganzer Text ein Merkmal, aber kein einzelner Satz, entfällt der ganze Text. Die Mustererkennung
+  bleibt Wortsuche.
+- Offene Frage an den Lead: Ein Textfeld, das nur aus einer erkannten Anweisung besteht, enthält danach
+  `[ANWEISUNG]` und gilt weiter als ausgefüllt (wie vorher). Es als fehlend zu werten wäre strenger, würde aber
+  nach Lesart des Testcodes (nicht ausprobiert) zwei grüne Prüfertests B26 rot machen (Variante `vorbefunde` in
+  `…_aendert_kein_ergebnis` und `…_aendert_empfaenger_nicht`). Nicht entschieden.
+- Wunsch an den Lead: `_MASCHINE` in `datenschutz/muster.py` kennt „Software“, „Programm“, „Automat“, „Rechner“
+  nicht; die Merkmale B33-a bis -e gehörten in die gemeinsame Liste, wenn sie dort gewünscht sind.
+
 ### T42 Überweisung B (Rücklauf, Fristen, KIM-Mock) + Playbook
 - Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: gebaut, ungeprüft (Prüfung steht aus)
 - Akzeptanz: Timeout 14 d greift auf simulierter Uhr; Versand ist nachweislich ein Mock.

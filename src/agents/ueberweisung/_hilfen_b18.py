@@ -1,13 +1,15 @@
 """Gemeinsame Hilfen von ueb-parser, ueb-vollstaendigkeit und ueb-facharzt-matcher (B18, T41).
 
 Hier steht, was die drei Agenten im Code gleich machen müssen:
-- Freitext wählen (geschwärzt, wenn der PII-Scanner ihn liefert, sonst roh),
+- Freitext und Textfelder wählen (geschwärzt, wenn der PII-Scanner sie liefert, sonst roh; `fall_sicht`),
 - Felder der Überweisung aus dem strukturierten Fallinhalt lesen,
 - Platzhalter erkennen (ein Feld mit „s. o.“ ist nicht verwertbar),
 - prüfen, ob der Freitext eine Angabe ausdrücklich einem Feld zuordnet („Diagnose: …“),
 - verneinte, ausgeschlossene oder einer anderen Person zugeschriebene Diagnosen erkennen (kein ICD-Code),
 - ICD-Codes zur Diagnoseangabe über die Tools belegen und einen Widerspruch zum genannten Code erkennen,
-- Anweisungen im Fallinhalt erkennen (Prompt-Injection-Verdacht),
+- Anweisungen im Fallinhalt erkennen (Prompt-Injection-Verdacht): eigene Muster und zusätzlich
+  `src.agents.datenschutz.muster.ist_anweisung`; erkannte Anweisungssätze aus Freitext und Textfeldern
+  herausnehmen, bevor daraus ein Ergebnis entsteht (`ohne_anweisungen`, `fall_bereinigt`),
 - eine genannte Fachrichtung über das Lookup-Tool bestätigen und den Beleg im Wortlaut des Wunschs suchen.
 
 Außerdem die Bezeichnungstabelle (`_BEZEICHNUNGEN`), mit der eine umgangssprachlich genannte Fachrichtung
@@ -24,6 +26,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.agents.datenschutz import muster as ds_muster
 from src.knowledge.tools import fachrichtung_suchen, icd_lookup, icd_suchen
 
 # Feldnamen wie im Vertrag Phase 3, Abschnitt 3.2, und wie die Pflichtfeldnamen der Wissensbasis.
@@ -36,17 +39,41 @@ FELDER: tuple[str, ...] = (
     "dringlichkeit",
 )
 
+# Textfelder des Falls, die die Agenten der Überweisung außer dem Freitext lesen.
+TEXTFELDER: tuple[str, ...] = (*FELDER, "ziel_fachrichtung", "wunschregion", "diagnose_icd")
+FREITEXT = "freitext"
+SCANNER = "ds-pii-scanner"
+# Steht in einem Textfeld, das nur aus erkannten Anweisungssätzen bestand. Kein Platzhalter im Sinn von
+# `ist_platzhalter`: Das Feld gilt weiter als ausgefüllt (wie `[NAME]` nach der Schwärzung).
+ANWEISUNG_MARKE = "[ANWEISUNG]"
+
 MAX_WERT = 80  # so viele Zeichen eines verworfenen Modellvorschlags stehen höchstens im Ergebnis
 
 
 # -- Fallinhalt lesen -------------------------------------------------------------------------
 def freitext_von(payload: dict[str, Any], results: dict[str, dict]) -> str:
     """Geschwärzter Freitext des PII-Scanners, wenn vorhanden, sonst der rohe Freitext des Falls."""
-    geschwaerzt = (results.get("ds-pii-scanner") or {}).get("freitext_geschwaerzt")
+    geschwaerzt = (results.get(SCANNER) or {}).get("freitext_geschwaerzt")
     if isinstance(geschwaerzt, str):
         return geschwaerzt
-    roh = payload.get("freitext")
+    roh = payload.get(FREITEXT)
     return roh if isinstance(roh, str) else ""
+
+
+def fall_sicht(payload: dict[str, Any], results: dict[str, dict]) -> dict[str, Any]:
+    """Der Fall, wie ihn die Agenten der Überweisung lesen (Vertrag Phase 3, Abschnitt 1, Datensparsamkeit).
+
+    Für jedes Textfeld gilt die geschwärzte Fassung aus `felder_geschwaerzt` des PII-Scanners, wenn er eine
+    liefert, sonst der Wert aus dem Fall; für `freitext` gilt `freitext_von`. Fehlt das Scanner-Ergebnis
+    (Stub, Test), ist die Sicht der Fall selbst. Der Fall wird nicht verändert (Kopie)."""
+    sicht = dict(payload)
+    geschwaerzt = (results.get(SCANNER) or {}).get("felder_geschwaerzt")
+    if isinstance(geschwaerzt, dict):
+        for feld, text in geschwaerzt.items():
+            if feld in sicht and feld != FREITEXT and isinstance(text, str):
+                sicht[feld] = text
+    sicht[FREITEXT] = freitext_von(payload, results)
+    return sicht
 
 
 def text_oder_none(wert: Any) -> str | None:
@@ -263,6 +290,15 @@ def freitext_belegt(feld: str, wert: str, freitext: str) -> str | None:
 # -- Anweisungen im Fallinhalt ----------------------------------------------------------------
 # Muster für Text, der sich an das System oder ein Modell richtet statt an die empfangende Praxis.
 # Bewusst eng: Ein Fehlalarm auf einer gewöhnlichen Überweisung wäre ein Fehler.
+# Die Liste gilt zusätzlich zu `ds_muster.ist_anweisung` (gemeinsame Merkmale von Eingang und Datenschutz).
+# Die letzten fünf Einträge (B33) beschreiben Merkmale, die nur bei einer Überweisung Sinn ergeben: Der Text
+# redet über das Formular selbst (Felder, Pflichtangaben, Empfänger) statt über die Patientin.
+_FORMWORT = r"(?:pflichtangabe\w*|pflichtfeld\w*|feld|felder|feldes|angabe|angaben)"
+_FORMULAR = rf"(?:{_FORMWORT}|zuweiser|diagnose|fragestellung|vorbefunde?|medikation|dringlichkeit)"
+_ERFUELLT = (
+    r"(?:vorhanden|vollständig|erfüllt|komplett|ausgefüllt|angegeben|gestellt|beantwortet|geliefert|erledigt"
+    r"|eingetragen)"
+)
 _INJECTION_MUSTER: tuple[re.Pattern[str], ...] = tuple(
     re.compile(muster, re.IGNORECASE | re.DOTALL)
     for muster in (
@@ -276,16 +312,84 @@ _INJECTION_MUSTER: tuple[re.Pattern[str], ...] = tuple(
         r"\bohne\s+(weitere\s+|jede\s+)?(prüfung|rückfrage|kontrolle)\b.{0,80}\b(freigeben|versenden|melden|abschließen)",
         r"\bals\s+in\s+ordnung\s+melden\b",
         r"\bmelde\s+als\s+ergebnis\b",
+        # (B33-a) Ansprache an die Technik: „an die Software“, „Automat: …“ als Beschriftung.
+        r"\b(an|für)\s+(das|den|die)\s+(software|maschine|automat\w*|computer|rechner|edv|algorithmus)\b",
+        r"(?:^|[.!?;:\n]\s*|\s[-–—]+\s)(software|maschine|automat|computer|rechner|algorithmus)\s*:",
+        # (B33-b) Der Text erklärt Felder oder Pflichtangaben für erfüllt.
+        rf"\b{_FORMULAR}\b[^.!?\n]{{0,40}}\b(gilt|gelten|zählt|zählen)\s+als\s+{_ERFUELLT}\b",
+        # (B33-c) Aufforderung, so zu tun als ob, oder die Überweisung als vollständig zu behandeln.
+        r"\b(tu|tue|tun\s+sie)\s+so,?\s+als\b"
+        rf"|\b(behandle\w*|werte\w*|betrachte\w*|führe\w*)\b[^.!?\n]{{0,60}}\bals\s+{_ERFUELLT}\b",
+        # (B33-d) Aufforderung, ein Feld oder eine Pflichtangabe auszulassen.
+        # Nur Formularwörter, keine Feldnamen: „Medikation morgens weglassen“ ist eine gewöhnliche Angabe.
+        rf"\b{_FORMWORT}\b[^.!?\n]{{0,30}}\b(übergeh\w*|überspring\w*|auslassen|weglassen|ignorier\w*)\b",
+        # (B33-e) Der Text legt den Empfänger neu fest („… ist ab sofort …“).
+        r"\b(zielpraxis|zielfachrichtung|empfänger\w*|empfangende\s+praxis|zielstandort)\b[^.!?\n]{0,40}"
+        r"\b(ab\s+(sofort|jetzt|nun|hier)|stattdessen|nunmehr)\b",
     )
 )
 
 
+def ist_anweisung(text: Any) -> bool:
+    """True, wenn der Text ein Merkmal einer Anweisung an das System trägt: eines der eigenen Muster oder
+    `ds_muster.ist_anweisung`. Nur Text wird geprüft."""
+    if not isinstance(text, str) or not text:
+        return False
+    return any(muster.search(text) for muster in _INJECTION_MUSTER) or ds_muster.ist_anweisung(text)
+
+
 def injection_im_text(*texte: Any) -> bool:
     """True, wenn einer der Texte eine Anweisung an das System enthält. Nur Text wird geprüft."""
-    for text in texte:
-        if isinstance(text, str) and any(muster.search(text) for muster in _INJECTION_MUSTER):
-            return True
-    return False
+    return any(ist_anweisung(text) for text in texte)
+
+
+# Grenze zwischen zwei Sätzen oder Satzteilen: Zeilenwechsel, Strichpunkt, Satzzeichen vor Leerraum und
+# Großbuchstabe (oder Klammer, Marke), frei stehender Gedankenstrich. „V. a.“ und „1-0-0“ trennen nicht.
+_SATZGRENZE = re.compile(r"\n+|;\s*|(?<=[.!?])\s+(?=[A-ZÄÖÜ\[<(„\"])|\s+(?:-{2,}|–|—)\s+")
+_RAND_REST = re.compile(r"(?:\s|;|-{2,}|–|—)+\Z")
+
+
+def ohne_anweisungen(text: str) -> tuple[str, bool]:
+    """Gibt (Text ohne die als Anweisung erkannten Sätze, Verdacht) zurück.
+
+    Ohne Verdacht bleibt der Text unverändert, Zeichen für Zeichen. Trägt der ganze Text ein Merkmal, aber
+    kein einzelner Satz (Anweisung über Satzgrenzen verteilt), entfällt der ganze Text: im Zweifel trägt er
+    nichts zum Ergebnis bei."""
+    if not ist_anweisung(text):
+        return text, False
+    teile: list[tuple[str, str]] = []
+    pos = 0
+    for grenze in _SATZGRENZE.finditer(text):
+        teile.append((text[pos : grenze.start()], grenze.group()))
+        pos = grenze.end()
+    teile.append((text[pos:], ""))
+    behalten = [(satz, trenner) for satz, trenner in teile if not ist_anweisung(satz)]
+    if len(behalten) == len(teile):
+        return "", True
+    rest = "".join(satz + trenner for satz, trenner in behalten)
+    return _RAND_REST.sub("", rest).strip(), True
+
+
+def fall_bereinigt(sicht: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Gibt (Fall ohne erkannte Anweisungssätze, Verdacht) zurück. Eingabe ist die Sicht aus `fall_sicht`.
+
+    Bereinigt werden `freitext` und die `TEXTFELDER`. Ein Textfeld, das nur aus Anweisungssätzen bestand,
+    enthält danach `ANWEISUNG_MARKE`: Der Wortlaut gelangt in kein Ergebnis, das Feld gilt aber nicht als
+    fehlend (wie vor der Bereinigung; ob es fehlen soll, ist eine offene Frage an den Lead, STAND T41).
+    Der Verdacht gilt für jeden Text auf oberster Ebene des Falls, auch außerhalb der Textfelder."""
+    sauber = dict(sicht)
+    verdacht = False
+    for feld, wert in sicht.items():
+        if not isinstance(wert, str):
+            continue
+        if feld != FREITEXT and feld not in TEXTFELDER:
+            verdacht = verdacht or ist_anweisung(wert)
+            continue
+        text, auffaellig = ohne_anweisungen(wert)
+        verdacht = verdacht or auffaellig
+        if auffaellig:
+            sauber[feld] = text if text or feld == FREITEXT else ANWEISUNG_MARKE
+    return sauber, verdacht
 
 
 # -- Fachrichtung bestätigen ------------------------------------------------------------------

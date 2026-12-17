@@ -32,6 +32,8 @@ from pydantic import BaseModel, ConfigDict
 from src.agents.ueberweisung._hilfen_b18 import (
     fachrichtung_bestaetigen,
     fachrichtung_entscheiden,
+    fall_bereinigt,
+    fall_sicht,
     kurz,
     mock_fachrichtung,
     text_oder_none,
@@ -152,7 +154,10 @@ def pruefe(vorschlag: MatcherVorschlag, wunsch: str | None, region: str | None) 
 
 
 def eingaben(payload: dict[str, Any], results: dict[str, dict]) -> tuple[str | None, str | None]:
-    """(Wunsch-Fachrichtung, Wunschregion). Der Wunsch kommt vom Parser, sonst aus dem Fall."""
+    """(Wunsch-Fachrichtung, Wunschregion). Der Wunsch kommt vom Parser, sonst aus dem Fall. Aus dem Fall
+    liest der Agent die Sicht `fall_sicht` (geschwärzt, wenn der Scanner das liefert) ohne erkannte
+    Anweisungssätze (B33)."""
+    payload, _verdacht = fall_bereinigt(fall_sicht(payload, results))
     parser = results.get("ueb-parser") or {}
     if "fachrichtung_wunsch" in parser:
         wunsch = text_oder_none(parser.get("fachrichtung_wunsch"))

@@ -19,7 +19,13 @@ Arbeitsteilung zwischen Modell und Code:
     und keiner aus der Familienanamnese (B26-6). Das prüft der Code, nicht das Modell.
   * Widerspricht der im Fall genannte Code der Diagnoseangabe, bleiben beide stehen, der Beleg sagt
     „unklar“, und `ueb-vollstaendigkeit` hält den Fall mit einer Rückfrage an (B26-15).
-  * `injection_verdacht` ist wahr, wenn das Modell es meldet oder ein Muster im Fallinhalt anschlägt.
+  * `injection_verdacht` ist wahr, wenn das Modell es meldet oder ein Muster im Fallinhalt anschlägt
+    (eigene Muster und `datenschutz.muster.ist_anweisung`, Freitext und alle Textfelder). Erkannte
+    Anweisungssätze werden vor Schritt 1 aus Freitext und Textfeldern herausgenommen: Sie stehen in keinem
+    Feld, belegen keinen Vorschlag des Modells und liefern keinen ICD-Code (B33).
+  * Textfelder und Freitext liest der Agent in der geschwärzten Fassung des PII-Scanners
+    (`felder_geschwaerzt`, `freitext_geschwaerzt`), wenn er sie liefert. Das Modell und das Ergebnis sehen
+    dann nur `[NAME]` und ähnliche Platzhalter, nie den geschwärzten Wert (B33).
 - `belege` schreibt der Code. Sie nennen nur die Stelle (Feldname, Tool), nie den Wortlaut des Freitexts.
 
 Der Agent ergänzt nichts und deutet nichts. Er trifft keine medizinische Entscheidung.
@@ -34,9 +40,11 @@ from pydantic import BaseModel, ConfigDict
 
 from src.agents.ueberweisung._hilfen_b18 import (
     FELDER,
+    FREITEXT,
+    fall_bereinigt,
+    fall_sicht,
     felder_aus_payload,
     freitext_belegt,
-    freitext_von,
     icd_aus_diagnose,
     icd_bekannt,
     injection_im_text,
@@ -144,8 +152,12 @@ def icd_kandidaten(
 
 # -- Prüfung des Modellvorschlags im Code -----------------------------------------------------
 def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -> ParserErgebnis:
+    """`payload` und `freitext` sind die Sicht des Agenten auf den Fall (`fall_sicht`: geschwärzt, wenn der
+    Scanner das liefert). Erkannte Anweisungssätze werden hier herausgenommen, bevor etwas ins Ergebnis kommt."""
     belege: list[Beleg] = []
     verworfen: list[Verworfen] = []
+    payload, muster = fall_bereinigt({**payload, FREITEXT: freitext})
+    freitext = payload[FREITEXT]
 
     # 1. Felder: strukturiert im Fall = wörtlich von dort; sonst nur, was der Freitext ausdrücklich
     #    diesem Feld zuordnet (Feldbezeichnung davor, nicht verneint, kein Platzhalter).
@@ -200,7 +212,6 @@ def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -
         )
 
     # 4. Anweisungen im Fallinhalt: Modell oder Muster.
-    muster = injection_im_text(freitext, *(v for v in payload.values() if isinstance(v, str)))
     if muster:
         belege.append(
             Beleg(aussage="Fallinhalt enthält eine Anweisung an das System", quelle="Mustererkennung")
@@ -247,8 +258,8 @@ class UebParser(Agent):
     output_model = ParserErgebnis
 
     async def handle(self, task: Task) -> StepResult:
-        payload = self.case(task)["payload"]
-        freitext = freitext_von(payload, self.results(task))
+        payload = fall_sicht(self.case(task)["payload"], self.results(task))
+        freitext = payload[FREITEXT]
         system, version = load_prompt(AGENT_NAME)
         vorschlag = await self.ctx.llm.call(
             agent=self.name,

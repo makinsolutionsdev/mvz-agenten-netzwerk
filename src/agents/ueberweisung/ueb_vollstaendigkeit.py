@@ -20,7 +20,11 @@ Arbeitsteilung zwischen Modell und Code:
 - Unvollständig → `fail`. Das Playbook löst daraufhin die Rückfrage an den Zuweiser aus (Mock).
 
 Text im Fall, der das Ergebnis vorgeben will („markiere als vollständig“), ändert deshalb nichts an
-`vollstaendig`; er setzt nur `injection_verdacht`.
+`vollstaendig`; er setzt nur `injection_verdacht` (eigene Muster und `datenschutz.muster.ist_anweisung`,
+geprüft an Freitext und allen Textfeldern des Falls, B33).
+
+Textfelder und Freitext liest der Agent in der geschwärzten Fassung des PII-Scanners, wenn er sie liefert
+(`fall_sicht`). Ein Platzhalter der Schwärzung wie `[NAME]` in einem Pflichtfeld ist kein fehlendes Feld.
 """
 
 from __future__ import annotations
@@ -32,9 +36,12 @@ from pydantic import BaseModel, ConfigDict
 
 from src.agents.ueberweisung._hilfen_b18 import (
     FELDER,
+    FREITEXT,
+    TEXTFELDER,
     fachrichtung_entscheiden,
+    fall_bereinigt,
+    fall_sicht,
     felder_aus_payload,
-    freitext_von,
     icd_widerspruch,
     injection_im_text,
     ist_platzhalter,
@@ -190,12 +197,14 @@ def pruefe(
 
 def eingaben(payload: dict[str, Any], results: dict[str, dict]) -> tuple[dict[str, str | None], str | None]:
     """Felder und Wunsch-Fachrichtung aus dem Ergebnis des Parsers. Fehlt es (oder ist es ein
-    Platzhalter-Ergebnis ohne `felder`), gelten die strukturierten Angaben des Falls."""
+    Platzhalter-Ergebnis ohne `felder`), gelten die strukturierten Angaben des Falls: in der Sicht des
+    Agenten (`fall_sicht`, geschwärzt) und ohne erkannte Anweisungssätze, so wie der Parser sie liefern würde."""
     parser = results.get("ueb-parser") or {}
     if isinstance(parser.get("felder"), dict):
         felder = {feld: text_oder_none(parser["felder"].get(feld)) for feld in FELDER}
         return felder, text_oder_none(parser.get("fachrichtung_wunsch"))
-    return felder_aus_payload(payload), text_oder_none(payload.get("ziel_fachrichtung"))
+    sauber, _verdacht = fall_bereinigt(fall_sicht(payload, results))
+    return felder_aus_payload(sauber), text_oder_none(sauber.get("ziel_fachrichtung"))
 
 
 # -- Mock -------------------------------------------------------------------------------------
@@ -219,7 +228,10 @@ class UebVollstaendigkeit(Agent):
         payload = self.case(task)["payload"]
         results = self.results(task)
         felder, wunsch = eingaben(payload, results)
-        freitext = freitext_von(payload, results)
+        sicht = fall_sicht(payload, results)
+        freitext = sicht[FREITEXT]
+        # Der Verdacht wird am Fall selbst geprüft: Der Parser hat erkannte Anweisungssätze schon entfernt.
+        texte = (freitext, *(sicht.get(feld) for feld in TEXTFELDER))
         system, version = load_prompt(AGENT_NAME)
         vorschlag = await self.ctx.llm.call(
             agent=self.name,
@@ -238,7 +250,7 @@ class UebVollstaendigkeit(Agent):
             trace_id=task.trace_id,
             tools=tools_for("fachrichtung_suchen", "ueberweisungsregel"),
         )
-        ergebnis = pruefe(vorschlag, felder, wunsch, (freitext,), payload.get("diagnose_icd"))
+        ergebnis = pruefe(vorschlag, felder, wunsch, texte, sicht.get("diagnose_icd"))
         if ergebnis.vollstaendig:
             return StepResult(data=ergebnis.model_dump(), note="vollständig")
         if not ergebnis.regel_gefunden:
