@@ -569,7 +569,38 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 - Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)
 - Akzeptanz: eingebaute Lücken und einzelne Prompt-Injection-Versuche, im Gold markiert.
 - Dateien: `src/agents/fallstrom/gen_ueberweisung_diktat.py`, `src/agents/prompts/gen-ueberweisung-diktat.v1.md`,
-  `tests/fallstrom/test_gen_ueberweisung_diktat.py` (15 Tests).
+  `tests/fallstrom/test_gen_ueberweisung_diktat.py` (17 Tests).
+- Nacharbeit nach der Prüfung durch B13 (2026-12-17, Auftrag des Leads, nach `git merge main`):
+  - B13-8 behoben: Pseudonym ist `SYN-P-U<Fallnummer, sechsstellig>`, aus Generator und Fallnummer
+    abgeleitet statt gewürfelt. Ein Pseudonym steht damit für genau eine Person (je Fall eine eigene).
+    Die Fälle sehen dadurch anders aus als vor der Nacharbeit (eine Zufallszahl weniger in der Folge).
+  - B13-9 behoben: Ausgabemodell `Freitext` hat `extra="forbid"`.
+  - B13-10 behoben: Die Fachrichtungsnamen stehen nicht mehr als Literale im Modul. `ziel_fachrichtung`
+    ist der Name aus der Wissensbasis oder eine der Umschreibungen in `FACH[…]["wunsch"]`.
+  - B13-1 bewusst nicht behoben (Entscheidung E17): Das Soll bleibt. `soll.icd_code` (Überweisung) und
+    `soll.icd_codes` (Diktat) sind nicht aus dem Fall ableitbar, wenn der Code nur als Bezeichnung
+    dasteht, bis es das Tool `icd_suchen(text)` gibt. Umfang laut B13: 960 von 3000 Überweisungen ohne
+    `diagnose_icd`, 1929 Soll-Codes in 3000 Diktaten nur als Bezeichnung. Nach der Nacharbeit (andere
+    Zufallsfolge) mit einem einmaligen Skript über die Fälle 1 bis 6000 gezählt (Skript nicht im Repo):
+    976 Überweisungen und 1935 Soll-Codes in Diktaten.
+  - Auffindbarkeit über die Wörter der Bezeichnung in `icd.json` (dasselbe Skript): nicht auffindbar 0.
+    Diktat: bei allen 1935 stehen alle Wörter der Bezeichnung im Freitext, und die Wortsuche über alle
+    Bezeichnungen trifft genau die Soll-Codes des Diktats. Überweisung: bei allen 976 steht die
+    Bezeichnung im Feld `diagnose` und trifft genau den Soll-Code; im Freitext der Überweisung steht die
+    Diagnose in keinem der 976 Fälle (so gebaut: der Freitext nennt nur Beschwerde und Fragestellung).
+    `icd_suchen` muss bei Überweisungen also auf das Feld `diagnose` angewendet werden. Dauerhaft im Repo
+    belegt für 600 Fälle: `test_nur_als_bezeichnung_genannte_soll_codes_sind_ueber_woerter_auffindbar`.
+    In `icd.json` beginnt keine Bezeichnung mit „Beispiel: “.
+  - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `All checks passed!` · `90 files already formatted` · `763 passed, 2 skipped in 54.64s`.
+  - Prüfertests (B13-Ordner nach Anleitung der README in eine Kopie unter `tests/_b13` gelegt, Auswahl
+    mit `-k`): `test_pseudonym_steht_fuer_genau_eine_person`, `test_ausgabemodell_lehnt_zusatzfelder_ab`
+    (alle drei Generatoren) und `test_fachrichtungsnamen_stehen_nicht_als_eigene_liste_im_generator`
+    → `5 passed, 70 deselected`. Ganzer B13-Ordner danach: `12 failed, 62 passed, 1 skipped`; darunter
+    die zwei Tests zu B13-1 (bleiben laut E17 rot), die übrigen betreffen Basis, Termin und Abrechnung.
+  - Geänderte eigene Tests: Pseudonym-Muster `SYN-P-U\d{6}` und Eindeutigkeit, `ziel_fachrichtung` gegen
+    Name aus der Wissensbasis plus Umschreibungen; neu: Test für Zusatzfelder und der Test zur Wortsuche.
+  - Ungeprüft: Live-Modus; echtes Redis nach dieser Nacharbeit nicht erneut gelaufen.
 - Nacharbeit nach dem Zusammenführen (2026-12-17, Auftrag des Leads, nach `git merge main`):
   - `VORLAEUFIG_PFLICHTFELDER` und `VORLAEUFIG_ICD` sind entfernt. Fachrichtungen (Code, Name),
     Pflichtfelder (`ueberweisungsregel`) und ICD-Codes mit Bezeichnung, Geschlechts- und Altersbezug
