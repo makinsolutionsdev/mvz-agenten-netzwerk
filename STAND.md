@@ -12,9 +12,8 @@ Aktuelle Phase: **2 – Breite. Vom Auftraggeber am 2026-12-17 freigegeben („B
 
 Wer hier neu einsteigt, liest zuerst `CLAUDE.md`, dann diesen Abschnitt.
 
-**Wo wir stehen:** Phase 0 und 1 sind gebaut, geprüft und nachgearbeitet (T00–T17). Der Auftraggeber hat den
-Bericht zu Phase 1 erhalten. **Phase 2 ist geplant, aber noch NICHT freigegeben** – nicht ohne ausdrückliches
-Ja des Auftraggebers starten. Abgabe ist am 2026-12-18.
+**Wo wir stehen:** Phase 0 und 1 sind gebaut, geprüft, nachgearbeitet und nachgeprüft. Phase 2 ist seit
+2026-12-17 freigegeben und in Arbeit; Stand je Aufgabe in den Blöcken T20–T33. Abgabe ist am 2026-12-18.
 
 **Feste Absprachen mit dem Auftraggeber:**
 - Vor jeder Phase Plan zeigen und auf Freigabe warten; nach jeder Phase kurzer Bericht: was fertig ist, was
@@ -23,31 +22,12 @@ Ja des Auftraggebers starten. Abgabe ist am 2026-12-18.
 - Commits lokal mit Platzhalter-Autor „Lead (B00)“; kein Push ohne ausdrückliche Anweisung.
 - Antworten auf Deutsch.
 
-**Plan Phase 2 (zur Freigabe vorgelegt):** vier Stränge parallel, jeder Build-Agent im eigenen Worktree und nur
-in den Ordnern seines Auftrags; Prüfer starten, sobald ihr Strang fertig meldet. Aufgaben T20–T33 unten.
-- Wissen: B03, B04, B05 bauen · B06 prüft
-- Betrieb: B07, B08 bauen · B09 prüft
-- Fallstrom: B10, B11, B12 bauen · B13 prüft
-- Dashboard: B14, B15 bauen · B16 prüft
-- Zusätzlich: B01 und B02 prüfen die Behebung aus Phase 1 nach (ihre Originaltests: `docs/pruefung/`).
-- Danach führt der Lead die Worktrees zusammen, wiederholt Suite (beide Redis-Varianten) und Live-Nachweis.
+**In die README unter „Grenzen“ (gesammelt):** per `docker compose kill` beendeter Container bleibt aus
+(B01-3); Budget kann um einen Aufruf überzogen werden (B02-N5); Reservierung nach hartem Abbruch (B02-N6);
+EBM/ICD sind erfundene, vereinfachte Beispiele (A05); Diktate haben bis Phase 3 kein Playbook.
 
-**Offene Punkte aus Phase 1, die in Aufträge für Phase 2 gehören:**
-- B07 (T24): Budgetzähler beim Start aus `llm_calls` abgleichen (A07); Test für die Zählung von 401/403/404
-  im Circuit Breaker (B02-15).
-- B08 (T25): Tests für wachsenden Neustart-Abstand und `ops.alert` des Watchdogs (B01-8), Hänger-Neustart
-  Ende-zu-Ende (B01-9); Kürzung von `stream:events` klären (B01-11).
-- B11 (T28): Generator setzt nach Neustart Zähler und Zufallsfolge fort (B01-14).
-- B14/B15 (T31/T32): `make mock` nennt bereits eine Dashboard-Adresse, die es noch nicht gibt (F16).
-- Nicht behoben, in der README unter „Grenzen“ nennen: Ein per `docker compose kill` beendeter Container
-  bleibt aus (B01-3).
-
-**Was noch ganz fehlt (Phasen 2–5):** 38 von 40 Agenten sind Stubs; 3 von 4 Playbooks; Wissensbasis;
-Dashboard; Orchestrator mit Runbooks; Kritiker; `make eval` und `make chaos` (bisher Platzhalter mit
-Fehlermeldung); README; 1-Stunden-Lauf im Mock.
-
-**Vom Auftraggeber noch gebraucht (nicht für Phase 2):** API-Key in der Secret-Datei und ein kleines Budget
-für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
+**Vom Auftraggeber noch gebraucht:** API-Key in der Secret-Datei und ein kleines Budget für eine
+Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
 
 **Handgriffe, die Zeit sparen:**
 - Vor „getestet“ immer beides: `make test` und `make test-int` (F14).
@@ -76,46 +56,46 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 ## Phase 1 – Grundgerüst (Lead, sequenziell)
 
 ### T10 Gerüst und Werkzeuge
-- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: `pyproject.toml`, Makefile mit allen 7 Zielen, Dockerfile, Compose mit Redis,
   Healthchecks, `restart: unless-stopped`; `make test` läuft im Container.
 - Nachweis: `make test` (ruff + pytest im Container, Python 3.12); `docker compose up -d --build`: 10 Dienste `healthy`. `make chaos` und `make eval` sind bewusst Platzhalter mit Fehlermeldung bis Phase 4.
 
 ### T11 Nachrichten, Bus, Speicher, Uhr
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: Pydantic-Nachrichten mit Pflichtfeldern; Streams mit Consumer Groups, XACK nach
   Validierung, XAUTOCLAIM; SQLite mit allen 9 Tabellen; Uhr mit `TIME_FACTOR`; Tests dazu.
 - Nachweis: `tests/test_bus_store.py`; Suite zusätzlich gegen echtes Redis: `make test-int` (115 bestanden, Stand nach Nacharbeit).
 
 ### T12 Agenten-Basisklasse
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: Ablauf lesen → Heartbeat → Idempotenz → bearbeiten → validieren → speichern →
   Ereignis → ack; Retry mit Backoff und Jitter (max. 3), danach Dead-Letter mit Grund;
   sauberes Herunterfahren; Tests für Dublette, Absturz vor ack, Dead-Letter.
 - Nachweis: `tests/test_agent.py` (Dublette, Wiederholung, Dead Letter, Absturz vor ack, Absturz nach Speichern, Drosselung, Zurückstellen).
 
 ### T13 llm.call mit Mock
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: einziger SDK-Import im Projekt; Kosten- und Rate-Abfrage; Prompt Caching;
   Ausgabe per Tool-Schema, Pydantic-validiert; vollständiges Logging nach `llm_calls`;
   Circuit Breaker pro Modell; `LLM_MODE=mock` deterministisch; kein temperature/top_p/top_k (Test).
 - Nachweis: `tests/test_llm.py`, `tests/test_regeln.py`. Live-Pfad nur gegen eine Attrappe getestet, NICHT gegen die echte API (kein Key vorhanden) – siehe A03.
 
 ### T14 Playbook-Engine und Registry
-- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: Schema; Startvalidierung gegen Schema und Registry (Fehler verhindert Start, Test);
   Zustandsmaschine in SQLite; on_fail/on_reject/on_timeout; Registry mit allen 40 Zeilen;
   40 lauffähige Stubs.
 - Nachweis: `tests/test_playbook.py`, `tests/test_netzwerk.py`. 38 von 40 Agenten laufen als Stub (gekennzeichnet); echte Grundformen: watchdog, gen-ueberweisung-diktat.
 
 ### T15 Watchdog-Grundform und Abnahme Phase 1
-- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: Nacharbeit erledigt (Befunde aus T16/T17), Nachprüfung durch B01/B02 offen
+- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
 - Akzeptanz: EIN Überweisungsfall läuft im Mock Ende-zu-Ende über sein Playbook; ein beendeter
   Agent wird neu gestartet, seine Nachricht geht nicht verloren (automatisierter Test).
 - Nachweis: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende` und `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`. Zusätzlich von Hand im laufenden Compose-Netz: Agent per `kill` beendet → Watchdog-Neustart nach 8,1 s; Prozess per `crash` beendet → Docker-Neustart; danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`). Nach der Nacharbeit zweimal wiederholt (2026-12-17, `CASES_PER_HOUR=3600 make mock`), zweiter Lauf: 10 von 10 Diensten gesund, 40 Lebenszeichen; Watchdog nach `kill` zurück nach 16,7 s, `ueb-parser` nach 7,6 s; Prozess `eingang` nach `crash` von Docker neu gestartet (RestartCount 0 → 1 laut `docker inspect`); 31 Fälle abgeschlossen mit je genau 8 Schritten, 0 doppelte Schritte, 0 Fälle ohne Zustand, 0 Dead Letter, kein Traceback in den Logs.
 
 ### T16 Prüfung Kern
-- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: Prüfung erledigt; Behebung durch B00, Nachprüfung offen
+- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: Nachprüfung erledigt (2026-12-17); neue Befunde behoben, zweite Nachprüfung der Behebung steht aus
 - Akzeptanz: Befundliste zu Bus, Basisklasse, Idempotenz, DLQ; Versuch, Verlust oder Dublette zu erzeugen.
 - Ergebnis: 14 Befunde, 2 zugesagte Garantien per Test widerlegt (B01-1 Nachrichtenverlust, B01-5 grundloser Dead Letter). Gehalten haben: Idempotenz je (Fall, Schritt), Absturz vor ack, Absturz nach Speichern, Dead Letter nach 3 Versuchen, Live-Lauf mit 141 Fällen ohne Verlust.
 - Regressionstests: `tests/test_haertung.py` (Testname trägt die Befundnummer).
@@ -135,12 +115,26 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 | B01-11 | Agenten-Streams wuchsen unbegrenzt | behoben für Agenten-Streams (Löschen nach ack; live: Länge 0). **Offen:** `stream:events` wird nicht gekürzt (957 Einträge nach 2 min bei hoher Last) → mit Dashboard/Audit in Phase 2 klären, wer nachlesen muss |
 | B01-12 | SQLite `busy_timeout` länger als die Frist für Lebenszeichen | behoben (5 s) |
 | B01-13 | Ein defektes Agentenmodul riss die ganze Gruppe mit | behoben (Agent wird als „ausgefallen“ geführt), Test |
-| B01-14 | Generator: Zähler und Zufallsfolge beginnen nach Neustart von vorn | **offen**, gehört zu T28 (B11) |
+| B01-14 | Generator: Zähler und Zufallsfolge beginnen nach Neustart von vorn | behoben in der Generator-Basis (Zähler in Redis, Zufall je Seed/Name/Index), Tests `tests/fallstrom/test_takt.py`; Prüfung durch B13 |
+
+**Nachprüfung durch B01 (2026-12-17, Bericht und Tests: `docs/pruefung/phase1-nach/b01/`).** Die Behebung von
+B01-1 bis B01-13 hält (22 Tests grün), dazu 6 neue Befunde, alle Folgefehler der Behebung. Der Lead hat sie
+behoben; die 28 Prüfertests laufen seitdem als Regressionstests in der Suite (`tests/nachpruefung/test_b01_nach.py`,
+28 bestanden). Die Behebung selbst ist noch nicht unabhängig nachgeprüft.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| B01-N1 | mittel | Eintrag im alten Format in `bus:delayed` ließ jeden Takt der Engine scheitern (keine Fristen, kein Lebenszeichen) | behoben: Altformat wird gelesen, Unlesbares nach `bus:delayed:unlesbar` gelegt, Takt fängt Fehler der Freigabe ab |
+| B01-N2 | mittel | In `tick()` hängender Watchdog wurde nicht neu gestartet (`busy_since` nur bei Nachrichten gesetzt) | behoben: auch der Takt setzt `busy_since` |
+| B01-N3 | niedrig | Drosselung länger als die Übernahmefrist → zweites Replikat übernimmt, doppelter Modellaufruf | behoben: wartender Agent hält seine Nachricht (`Bus.touch`) |
+| B01-N4 | mittel | Supervisor wartete ohne Frist auf einen Agenten, der den Abbruch schluckt; ganze Gruppe stand | behoben: Frist 1 s (`cancel_grace_s`), Task wird aufgegeben. Folge: Die aufgegebene Task kann noch zu Ende laufen, doppelte Arbeit fängt die Idempotenz ab |
+| B01-N5 | niedrig | Nachholen verwaister Fälle veröffentlichte bei jedem Takt ein weiteres `case.created` | behoben: höchstens einmal je 60 s und Fall |
+| B01-N6 | niedrig | Gescheiterter Neustart wurde als `agent.restarted` gemeldet | behoben: stattdessen `ops.alert` „neustart-gescheitert“ |
 
 ### T17 Prüfung Ablauf
-- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: Prüfung erledigt; Behebung durch B00, Nachprüfung offen
+- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: Nachprüfung erledigt (2026-12-17); neue Befunde behoben bis auf B02-N6, zweite Nachprüfung der Behebung steht aus
 - Akzeptanz: Befundliste zu Schema, Engine, `llm.call`.
-- Ergebnis: 24 Befunde. Gegenprobe mit den 24 Originaltests des Prüfers nach der Behebung: 14 bestehen, 9 schlagen fehl, 1 hängt. Durchsicht der 10 durch B00 (nicht unabhängig, daher Nachprüfung nötig): In allen 10 Fällen prüft der Test die alte Form, nicht die Eigenschaft – z. B. erwartet er ein Tag `</fall_daten>`, das es wegen der Zufallskennung nicht mehr gibt, oder dass ein ungültiges Playbook geladen wird, das jetzt beim Start abgelehnt wird. Der hängende Test ruft die Fristenprüfung innerhalb der neuen Sperre auf (im Betrieb läuft sie in einer eigenen Task und wartet).
+- Ergebnis: 24 Befunde. Gegenprobe mit den 24 Originaltests des Prüfers nach der Behebung: 14 bestehen, 9 schlagen fehl, 1 hängt (Zahl von B02 korrigiert, siehe unten). Durchsicht der 10 durch B00 (nicht unabhängig, daher Nachprüfung nötig): In allen 10 Fällen prüft der Test die alte Form, nicht die Eigenschaft – z. B. erwartet er ein Tag `</fall_daten>`, das es wegen der Zufallskennung nicht mehr gibt, oder dass ein ungültiges Playbook geladen wird, das jetzt beim Start abgelehnt wird. Der hängende Test ruft die Fristenprüfung innerhalb der neuen Sperre auf (im Betrieb läuft sie in einer eigenen Task und wartet).
 
 | Nr. | Befund | Stand |
 |---|---|---|
@@ -168,6 +162,29 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 | B02-22 | Zwei widersprüchliche Ergebnis-Aufrufe: der erste gewann still | behoben (beide abgelehnt, eine Nachfrage), Test |
 | B02-23 | Mock-Modellnamen sahen wie echte IDs aus | behoben (neutrale Namen) |
 | B02-24 | Preisstufe über 100K Prompt-Tokens fehlte | behoben |
+
+**Nachprüfung durch B02 (2026-12-17, Bericht und Tests: `docs/pruefung/phase1-nach/b02/`).** Korrektur der Zahl
+oben: Die Gegenprobe ergibt 15 bestanden, 8 rot, 1 hängt (nicht 14/9/1). B02 hat die 9 Tests gegen die heutige
+Form neu formuliert (27 Fälle) und 72 Stichproben ergänzt: alle grün. Dazu 9 neue Befunde (14 rote Tests, mit
+echtem Redis 15). Nach der Behebung durch den Lead: `1 failed, 112 passed, 1 skipped` mit dem Befehl aus dem
+README des Prüfers. Der eine rote Test (`test_a6_*`) ersetzt `Limits.reserve` durch eine Attrappe ohne den
+neuen Parameter `key` und scheitert daran (TypeError), nicht an der geprüften Eigenschaft; übersprungen ist N6
+(braucht echtes Redis). Die Tests der neuen Befunde laufen in der Suite (`tests/nachpruefung/test_b02_nach_befunde.py`).
+Die Behebung ist noch nicht unabhängig nachgeprüft.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| B02-N1 | hoch | Freigabe-Queue: ein Eintrag je Fall für immer; spätere Freigabe oder Eskalation erzeugte keinen neuen | behoben: mehrere Einträge je Fall, höchstens ein offener (Teilindex), Migration alter Datenbanken; die Engine schließt den offenen Eintrag bei der Entscheidung. **Folge fürs Dashboard:** Abfrage „Eintrag zum Fall“ muss den neuesten nehmen → Auftrag an B14 |
+| B02-N2 | hoch | „freigegeben“ auf eine Engine-Eskalation schloss den Fall ohne Restschritte ab oder verdeckte eine Kritiker-Ablehnung | behoben: ohne Playbook bleibt der Fall eskaliert (nur Abbruch möglich); nie angelaufener Fall startet; bei geändertem Playbook läuft der aktuelle Schritt unter der neuen Version neu; der Anlass nennt Ausgang und Notiz des Schritts |
+| B02-N3 | hoch | Vorübergehender Redis-Fehler: Ereignis bestätigt, Fall hing für immer | behoben: bis zu 4 Versuche, danach bleibt das Ereignis unbestätigt und die Engine endet (Docker startet sie neu, Ereignis wird erneut zugestellt) |
+| B02-N4 | hoch | Negativer Budgetzähler nach Tageswechsel oder Zählerverlust → LLM-Stopp für den Tag | behoben: Abrechnung auf dem Tag der Reservierung (auch B07-K1), Zähler wird nie negativ |
+| B02-N5 | mittel | Reservierung in Höhe von `max_tokens`: Stopp bei rund 94 %, kleine Budgets unbenutzbar | behoben mit Preis: Ein einzelner Aufruf darf laufen, solange das Budget nicht erreicht und keine Reservierung offen ist. **Das Tagesbudget kann dadurch um höchstens die Obergrenze eines Aufrufs überzogen werden** → README „Grenzen“ |
+| B02-N6 | mittel | Reservierung überlebt einen hart beendeten Prozess (0,32 USD je Absturz bis zum Tageswechsel) | **offen.** Bräuchte Reservierungen mit Ablaufzeit; der Zähler wird dadurch zu hoch, nie zu niedrig (fail-closed). Der Abgleich des Kosten-Wächters aus `llm_calls` (T24) macht die Abweichung sichtbar |
+| B02-N7 | mittel | Mock nahm Ausgabemodelle an, die der Live-Pfad ablehnt | behoben: `strict_schema` läuft in beiden Pfaden vor dem Aufruf |
+| B02-N8 | mittel | Unlesbarer Eintrag in `bus:delayed` legte Fristen und Lebenszeichen lahm | behoben, wie B01-N1 |
+| B02-N9 | niedrig | Halb offener Breaker: Probeaufruf mit ungültiger Ausgabe sperrte 30 s | behoben: ungültige Ausgabe gilt als Antwort der API (Breaker schließt); Probeplatz wird in jedem Fall zurückgegeben (auch B07-K2) |
+
+Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Obergrenze (gehört zu T62).
 
 ## Phase 2 – Breite (parallel)
 
@@ -339,8 +356,29 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
     nicht von mir aufgeräumt.
 
 ### T23 Prüfung Wissen
-- Besitzer: B06 · Abhängig von: T20–T22 · Status: offen
-- Befunde: –
+- Besitzer: B06 · Abhängig von: T20–T22 · Status: Prüfung erledigt (Zustimmung mit Auflagen), Nacharbeit durch B03/B04/B05 zusammengeführt; Nachprüfung der Nacharbeit durch einen Prüfer steht aus
+- Bericht und Tests: `docs/pruefung/phase2/b06/` (177 Tests, Mutationsprobe `mutationen.sh`).
+- Am Prüftag: `14 failed, 163 passed`; Mutationsprobe 25 Mutationen, 16 bemerkt, 9 nicht bemerkt.
+- Nach der Nacharbeit (Lead, 2026-12-17, Befehl aus dem README des Prüfers): `3 failed, 174 passed`. Die drei roten:
+  - `test_jede_fachrichtung_erreichbar_und_jede_region_besetzt`: Region „Mitte“ ohne Standort – laut Vertragsnachtrag gewollt (Fall „kein Standort in der Wunschregion“).
+  - `test_gemeldete_wortzahlen`: vergleicht mit den Wortzahlen vor der Nacharbeit; die Texte sind seitdem länger (alle unter der Grenze von 600).
+  - `test_regeltext_und_tool_zu_nicht_gefundenem_code_stimmen_ueberein`: sucht den alten Wortlaut eines Satzes in `abrechnung.md`; der Satz ist umformuliert, das Tool-Verhalten nicht nachgemessen vom Lead über diesen Test hinaus.
+- **Ungeprüft:** Die Mutationsprobe wurde nach der Nacharbeit nicht wiederholt.
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| B06-1 | `diagnose_pruefen` ließ nicht hinterlegte Codes mit passendem Wortanfang gelten | behoben (B04): nur hinterlegte Codes, gleich Präfix oder Präfix + „.“; Tests `test_b06_1_*` |
+| B06-2 | Regeltext Abrechnung passte nicht zu Tools und Vertrag (unbekannte Codes, Fehlerzustand, Behandlungstag, Alter, Doppelabrechnung) | behoben (B05) |
+| B06-3 | Namensvergleich mit `casefold` nahm Unicode-Verwechslungszeichen an | behoben (B04): zeichengenau. Folge: „ß“ ist nicht „ss“, zerlegte Unicode-Formen werden nicht gefunden |
+| B06-4 | ICD-Bezeichnungen zu nah am amtlichen Wortlaut | behoben (B03): alle 55 neu formuliert, beginnen mit „Beispiel: “; `build` setzt das durch. Kein Abgleich mit dem amtlichen Verzeichnis (Annahme A08) |
+| B06-5 | DDL nicht gegen den Vertrag getestet; Inhaltsregeln ohne Test | behoben (B03): wörtlicher Vergleich, 23 Fälle |
+| B06-6 | Synthetik-Regel für Standorte nur Konvention | behoben (B03): Konstanten, `build` setzt durch, Test |
+| B06-7 | Arztbrief: Code galt ohne Abgleich der Bezeichnung; Eingang: Standortregel fehlte | behoben (B05) |
+| B06-8 | Leitplanken der Regeltexte sind nur per Stichwort geprüft | **offen bis T51** (Regel-Audit) und Eval |
+| B06-9 | Eigene Regelsetzungen nicht als Annahmen ausgewiesen | behoben (B03, B05): in den Blöcken T20/T22 |
+| B06-10 | Dubletten zählten gegen die Listengrenze | behoben (B04). Zusätzlich Rohgrenze 10 000 Einträge (vom Lead bestätigt) |
+
+Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.json` ab (Hinweis B03) → Auftrag an B13, das zu prüfen.
 
 ### T24 Kosten-Wächter und Rate-Limiter
 - Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: in Prüfung (2026-12-17, wartet auf B09)
@@ -979,6 +1017,9 @@ wäre. Geprüfte Annahmen wandern mit Nachweis ins Entscheidungslog oder werden 
 | A05 | 2026-12-17 | B00 | Fachregeln (EBM-Ausschlüsse, Alters-/Geschlechtsbezug, Diagnosepflicht, KIM-Ablauf, Überweisungsfristen) sind bewusst vereinfachte Beispiele ohne Anspruch auf fachliche Richtigkeit | T20–T22, T42, T45, T46 | nicht prüfbar im Projektrahmen; wird in der README unter „Grenzen“ offengelegt | Annahme bleibt |
 | A06 | 2026-12-17 | B00 | `effort` und Thinking verhalten sich live so, dass 16000 `max_tokens` für ein strukturiertes Ergebnis reichen | T13 | Live-Stichprobe mit Key; `stop_reason` und Tokenverbrauch im Log prüfen | offen (kein echter API-Aufruf bisher) |
 | A07 | 2026-12-17 | B00 | Redis behält den Budgetzähler über den Tag (Compose-Volume). Geht er verloren, beginnt er bei 0, obwohl `llm_calls` die Kosten kennt | T24 | Auftrag an B07: Zähler beim Start aus `llm_calls` abgleichen, Test | offen |
+| A08 | 2026-12-17 | B03 | Die ICD-Codes des Beispielauszugs sehen aus wie echte Codes; Bezeichnungen sind selbst formuliert und nicht mit dem amtlichen Verzeichnis abgeglichen. EBM-Ziffern und alle Regeln dazu sind erfunden | T20 | nicht prüfbar im Projektrahmen; README „Grenzen“ | Annahme bleibt |
+| A09 | 2026-12-17 | B05 | Die Regeltexte (je unter 600 Wörter) erreichen live die Mindestlänge für Prompt Caching nicht sicher; ob der Cache greift, ist ungemessen | T22 | Live-Stichprobe: `cache_read_tokens` in `llm_calls` | offen (kein echter API-Aufruf bisher) |
+| A10 | 2026-12-17 | B00 | Weitere Annahmen der Build-Agenten stehen in ihren Blöcken (T20–T32, jeweils „Annahmen“); sie betreffen Regelsetzungen des Beispielsystems und Verteilungen der Generatoren | T20–T32 | Prüfer je Strang, Eval in Phase 4 | offen |
 
 ## Wünsche an den Lead
 
