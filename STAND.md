@@ -18,7 +18,9 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   nur „Bescheid geben“ verlangt; der Lead schickt die Meldung zusammen mit dem Bericht zu Phase 3.
 - Der Auftraggeber leert den Gesprächsverlauf zwischendurch. Dieser Abschnitt ist deshalb die einzige Übergabe: Wer neu
   einsteigt, liest hier, was läuft, und sieht unter `docs/pruefung/phase2/<prüfer>/nachpruefung.md` nach, welche
-  Nachprüfung schon einen Bericht hat. Fehlt ein Bericht, wird diese Nachprüfung neu gestartet.
+  Nachprüfung schon einen Bericht hat. Die Nachprüfer schreiben in eigenen Worktrees: zuerst dort nachsehen
+  (`git worktree list`, Branches mit Commits nach `711731f`), dann zusammenführen. Fehlt ein Bericht auch dort,
+  wird diese Nachprüfung neu gestartet.
 - Nachprüfung, Stand: gestartet 2026-12-17 mit vier neuen Prüfern (NP-Wissen, NP-Betrieb, NP-Fallstrom, NP-Dashboard),
   Ausgangsstand `2d4c00f`. Ergebnisse stehen in den Blöcken T23, T26, T30, T33, sobald sie da sind.
 
