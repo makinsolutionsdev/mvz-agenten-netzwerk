@@ -1,7 +1,9 @@
 # Abrechnung: Prüfung eines Behandlungsfalls im Quartal. Korrekturen sind Vorschläge; ein Mensch gibt frei.
 # Kein Prüfschritt bricht den Ablauf ab: Jeder liefert ok und seine Funde (Vertrag Phase 3, 3.4).
+# Version 2 (Befund B28-7, Entscheidung des Leads): Der Kritiker steht nach dem Bericht und vor den
+# Quartalssummen, damit er den Bericht sieht, der einem Menschen zur Freigabe vorliegt.
 name: abrechnung_quartal
-version: 1
+version: 2
 description: Abrechnungsfall gegen den Beispielauszug prüfen, Korrekturen vorschlagen, Bericht, Quartalssummen.
 trigger: case.type == "abrechnung"
 human_review: true
@@ -14,7 +16,7 @@ steps:
   - agent: abr-ausschluesse
   - agent: abr-alters-geschlecht
   - agent: abr-korrektur-vorschlag
+  - agent: abr-bericht
   - agent: krit-abrechnung
     on_reject: { action: eskalation, grund: Kritiker widerspricht }
-  - agent: abr-bericht
   - agent: abr-quartals-aggregator

@@ -7,8 +7,15 @@ Schritt im Playbook (`handle`):
   Redis im Hash `abr:quartal:<quartal>` auf (`faelle`, `zeilen`, `fehler_gesamt`, je Fehlerart ein Feld).
 - Jeder Fall zählt genau einmal, auch wenn die Nachricht doppelt zugestellt wird: Fallkennung merken und
   Summen erhöhen geschehen in einem Lua-Skript, also zusammen oder gar nicht.
-- Liefert `quartal`, `faelle`, `fehler_je_art` (Stand nach diesem Fall). Fehlt das Quartal oder der
-  Bericht, ist das Ergebnis `fail` (fachlich nicht erfüllt); gezählt wird dann nichts.
+- Liefert `quartal`, `faelle`, `fehler_je_art` (Stand nach diesem Fall). Fehlt der Bericht oder ist das
+  Quartal ungültig, ist das Ergebnis `fail` (fachlich nicht erfüllt) mit dem Grund in `note`; gezählt wird
+  dann nichts, und das Quartal kommt nicht in den Index. Das Quartal stammt aus dem Fall und ist nicht
+  vertrauenswürdig: Es zählt nur in der Form `JJJJ-Qn` mit ASCII-Ziffern, Jahr 2000–2099 und Q1–Q4
+  (`quartal_teile` in `_hilfen.py`).
+- Die Summen zählen **vor der Freigabe**: Der Schritt läuft im Playbook vor der Entscheidung eines
+  Menschen. Fälle, die später abgelehnt werden, bleiben in den Summen (Grenze, steht in STAND). Fälle,
+  deren Prüfung unvollständig war (`abr-bericht.pruefung_vollstaendig` ist nicht true), zählen in `faelle`
+  mit und werden zusätzlich in `faelle_unvollstaendig` geführt.
 
 Quartalsabschluss (`tick`), auf der simulierten Uhr:
 - Fällig ist der Abschluss eines Leistungsquartals, sobald das darauf folgende Quartal zu Ende ist
@@ -22,6 +29,10 @@ Quartalsabschluss (`tick`), auf der simulierten Uhr:
   (WATCH auf Marke und Summen). Entweder geschieht beides oder nichts.
 - Abgeschlossen werden nur Quartale, zu denen mindestens ein Fall gezählt wurde. Fälle, die nach dem
   Abschluss eintreffen, werden weiter gezählt und zusätzlich im Feld `nach_abschluss` ausgewiesen.
+- `tick` behandelt jedes Quartal des Index einzeln. Ein Eintrag, der sich nicht lesen lässt (ungültiger
+  Schlüssel aus einem älteren Stand, Summen mit unlesbaren Werten), wird mit einem Logeintrag
+  übersprungen und hält kein anderes Quartal auf. Fehler der Verbindung zu Redis werden nicht
+  verschluckt: Sie beenden den Takt, der nächste Takt versucht es erneut.
 
 Die Summen sind Zählwerte über Befunde des Beispielsystems, keine Abrechnung gegenüber einer Kasse.
 """
@@ -29,14 +40,15 @@ Die Summen sind Zählwerte über Befunde des Beispielsystems, keine Abrechnung g
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from redis.exceptions import WatchError
+from redis.exceptions import ResponseError, WatchError
 
-from src.agents.abrechnung._hilfen_b23 import ARTEN, JeArt, Kennzahlen, quartal_teile
+from src.agents.abrechnung._hilfen import ARTEN, JeArt, Kennzahlen, quartal_teile
 from src.core import messages as m
 from src.core.agent import Agent
 from src.core.bus import EVENTS, EVENTS_MAXLEN
@@ -46,6 +58,13 @@ AGENT_NAME = "abr-quartals-aggregator"
 QUELLE = "abr-bericht"
 INDEX_KEY = "abr:quartale"  # Menge der Quartale, zu denen es Summen gibt
 ABSCHLUSS_VERSATZ_QUARTALE = 1
+FELD_UNVOLLSTAENDIG = "faelle_unvollstaendig"
+HINWEIS_ZAEHLUNG = (
+    "Zählwerte des Beispielsystems vor der Freigabe: Über die Fälle hat noch kein Mensch entschieden, "
+    "später abgelehnte Fälle sind enthalten; kein Versand an eine Kasse"
+)
+
+log = logging.getLogger("agent")
 
 
 def summen_key(quartal: str) -> str:
@@ -61,7 +80,8 @@ def abschluss_key(quartal: str) -> str:
 
 
 # KEYS: Summen, gezählte Fälle, Index, Abschlussmarke. ARGV: Fallkennung, Quartal, Zeilen, Funde gesamt,
-# danach je Fehlerart die Anzahl in der Reihenfolge von ARTEN. Rückgabe 1 = gezählt, 0 = war schon gezählt.
+# danach Paare aus Feld und Anzahl (je Fehlerart, zuletzt faelle_unvollstaendig mit 0 oder 1).
+# Rückgabe 1 = gezählt, 0 = war schon gezählt.
 _ZAEHLEN_LUA = """
 if redis.call('SADD', KEYS[2], ARGV[1]) == 0 then return 0 end
 redis.call('SADD', KEYS[3], ARGV[2])
@@ -85,8 +105,10 @@ class Ergebnis(BaseModel):
     fehler_je_art: JeArt
     zeilen: int = Field(ge=0)
     fehler_gesamt: int = Field(ge=0)
+    faelle_unvollstaendig: int = Field(default=0, ge=0)
     gezaehlt: bool
     abgeschlossen: bool
+    hinweis: str = HINWEIS_ZAEHLUNG
 
 
 def _s(wert: Any) -> str:
@@ -110,15 +132,24 @@ def summen_lesen(roh: dict[Any, Any]) -> dict[str, Any]:
     }
 
 
-def faellig_ab(quartal: str, versatz: int = ABSCHLUSS_VERSATZ_QUARTALE) -> float | None:
+def unvollstaendig_lesen(roh: dict[Any, Any]) -> int:
+    """Zahl der Fälle im Quartal, deren Prüfung unvollständig war. Eigenes Feld neben den Summen."""
+    return _zahlen(roh).get(FELD_UNVOLLSTAENDIG, 0)
+
+
+def faellig_ab(quartal: Any, versatz: int = ABSCHLUSS_VERSATZ_QUARTALE) -> float | None:
     """Simulierter Zeitpunkt, ab dem der Abschluss fällig ist: Ende des Leistungsquartals plus `versatz`
-    ganze Quartale. '2025-Q4' mit Versatz 1 → 2026-04-01T00:00 UTC. Ungültiges Quartal → None."""
+    ganze Quartale. '2025-Q4' mit Versatz 1 → 2026-04-01T00:00 UTC. Ungültiges Quartal oder ein Datum
+    außerhalb des Kalenders → None; die Funktion löst keine Ausnahme aus."""
     teile = quartal_teile(quartal)
     if teile is None:
         return None
     jahr, nummer = teile
     index = jahr * 4 + (nummer - 1) + 1 + max(0, versatz)  # erstes Quartal, das nicht mehr dazugehört
-    return datetime(index // 4, 3 * (index % 4) + 1, 1, tzinfo=UTC).timestamp()
+    try:
+        return datetime(index // 4, 3 * (index % 4) + 1, 1, tzinfo=UTC).timestamp()
+    except (ValueError, OverflowError):
+        return None
 
 
 class AbrQuartalsAggregator(Agent):
@@ -126,13 +157,18 @@ class AbrQuartalsAggregator(Agent):
     tick_interval_s: ClassVar[float] = 2.0
     versatz_quartale: ClassVar[int] = ABSCHLUSS_VERSATZ_QUARTALE
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._unlesbar: set[tuple[str, str]] = set()
+
     # -- Schritt im Playbook -----------------------------------------------------------------
     async def handle(self, task: Task) -> StepResult:
-        payload = self.case(task)["payload"]
-        quartal = payload.get("quartal")
-        if quartal_teile(quartal) is None:
-            return self._nicht_gezaehlt("", "Quartal fehlt oder hat nicht die Form JJJJ-Qn")
-        quartal = quartal.strip()
+        payload = self.case(task).get("payload")
+        quartal = payload.get("quartal") if isinstance(payload, dict) else None
+        if quartal_teile(quartal) is None:  # streng: ASCII-Ziffern, plausibles Jahr, Q1–Q4
+            return self._nicht_gezaehlt(
+                "", "Quartal fehlt oder ist ungültig (erwartet JJJJ-Qn, Jahr 2000–2099): Fall nicht gezählt"
+            )
         bericht = self.results(task).get(QUELLE)
         try:
             kennzahlen = Kennzahlen.model_validate(
@@ -145,6 +181,8 @@ class AbrQuartalsAggregator(Agent):
         argv: list[Any] = [task.case_id, quartal, kennzahlen.zeilen, kennzahlen.fehler_gesamt]
         for art in ARTEN:
             argv += [f"art:{art}", je_art[art]]
+        # Vorsichtig: Nur ein Bericht, der die Prüfung ausdrücklich als vollständig meldet, zählt so.
+        argv += [FELD_UNVOLLSTAENDIG, 0 if bericht.get("pruefung_vollstaendig") is True else 1]
         redis = self.ctx.redis
         gezaehlt = await redis.eval(
             _ZAEHLEN_LUA,
@@ -155,7 +193,8 @@ class AbrQuartalsAggregator(Agent):
             abschluss_key(quartal),
             *argv,
         )
-        summen = summen_lesen(await redis.hgetall(summen_key(quartal)))
+        roh = await redis.hgetall(summen_key(quartal))
+        summen = summen_lesen(roh)
         abgeschlossen = bool(await redis.exists(abschluss_key(quartal)))
         data = {
             "quartal": quartal,
@@ -163,8 +202,10 @@ class AbrQuartalsAggregator(Agent):
             "fehler_je_art": summen["fehler_je_art"],
             "zeilen": summen["zeilen"],
             "fehler_gesamt": summen["fehler_gesamt"],
+            "faelle_unvollstaendig": unvollstaendig_lesen(roh),
             "gezaehlt": bool(int(gezaehlt)),
             "abgeschlossen": abgeschlossen,
+            "hinweis": HINWEIS_ZAEHLUNG,
         }
         note = f"{quartal}: {summen['faelle']} Fall/Fälle gezählt"
         if abgeschlossen:
@@ -178,18 +219,43 @@ class AbrQuartalsAggregator(Agent):
             "fehler_je_art": dict.fromkeys(ARTEN, 0),
             "zeilen": 0,
             "fehler_gesamt": 0,
+            "faelle_unvollstaendig": 0,
             "gezaehlt": False,
             "abgeschlossen": False,
+            "hinweis": HINWEIS_ZAEHLUNG,
         }
         return StepResult(outcome="fail", data=data, note=grund)
 
     # -- Quartalsabschluss -------------------------------------------------------------------
     async def tick(self) -> None:
         now = self.ctx.clock.now()
-        for quartal in sorted(_s(q) for q in await self.ctx.redis.smembers(INDEX_KEY)):
-            ab = faellig_ab(quartal, self.versatz_quartale)
-            if ab is not None and now >= ab:
-                await self.abschliessen(quartal, now)
+        eintraege = await self.ctx.redis.smembers(INDEX_KEY)
+        for roh in sorted(eintraege, key=repr):
+            # Jedes Quartal für sich: Ein unlesbarer Eintrag hält die anderen nicht auf.
+            try:
+                quartal = _s(roh)
+                ab = faellig_ab(quartal, self.versatz_quartale)
+                if ab is None:
+                    self._melde_unlesbar(roh, "kein gültiges Quartal")
+                    continue
+                if now >= ab:
+                    await self.abschliessen(quartal, now)
+            except (
+                ValueError,
+                TypeError,
+                ArithmeticError,
+                LookupError,
+                ValidationError,
+                ResponseError,
+            ) as exc:
+                self._melde_unlesbar(roh, type(exc).__name__)
+
+    def _melde_unlesbar(self, eintrag: Any, grund: str) -> None:
+        """Logeintrag je Eintrag und Grund einmal je Instanz, damit der Takt das Log nicht füllt."""
+        schluessel = (repr(eintrag)[:80], grund)
+        if schluessel not in self._unlesbar:
+            self._unlesbar.add(schluessel)
+            log.warning("%s: Eintrag %s im Quartalsindex übersprungen (%s)", self.name, schluessel[0], grund)
 
     async def abschliessen(self, quartal: str, now_sim: float) -> bool:
         """Schreibt Marke und Ereignis in einer Transaktion. True nur für den Aufruf, der abschließt;
@@ -202,7 +268,8 @@ class AbrQuartalsAggregator(Agent):
             if await pipe.exists(marke):
                 await pipe.unwatch()
                 return False
-            summen = summen_lesen(await pipe.hgetall(summen_k))
+            roh = await pipe.hgetall(summen_k)
+            summen = summen_lesen(roh)
             if summen["faelle"] == 0:
                 await pipe.unwatch()
                 return False
@@ -211,11 +278,13 @@ class AbrQuartalsAggregator(Agent):
                 "quartal": quartal,
                 "faelle": summen["faelle"],
                 "faelle_mit_fehler": summen["faelle_mit_fehler"],
+                "faelle_unvollstaendig": unvollstaendig_lesen(roh),
                 "zeilen": summen["zeilen"],
                 "fehler_gesamt": summen["fehler_gesamt"],
                 "fehler_je_art": summen["fehler_je_art"],
                 "abgeschlossen_sim": self.ctx.clock.iso(now_sim),
-                "hinweis": "Zählwerte des Beispielsystems; kein Versand an eine Kasse",
+                "stand": "vor_freigabe",
+                "hinweis": HINWEIS_ZAEHLUNG,
             }
             event = Event(
                 case_id="",

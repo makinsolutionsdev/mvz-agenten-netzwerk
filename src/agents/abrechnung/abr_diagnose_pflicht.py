@@ -3,8 +3,10 @@
 Regel (im Code, über `diagnose_pruefen` je Ziffer mit den Diagnosecodes des Falls): Meldet das Tool
 `pflicht=true` und `erfuellt=false`, ist das ein Fund `diagnose_fehlt`. Es zählen nur Diagnosecodes, die
 in der Wissensbasis hinterlegt sind (Vertrag Phase 2, Nachtrag zu 1.3). Eine unbekannte Ziffer wird nicht
-geprüft und unter `nicht_pruefbar` genannt; die übrigen Ziffern werden trotzdem geprüft. Der Agent schlägt
-keine Diagnose vor. Das Modell formuliert nur die Begründung (`_hilfen_b22.py`).
+geprüft und unter `nicht_gefunden` genannt (der Fund dazu kommt von `abr-ebm-pruefer`); die übrigen Ziffern
+werden trotzdem geprüft, auch die aus Zeilen mit ungültigem Datum oder ungültiger Anzahl. Eine Diagnose,
+die keine Codeform hat, wird nicht berücksichtigt und steht mit ihrer Nummer in `nicht_pruefbar`. Der Agent
+schlägt keine Diagnose vor. Das Modell formuliert nur die Begründung (`_hilfen.py`).
 Vereinfachtes Beispiel, keine amtliche Regel, keine medizinische Bewertung.
 """
 
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.agents.abrechnung._hilfen_b22 import AbrPruefer, Fall, Pruefung, Treffer, mock_antwort
+from src.agents.abrechnung._hilfen import Abrechnung, AbrPruefer, Pruefung, Treffer, mock_antwort
 from src.core.llm import LLMRequest, register_mock
 from src.knowledge.tools import diagnose_pruefen
 
@@ -21,14 +23,15 @@ ART = "diagnose_fehlt"
 TOOL = "diagnose_pruefen"
 
 
-def pruefe_diagnosen(fall: Fall) -> Pruefung:
+def pruefe_diagnosen(fall: Abrechnung) -> Pruefung:
     pruefung = Pruefung()
-    for ziffer in fall.ziffern():
+    for ziffer in fall.alle_ziffern():
         ergebnis = diagnose_pruefen(ziffer, list(fall.diagnosen))
-        if not pruefung.tool(TOOL, {"ebm_code": ziffer, "icd_codes": list(fall.diagnosen)}, ergebnis):
+        eingabe = {"ebm_code": ziffer, "icd_codes": list(fall.diagnosen)}
+        if not pruefung.tool(TOOL, eingabe, ergebnis, [ziffer]):
             continue
         if not ergebnis["gefunden"]:
-            pruefung.nicht_pruefbar.append(f"Ziffer {ziffer} unbekannt: Diagnosepflicht nicht geprüft")
+            pruefung.nicht_gefunden.append(ziffer)
             continue
         if ergebnis["pflicht"] and not ergebnis["erfuellt"]:
             pruefung.treffer.append(

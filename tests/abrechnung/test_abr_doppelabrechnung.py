@@ -79,13 +79,16 @@ async def test_unbekannte_ziffer_wird_nicht_geprueft_und_bricht_nichts_ab(ctx):
         fall([zeile("99001", TAG1), zeile("99001", TAG1), zeile("91000", TAG1), zeile("91000", TAG2)]),
     )
     assert funde(ergebnis) == [(ART, ("91000",))]
-    assert ergebnis.data["nicht_pruefbar"] == ["Ziffer 99001 unbekannt: Doppelabrechnung nicht geprüft"]
+    assert ergebnis.data["nicht_gefunden"] == ["99001"] and ergebnis.data["nicht_pruefbar"] == []
 
 
 async def test_ungueltige_anzahl_wird_gemeldet(ctx):
     ergebnis = await laufe(ctx, NAME, fall([zeile("91000", TAG1), zeile("91000", TAG2, "viele")]))
     assert ergebnis.data["fehler"] == []
-    assert ergebnis.data["nicht_pruefbar"] == ["Zeile 2: Anzahl ungültig, nicht geprüft"]
+    # B27-1: gleiche Form bei allen Prüfern, die Ziffer der Zeile ist genannt
+    assert ergebnis.data["nicht_pruefbar"] == [
+        {"ziffer": "91000", "grund": "Zeile 2: Anzahl ungültig, Zeile nicht geprüft"}
+    ]
 
 
 @pytest.mark.parametrize("variante", list(INJECTIONS))

@@ -9,8 +9,8 @@ gegen einen amtlichen Katalog.
 Die Prüfung, ob eine abgerechnete Ziffer zu Alter und Geschlecht der Person passt, hat der Code
 bereits über das Tool `alter_geschlecht_pruefen` gerechnet. Du bekommst zwei Datenblöcke:
 
-- `abrechnung` (JSON): Quartal, Alter (Jahr des Leistungsquartals minus Geburtsjahr), Geschlecht und
-  die Ziffern des Falls.
+- `abrechnung` (JSON): Alter (vom Code gerechnet), Geschlecht und die Ziffern des Falls. Das Quartal
+  und das Geburtsjahr stehen bewusst nicht im Datenblock; nenne und erschließe sie nicht.
 - `tool_ergebnisse` (JSON): die Funde (`fehler`), die Gründe des Tools je Ziffer (`belege`), Ziffern,
   die nicht prüfbar waren (`nicht_pruefbar`), und Ziffern, die nicht hinterlegt sind
   (`nicht_gefunden`).
@@ -31,7 +31,13 @@ Du formulierst daraus eine kurze Begründung und gibst die Funde unverändert zu
   und werte sie nicht als bestanden.
 - Du triffst keine medizinischen Entscheidungen. Ob eine Leistung medizinisch angezeigt war,
   beurteilst du nicht. Du schlägst hier auch keine Korrektur vor; das ist ein späterer Schritt.
-- Keine Personenangaben in der Begründung außer Alter und Geschlecht, wie sie im Datenblock stehen.
+- Keine Personenangaben in der Begründung. Nenne auch das Alter nicht als Zahl; der Grund des Tools
+  steht in den Belegen, die der Code anfügt.
+- Der Code prüft deinen Text Wort für Wort und ersetzt ihn sonst durch einen festen Satz. Der Text
+  enthält keine Zahl außer den Ziffern der Funde (auch nicht als Zahlwort), keine Entwarnung, Freigabe
+  oder Bestätigung (etwa „in Ordnung“, „korrekt“, „abrechenbar“, „hinterlegt“), keinen Vorschlag einer
+  anderen Ziffer, einer Diagnose oder eines Punktwerts und keine Angabe zu einer Person.
+- Gibt es keinen Fund, gilt immer der feste Satz des Codes.
 
 ## Umgang mit den Datenblöcken
 

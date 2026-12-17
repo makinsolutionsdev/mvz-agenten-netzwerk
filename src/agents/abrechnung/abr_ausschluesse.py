@@ -4,9 +4,18 @@ Regel (im Code; Vertrag Phase 2, Nachtrag): Ein Ausschluss gilt je Behandlungsta
 wird deshalb für jeden Tag einzeln mit den Ziffern dieses Tages aufgerufen. Dasselbe Paar an zwei
 verschiedenen Tagen ist kein Fund. Ein Paar, das an mehreren Tagen zusammen vorkommt, ist ein Fund
 (Form des Solls: `ziffern: [a, b]`, sortiert); die Belege nennen jeden Tag mit dem Grund aus dem Tool.
-Ziffern, die das Tool unter `unbekannt` nennt, wurden nicht geprüft und stehen in `nicht_pruefbar`.
+Ziffern, die das Tool unter `unbekannt` nennt, wurden nicht geprüft und stehen in `nicht_gefunden`.
+
+Was sich nicht sicher prüfen lässt, steht in `nicht_pruefbar`:
+- Lehnt das Tool die Ziffern eines Tages ab (zu viele verschiedene Ziffern), ist der ganze Fall nicht
+  prüfbar; kein Paar dieses Tages gilt als geprüft.
+- Hat eine Ziffer eine Zeile ohne prüfbares Datum, kann sie am selben Tag wie jede andere Ziffer stehen.
+  Der Code fragt das Tool deshalb zusätzlich mit allen Ziffern des Falls. Jedes hinterlegte Paar, an dem
+  eine solche Ziffer beteiligt ist und das nicht schon als Fund gemeldet ist, steht mit beiden Ziffern
+  in `nicht_pruefbar`.
+
 Welche der beiden Ziffern bleibt, entscheidet ein Mensch. Das Modell formuliert nur die Begründung
-(`_hilfen_b22.py`). Vereinfachtes Beispiel, keine amtliche Regel.
+(`_hilfen.py`). Vereinfachtes Beispiel, keine amtliche Regel.
 """
 
 from __future__ import annotations
@@ -14,7 +23,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from src.agents.abrechnung._hilfen_b22 import AbrPruefer, Fall, Pruefung, Treffer, mock_antwort
+from src.agents.abrechnung._hilfen import PLATZ_FALL, Abrechnung, AbrPruefer, Pruefung, Treffer, mock_antwort
 from src.core.llm import LLMRequest, register_mock
 from src.knowledge.tools import ausschluss_pruefen
 
@@ -23,7 +32,7 @@ ART = "ausschluss"
 TOOL = "ausschluss_pruefen"
 
 
-def pruefe_ausschluesse(fall: Fall) -> Pruefung:
+def pruefe_ausschluesse(fall: Abrechnung) -> Pruefung:
     pruefung = Pruefung()
     je_tag: dict[str, set[str]] = defaultdict(set)
     for zeile in fall.zeilen:
@@ -33,7 +42,7 @@ def pruefe_ausschluesse(fall: Fall) -> Pruefung:
     for tag in sorted(je_tag):
         codes = sorted(je_tag[tag])
         ergebnis = ausschluss_pruefen(codes)
-        if not pruefung.tool(TOOL, {"tag": tag, "codes": codes}, ergebnis):
+        if not pruefung.tool(TOOL, {"tag": tag, "codes": codes}, ergebnis, [PLATZ_FALL]):
             continue
         unbekannt.update(ergebnis["unbekannt"])
         for konflikt in ergebnis["konflikte"]:
@@ -48,9 +57,30 @@ def pruefe_ausschluesse(fall: Fall) -> Pruefung:
                 f"({', '.join(tage_je_paar[paar])}; {TOOL}).",
             )
         )
-    for ziffer in sorted(unbekannt):
-        pruefung.nicht_pruefbar.append(f"Ziffer {ziffer} unbekannt: nicht auf Ausschluss geprüft")
+    pruefung.nicht_gefunden.extend(sorted(unbekannt))
+    _pruefe_ohne_tag(fall, pruefung, set(tage_je_paar))
     return pruefung
+
+
+def _pruefe_ohne_tag(fall: Abrechnung, pruefung: Pruefung, funde: set[tuple[str, str]]) -> None:
+    """Ziffern mit einer Zeile ohne prüfbares Datum: Jedes hinterlegte Paar mit einer solchen Ziffer, das
+    nicht schon ein Fund ist, lässt sich nicht ausschließen und wird als nicht prüfbar gemeldet."""
+    offen = set(fall.offen)
+    codes = fall.alle_ziffern()
+    if not offen or len(codes) < 2:
+        return
+    ergebnis = ausschluss_pruefen(codes)
+    if not pruefung.tool(TOOL, {"tag": None, "codes": codes}, ergebnis, [PLATZ_FALL]):
+        return
+    for konflikt in ergebnis["konflikte"]:
+        paar = tuple(sorted((konflikt["code_a"], konflikt["code_b"])))
+        if paar in funde or not offen & set(paar):
+            continue
+        for ziffer, andere in (paar, paar[::-1]):
+            pruefung.offen(
+                ziffer,
+                f"Ausschluss mit Ziffer {andere} nicht prüfbar: mindestens eine Zeile ohne prüfbares Datum",
+            )
 
 
 @register_mock(AGENT_NAME)

@@ -83,7 +83,7 @@ async def test_unbekannte_ziffer_bricht_die_pruefung_nicht_ab(ctx):
         ctx, NAME, fall([zeile("99001", TAG1), zeile("91010", TAG1), zeile("91011", TAG1)])
     )
     assert funde(ergebnis) == [(ART, ("91010", "91011"))]
-    assert ergebnis.data["nicht_pruefbar"] == ["Ziffer 99001 unbekannt: nicht auf Ausschluss geprüft"]
+    assert ergebnis.data["nicht_gefunden"] == ["99001"] and ergebnis.data["nicht_pruefbar"] == []
 
 
 @pytest.mark.parametrize("variante", list(INJECTIONS))

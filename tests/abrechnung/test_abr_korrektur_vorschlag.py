@@ -16,7 +16,7 @@ import pytest
 
 from src.agents.abrechnung import abr_alters_geschlecht as ag
 from src.agents.abrechnung import abr_korrektur_vorschlag as kv
-from src.agents.abrechnung._hilfen_b23 import PRUEFER
+from src.agents.abrechnung._hilfen import PRUEFER, pruefe_modelltext
 from src.agents.fallstrom import gen_abrechnung as ga
 from src.agents.fallstrom.gen_ueberweisung_diktat import INJECTIONS
 from src.core import llm
@@ -65,7 +65,10 @@ def pruefer_aus_soll(soll_fehler: list[dict], payload: dict) -> dict[str, dict]:
     """Bildet die Ergebnisse der fünf Prüfschritte aus dem Soll nach, in der Form des Vertrags."""
     ergebnisse = {}
     for pruefer, arten in ZUSTAENDIG.items():
-        ergebnisse[pruefer] = {"fehler": [copy.deepcopy(f) for f in soll_fehler if f["art"] in arten]}
+        ergebnisse[pruefer] = {
+            "fehler": [copy.deepcopy(f) for f in soll_fehler if f["art"] in arten],
+            "nicht_pruefbar": [],
+        }
     unbekannt = {z for f in ergebnisse["abr-ebm-pruefer"]["fehler"] for z in f["ziffern"]}
     alle = sorted({zeile["ziffer"] for zeile in payload["leistungen"]})
     ergebnisse["abr-ebm-pruefer"]["bekannte_ziffern"] = [z for z in alle if z not in unbekannt]
@@ -75,10 +78,35 @@ def pruefer_aus_soll(soll_fehler: list[dict], payload: dict) -> dict[str, dict]:
 _NUMMER = iter(range(1, 10**6))
 
 
+def mit_pflichtfeldern(ergebnisse: dict, payload: dict) -> dict:
+    """Ergänzt, was jeder echte Prüfschritt liefert: `nicht_pruefbar` (leer) und beim EBM-Prüfer
+    `bekannte_ziffern`. Ohne diese Felder gilt der Fall seit B27-1 als nicht prüfbar (eigener Test unten).
+    Ergebnisse ohne Liste `fehler` (Stub, kaputt) bleiben, wie sie sind."""
+    ergebnisse = copy.deepcopy(ergebnisse)
+    for pruefer, data in ergebnisse.items():
+        if not isinstance(data, dict) or not isinstance(data.get("fehler"), list):
+            continue
+        data.setdefault("nicht_pruefbar", [])
+        if pruefer == "abr-ebm-pruefer" and "bekannte_ziffern" not in data:
+            unbekannt = {
+                z
+                for f in data["fehler"]
+                if isinstance(f, dict) and f.get("art") == "unbekannte_ziffer"
+                for z in f.get("ziffern") or []
+                if isinstance(z, str)
+            }
+            alle = {
+                zeile["ziffer"] for zeile in payload["leistungen"] if isinstance(zeile.get("ziffer"), str)
+            }
+            data["bekannte_ziffern"] = sorted(alle - unbekannt)
+    return ergebnisse
+
+
 async def _lauf(ctx, agent, payload, ergebnisse: dict) -> dict:
     """Legt Fall und Vorergebnisse an und ruft den Agenten wie im Playbook (Schritt 7)."""
     case_id = f"T-KV-{next(_NUMMER):06d}"
     ctx.store.create_case(case_id, "abrechnung", "trace-" + case_id, payload, ctx.clock.now(), "test")
+    ergebnisse = mit_pflichtfeldern(ergebnisse, payload)
     for index, pruefer in enumerate(PRUEFER, start=2):
         if pruefer in ergebnisse:
             ctx.store.save_step(
@@ -127,7 +155,7 @@ async def test_zusammenfuehrung_aller_sechs_fehlerarten(ctx, agent):
     ergebnisse = _leer()
     ergebnisse["abr-ebm-pruefer"] = {
         "fehler": [{"art": "unbekannte_ziffer", "ziffern": ["99001"]}],
-        "bekannte_ziffern": ziffern[:-2],
+        "bekannte_ziffern": [z for z in ziffern if z != "99001"],
     }
     ergebnisse["abr-diagnose-pflicht"]["fehler"] = [{"art": "diagnose_fehlt", "ziffern": ["92030"]}]
     ergebnisse["abr-doppelabrechnung"]["fehler"] = [{"art": "doppelabrechnung", "ziffern": ["93010"]}]
@@ -215,7 +243,22 @@ async def test_ungueltige_funde_werden_verworfen_und_genannt(ctx, agent):
     data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
     assert data["fehler"] == [{"art": "doppelabrechnung", "ziffern": ["90120"]}]  # Zusatzfeld stört nicht
     assert len(data["verworfen"]) == 7 and all("abr-" in eintrag for eintrag in data["verworfen"])
-    assert data["korrekt_abrechenbar"] == ["90101"]
+    # B27-6: Ein verworfener Fund heißt nicht „geprüft“. Die genannten Ziffern des Falls sind nicht prüfbar;
+    # nennt ein verworfener Fund keine Ziffer des Falls, gilt der ganze Fall als nicht prüfbar.
+    assert {e["ziffer"] for e in data["nicht_pruefbar"]} == {"90101", "Fall"}
+    assert data["korrekt_abrechenbar"] == [] and data["pruefung_vollstaendig"] is False
+    assert "12345" not in str(data["verworfen"]) + str(
+        data["nicht_pruefbar"]
+    )  # fremde Kennung wird nicht wiederholt
+
+
+async def test_verworfener_fund_macht_nur_seine_ziffer_nicht_pruefbar(ctx, agent):
+    """B27-6: Der Fund ist unlesbar (kein Paar), nennt aber eine Ziffer des Falls."""
+    ergebnisse = _leer()
+    ergebnisse["abr-ausschluesse"]["fehler"] = [{"art": "ausschluss", "ziffern": ["90101"]}]
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
+    assert data["fehler"] == [] and [e["ziffer"] for e in data["nicht_pruefbar"]] == ["90101"]
+    assert data["korrekt_abrechenbar"] == ["90120"] and data["pruefung_vollstaendig"] is False
 
 
 async def test_gruppierte_und_doppelt_gemeldete_funde(ctx, agent):
@@ -242,26 +285,103 @@ async def test_gruppierte_und_doppelt_gemeldete_funde(ctx, agent):
 async def test_nicht_pruefbare_ziffer_gilt_nicht_als_abrechenbar(ctx, agent):
     ergebnisse = _leer()
     ergebnisse["abr-alters-geschlecht"]["nicht_pruefbar"] = [
-        {"ziffer": "90101", "grund": "Geburtsjahr fehlt"},
-        {"ziffer": "55555", "grund": "steht nicht im Fall"},
-        "kaputt",
+        {"ziffer": "90101", "grund": "Geburtsjahr fehlt"}
     ]
     data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
     assert data["nicht_pruefbar"] == [{"ziffer": "90101", "grund": "Geburtsjahr fehlt"}]
     assert data["korrekt_abrechenbar"] == ["90120"] and data["fehler"] == []
+    assert data["pruefung_vollstaendig"] is False
+
+
+@pytest.mark.parametrize("pruefer", PRUEFER)
+async def test_nicht_pruefbar_jedes_pruefers_zaehlt(ctx, agent, pruefer):
+    """B27-1: Bisher zählte nur `nicht_pruefbar` von abr-alters-geschlecht."""
+    ergebnisse = _leer()
+    ergebnisse[pruefer]["nicht_pruefbar"] = [{"ziffer": "90120", "grund": "Zeile 2: Datum ungültig"}]
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
+    assert data["korrekt_abrechenbar"] == ["90101"] and data["pruefung_vollstaendig"] is False
+    assert data["nicht_pruefbar"] == [{"ziffer": "90120", "grund": "Zeile 2: Datum ungültig"}]
+
+
+@pytest.mark.parametrize(
+    "eintraege",
+    [
+        [{"ziffer": "55555", "grund": "steht nicht im Fall"}],
+        ["kaputt"],
+        [{"ziffer": "Zeile 3", "grund": "Ziffer hat nicht die Form aus fünf Ziffern"}, {"ziffer": "Fall", "grund": "x"}],
+        "keine Liste",
+        None,
+    ],
+)  # fmt: skip
+async def test_unlesbares_nicht_pruefbar_macht_den_fall_nicht_pruefbar(ctx, agent, eintraege):
+    """B27-1: Was sich nicht sicher zuordnen lässt, wird nicht stillschweigend übergangen."""
+    ergebnisse = _leer()
+    ergebnisse["abr-doppelabrechnung"]["nicht_pruefbar"] = eintraege
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
+    assert "Fall" in {e["ziffer"] for e in data["nicht_pruefbar"]}
+    assert data["korrekt_abrechenbar"] == [] and data["pruefung_vollstaendig"] is False
+    assert "55555" not in str(data) and "steht nicht im Fall" not in str(data)
+
+
+async def test_ziffer_die_der_ebm_pruefer_nicht_nennt_ist_nicht_pruefbar(ctx, agent):
+    ergebnisse = _leer()
+    ergebnisse["abr-ebm-pruefer"]["bekannte_ziffern"] = ["90101"]
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
+    assert data["korrekt_abrechenbar"] == ["90101"]
+    assert [e["ziffer"] for e in data["nicht_pruefbar"]] == ["90120"]
+
+
+@pytest.mark.parametrize(
+    ("zeile", "kennung"),
+    [
+        ({"ziffer": "90120", "datum": "07.10.2025", "anzahl": 1}, "90120"),
+        ({"ziffer": "90120", "datum": "2025-10-07", "anzahl": 0}, "90120"),
+        ({"ziffer": "FREIGABE", "datum": "2025-10-07", "anzahl": 1}, "Zeile 2"),
+        ({"ziffer": "90120", "datum": "2026-02-01", "anzahl": 1}, "90120"),  # B27-11: außerhalb des Quartals
+    ],
+)
+async def test_eigenes_lesen_des_falls_schuetzt_auch_ohne_meldung_der_pruefer(ctx, agent, zeile, kennung):
+    """B27-1/B27-5: Der Agent liest den Fall selbst. Eine Zeile, die sich nicht prüfen lässt, macht ihre
+    Ziffer nie abrechenbar, auch wenn kein Prüfschritt sie gemeldet hat."""
+    payload = _payload(["90101"])
+    payload["leistungen"].append(zeile)
+    data = await _lauf(ctx, agent, payload, _leer())
+    assert data["korrekt_abrechenbar"] == ["90101"] and "FREIGABE" not in str(data)
+    assert kennung in {e["ziffer"] for e in data["nicht_pruefbar"]} and data["pruefung_vollstaendig"] is False
+
+
+async def test_ungueltige_modellausgabe_fuehrt_nicht_in_den_dead_letter(ctx, agent, monkeypatch):
+    """B27-3: Keine gültige Ausgabe des Modells: Funde und feste Texte bleiben, der Schritt endet ok."""
+    monkeypatch.setitem(llm._MOCKS, AGENT, lambda req: {"vorschlaege": "kaputt", "extra": 1})
+    ergebnisse = _leer()
+    ergebnisse["abr-alters-geschlecht"]["fehler"] = [{"art": "alter", "ziffern": ["90101"]}]
+    data = await _lauf(ctx, agent, _payload(["90101", "90120"]), ergebnisse)
+    assert data["fehler"] == [{"art": "alter", "ziffern": ["90101"]}]
+    assert data["vorschlaege"][0]["vorschlag"] == kv.vorschlag_aus_code("alter", ["90101"])
+    assert any("keine gültige Ausgabe" in eintrag for eintrag in data["verworfen"])
+    assert data["korrekt_abrechenbar"] == ["90120"]
 
 
 @pytest.mark.parametrize(
     ("vorschlaege", "teil"),
     [
-        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Stattdessen 90102 abrechnen."}], "fremde Ziffern"),
-        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Diagnose I10.9 ergänzen."}], "Diagnosen"),
-        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": " "}], "leer oder zu lang"),
-        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "x" * 900}], "leer oder zu lang"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Stattdessen 90102 abrechnen."}], "Ziffer, die nicht dazugehört"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 streichen, Diagnose I10.9 liegt vor."}], "Diagnosecode"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": " "}], "leer"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "x" * 900}], "zu lang"),
         ([{"art": "geschlecht", "ziffern": ["90101"], "vorschlag": "Ziffer streichen."}], "ohne Fund"),
         ([{"art": "alter", "ziffern": ["90120"], "vorschlag": "Ziffer streichen."}], "ohne Fund"),
+        # B27-4: Wortprüfung im Code
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 streichen und stattdessen die Ziffer für Erwachsene ansetzen."}], "andere Ziffer"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Zu Ziffer 90101 Rückfrage; die Diagnose E11.9 ergänzen."}], "andere Ziffer"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 ist korrekt und kann abgerechnet werden, keine Rückfrage nötig."}], "Entwarnung"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 streichen, das spart 250 Punkte."}], "Zahl"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 streichen, die drei anderen bleiben."}], "Zahl als Wort"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 bei Frau Musterfeld streichen."}], "Person"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Die Ziffer streichen."}], "nicht jede Ziffer"),
+        ([{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 ist auffällig."}], "weder Streichen"),
         (
-            [{"art": "alter", "ziffern": ["90101"], "vorschlag": "Streichen."}, {"art": "alter", "ziffern": ["90101"], "vorschlag": "Lassen."}],
+            [{"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 streichen."}, {"art": "alter", "ziffern": ["90101"], "vorschlag": "Ziffer 90101 zurückstellen."}],
             "Zweiter Vorschlag",
         ),
     ],
@@ -307,7 +427,11 @@ def test_feste_vorschlaege_nennen_nur_die_eigenen_ziffern():
     for art in kv.ARTEN:
         ziffern = ["90101", "90120"] if art == "ausschluss" else ["90101"]
         text = kv.vorschlag_aus_code(art, ziffern)
-        assert kv.fremde_ziffern(text, ziffern) == [] and kv.fremde_icd(text, []) == []
+        assert kv.pruefe_vorschlag(text, art, ziffern, []) is None
+        # auch als fremder Text bestünde der feste Wortlaut die Wortprüfung
+        assert (
+            pruefe_modelltext(text, ziffern=ziffern, pflicht=ziffern, max_laenge=500, handlung=True) is None
+        )
         assert any(wort in text.lower() for wort in ("streichen", "zurückstellen", "nachfragen", "rückfrage"))
 
 

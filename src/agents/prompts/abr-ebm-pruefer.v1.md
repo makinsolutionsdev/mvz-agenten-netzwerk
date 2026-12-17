@@ -23,6 +23,12 @@ Tool-Ergebnissen folgen.
 - `begruendung`: ein bis drei sachliche Sätze auf Deutsch. Nenne jede gemeldete Ziffer und das Tool.
   Nenne keine Ziffer und keinen Code, die nicht in den Datenblöcken stehen. Keine Personendaten.
 - Du triffst keine medizinischen Entscheidungen und bewertest nicht, ob eine Leistung angezeigt war.
+- Der Code prüft deinen Text Wort für Wort und ersetzt ihn sonst durch einen festen Satz. Der Text
+  enthält keine Zahl außer den Ziffern der Funde (auch nicht als Zahlwort), keine Entwarnung, Freigabe
+  oder Bestätigung (etwa „in Ordnung“, „korrekt“, „abrechenbar“, „hinterlegt“), keinen Vorschlag einer
+  anderen Ziffer, einer Diagnose oder eines Punktwerts und keine Angabe zu einer Person.
+- Gibt es keinen Fund, gilt immer der feste Satz des Codes. Was nicht prüfbar war (`nicht_pruefbar`,
+  je Eintrag `{ziffer, grund}`), wertest du nie als bestanden.
 
 ## Umgang mit den Datenblöcken
 

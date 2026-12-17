@@ -1827,6 +1827,61 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     prüfen konnte (ein Feld wie `nicht_pruefbar` kennt die Zusammenführung bisher nur von `abr-alters-geschlecht`).
   - `_hilfen_b23.py` und `_hilfen_b22.py` zusammenführen (Lesen der Leistungen, Reihenfolge der Fehlerarten).
   - Das Dashboard kennt die neuen Redis-Schlüssel `abr:quartal:*` und das Ereignis `quartalsabschluss` noch nicht.
+- **Nacharbeit B27/B28** (B32, 2026-12-17, nur Mock; Prüfung der Behebung steht aus, B32 prüft nicht selbst). Leitlinie:
+  Funde und Kennzahlen kommen aus dem Code; was der Code nicht sicher prüfen kann, steht unter „nicht prüfbar“ und nie
+  unter „abrechenbar“; Modelltext, der die Prüfung im Code nicht besteht, wird durch einen festen Satz ersetzt.
+  - B27-1 behoben: `_hilfen_b22.py` und `_hilfen_b23.py` sind zu `_hilfen.py` zusammengeführt; alle Schritte lesen den
+    Fall über `lies_abrechnung`, jede nicht prüfbare Zeile steht bei jedem der fünf Prüfer in `nicht_pruefbar`
+    (`{ziffer, grund}`, `ziffer` ist eine Ziffer des Falls oder ein Platzhalter wie „Zeile 3“ oder „Fall“),
+    `abr-korrektur-vorschlag` liest das Feld aller fünf und setzt `pruefung_vollstaendig: false`, der Bericht weist es aus.
+  - B27-2 behoben (schließt B27-9 ein): Quartal gilt nur als `JJJJ-Qn` mit ASCII-Ziffern, Jahr 2000–2099, Q1–Q4; sonst
+    `fail` mit Grund in `note`, nicht gezählt, nicht im Index. `tick()` behandelt jedes Quartal einzeln und überspringt
+    Unlesbares mit Logeintrag; Verbindungsfehler von Redis werden weiter durchgereicht.
+  - B27-3 behoben: `abr-alters-geschlecht`, `abr-korrektur-vorschlag` und `abr-bericht` fangen `LLMOutputError` ab
+    (fester Satz, Eintrag in `verworfen`, Ergebnis `ok`).
+  - B27-4 teilweise: Begründung, Vorschlag und Zusammenfassung laufen durch eine Wortprüfung (`pruefe_modelltext`:
+    keine Zahl außerhalb der Kennzahlen und Ziffern des Funds, keine Zahlwörter, Listen für Entwarnung/Freigabe, für
+    andere Ziffer/Diagnose/Punktwert/medizinisches Urteil und für die Rücknahme eines Funds; im Bericht steht jede Zahl
+    vor dem Wort ihrer Kennzahl; ein Vorschlag nennt seine Ziffern und eine erlaubte Handlung). Ohne Fund gilt beim
+    Prüfer immer der feste Satz. Alle Texte aus dem Bericht des Prüfers werden verworfen. **Grenze:** Es bleibt eine
+    Wortliste; ein Text mit Wörtern außerhalb der Listen kann durchkommen. Sechs Vorschläge und sechs Zusammenfassungen,
+    die die erste Fassung der Listen bestanden, sind als Tests festgehalten (`tests/abrechnung/test_nacharbeit_b27.py`);
+    weitere sind zu erwarten. Sicher wäre nur, diese Texte ganz aus dem Code zu bauen (Entscheidung des Leads).
+    Im Betrieb mit echtem Modell ist die Quote verworfener Texte ungemessen und vermutlich hoch.
+  - B27-5 / B28-3 behoben: In Modellaufrufe und Bericht gehen nur Ziffern (fünf ASCII-Ziffern), Diagnosecodes in
+    Codeform, das geprüfte Quartal (sonst „unbekannt“) und Geschlecht aus der Wertemenge. Texte aus früheren Ergebnissen
+    (Vorschlag, Beleg, Grund) prüft der Bericht erneut und ersetzt sie sonst. Folge: Eine „Ziffer“, die nicht aus fünf
+    Ziffern besteht, ist nicht mehr Fund `unbekannte_ziffer`, sondern nicht prüfbar („Zeile N“).
+  - B28-7 behoben: `playbooks/abrechnung_quartal.yaml` Version 2, `krit-abrechnung` nach `abr-bericht` und vor
+    `abr-quartals-aggregator`.
+  - B27-6 behoben: Ziffern eines verworfenen Funds sind nicht prüfbar; nennt er keine Ziffer des Falls, der ganze Fall.
+  - B27-7 teilweise: Ergebnis und Abschluss-Ereignis sagen, dass die Summen vor der Freigabe zählen (`hinweis`,
+    `stand: vor_freigabe`); unvollständig geprüfte Fälle stehen zusätzlich in `faelle_unvollstaendig`. **Grenze:**
+    Später abgelehnte Fälle bleiben in den Summen.
+  - B27-8 behoben: Alter unter 0 oder über 120 am Quartalsende ist nicht prüfbar. B27-11 behoben: Leistungsdatum
+    außerhalb des Quartals macht die Zeile nicht prüfbar; 600 Generator-Fälle sind nicht betroffen (Test in der Suite).
+  - B27-12 behoben: Das Quartal geht bei `abr-alters-geschlecht` nicht mehr ans Modell (Alter und Quartal zusammen
+    ergäben das Geburtsjahr); das Alter rechnet der Code.
+  - B28-8 behoben: Der Bericht nennt Punktsummen aus `ebm_lookup` (Feld `punktsummen`); Zeilen ohne Punktwert werden
+    gezählt, nicht geschätzt. Es sind Beispielwerte des Auszugs, keine Vergütung.
+  - Offen: B27-13 (Abschluss-Ereignis per `xadd`, bleibt laut Auftrag), B27-10 (betrifft T40, nicht dieser Auftrag).
+  - Läufe (Mock): `make test` 2477 passed, 3 skipped, 7 xfailed; `make test-int` 2477 passed, 2 skipped, 7 xfailed,
+    1 xpassed. Soll-Messungen unverändert (`pytest -q -s tests/abrechnung -k soll`: 600 von 600, B22-Zahlen wie in T45).
+    Prüfertests B27 (Befehl aus dem README von B27, `B27_N=100`): vorher 86 failed, 167 passed ohne Netztest; nachher
+    9 failed, 246 passed mit Netztest. Das gilt nur mit einer Weiterleitungsdatei `_hilfen_b23.py` in der Kopie im
+    Container; ohne sie lassen sich zwei Testdateien nicht mehr laden. Die 9: fünfmal „Wort als Ziffer ist ein Fund“
+    (überholt durch B27-5), Schrittfolge im Netztest (überholt durch B28-7), abgelehnter Fall in den Summen (B27-7,
+    Grenze), `xadd` (B27-13), Injection im Freitext (B27-10). Prüfertests B28: vorher 41 failed, nachher 39 failed;
+    die drei zu B28-3, B28-7 und B28-8 sind grün, **neu rot** ist `test_r11_registry_und_modul_passen[abr-quartals-aggregator]`:
+    Die statische Prüfung folgt dem Import von `_hilfen.py`, in der auch die Basisklasse der Prüfer mit `llm.call`
+    steht; der Aggregator selbst ruft das Modell nicht. Behebbar nur durch Trennen der Datei (Entscheidung des Leads).
+  - Festlegungen (Annahmen, nicht fachlich belegt): Jahr eines Quartals 2000–2099; Höchstalter 120; mehr als 100
+    verschiedene Ziffern je Fall (Grenze von `ausschluss_pruefen`) oder mehr als 500 Zeilen sind nicht prüfbar.
+  - Vertragsbedarf an den Lead: `docs/vertraege-phase3.md` (3.4) nennt noch die alte Schrittfolge (Kritiker vor dem
+    Bericht) und kennt die Felder nicht, die jetzt dazukommen: `nicht_pruefbar: [{ziffer, grund}]` und `nicht_gefunden`
+    bei allen Prüfern, `pruefung_vollstaendig` bei Korrektur und Bericht, `punktsummen` im Bericht,
+    `faelle_unvollstaendig`, `hinweis` und `stand` beim Aggregator. Die Prüfertests `test_b27_aggregator.py` und
+    `test_b27_zusammenfuehrung.py` importieren die entfallene `_hilfen_b23.py`.
 
 ### T47 Datenschutz
 - Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: gebaut 2026-12-17, ungeprüft (Prüfung T48)
