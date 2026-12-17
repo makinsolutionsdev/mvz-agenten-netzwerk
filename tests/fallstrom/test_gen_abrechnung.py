@@ -316,8 +316,9 @@ async def test_gold_ist_lesbar_und_vollstaendig(ctx, gen, settings):
             True,
         )
         soll = zeile["soll"]
-        assert set(soll) == {"falltyp", "quartal", "fehler", "korrekt_abrechenbar"}
-        assert soll["falltyp"] == "abrechnung" and soll["quartal"] == ctx.clock.quarter()
+        assert set(soll) == {"falltyp", "quartal", "fehler", "korrekt_abrechenbar", "pii"}
+        assert soll["pii"] == []  # Vertrag, Nachtrag nach Prüfung B13
+        assert soll["falltyp"] == "abrechnung" and soll["quartal"] == ga.vorquartal(ctx.clock.quarter())
         erwartete_marker = [f"fehler:{f['art']}" for f in soll["fehler"]] or ["ohne_besonderheit"]
         assert zeile["marker"] == erwartete_marker
         payload = ctx.store.get_case(cid)["payload"]
@@ -403,8 +404,8 @@ async def test_600_faelle_schon_der_erste_entwurf_stimmt(gen):
 
 async def test_600_faelle_felder_quartal_und_synthetik(gen):
     w = wissen()
-    quartal = gen.ctx.clock.quarter()
-    start, tage = quartal_tage(quartal)
+    quartal = ga.vorquartal(gen.ctx.clock.quarter())  # abgerechnet wird das abgeschlossene Vorquartal
+    start, tage = quartal_tage(quartal)[0], ga.FENSTER_TAGE
     pseudonyme = set()
     for index, entwurf in enumerate(await _baue_viele(gen), start=1):
         p = entwurf.payload
@@ -429,6 +430,7 @@ async def test_600_faelle_felder_quartal_und_synthetik(gen):
         assert p["quartal"] == quartal == entwurf.soll["quartal"]
         assert 0 <= p["alter"] <= 110 and p["geburtsjahr"] == start.year - p["alter"]
         assert datetime.fromisoformat(p["eingang_sim"]).tzinfo is not None
+        assert max(zeile["datum"] for zeile in p["leistungen"]) < p["eingang_sim"][:10], index  # B13-3
         assert p["fachrichtung_code"] in w.fachrichtung
         assert p["standort_code"] in w.standorte_je_fach[p["fachrichtung_code"]]
         assert p["leistungen"], index
@@ -458,20 +460,120 @@ async def test_600_faelle_felder_quartal_und_synthetik(gen):
     assert len(pseudonyme) == ANZAHL
 
 
-async def test_quartal_und_leistungsdaten_folgen_der_simulierten_uhr(settings, redis):
-    uhr = SimClock(factor=1.0, sim_anchor=datetime(2027, 11, 20, 9, 0, tzinfo=UTC).timestamp())
+@pytest.mark.parametrize(
+    ("jetzt", "quartal", "erster", "letzter"),
+    [
+        (datetime(2027, 11, 20, 9, 0, tzinfo=UTC), "2027-Q3", "2027-07-01", "2027-09-28"),
+        # erster Augenblick eines Quartals: Auch dann liegt jede Leistung vor dem Eingang.
+        (datetime(2028, 1, 1, 0, 0, tzinfo=UTC), "2027-Q4", "2027-10-01", "2027-12-29"),
+        (datetime(2028, 4, 1, 0, 0, tzinfo=UTC), "2028-Q1", "2028-01-01", "2028-03-30"),  # Schaltjahr
+    ],
+)
+async def test_abgerechnet_wird_das_vorquartal_der_uhr_nie_nach_dem_eingang(
+    settings, redis, jetzt, quartal, erster, letzter
+):
+    """B13-3: Ein Fall, der am Tag X eingeht, enthält keine Leistung nach X. Der Generator rechnet
+    deshalb das abgeschlossene Vorquartal der simulierten Uhr ab (erste 90 Tage)."""
+    uhr = SimClock(factor=1.0, sim_anchor=jetzt.timestamp())
     ctx = make_ctx(settings, redis, clock=uhr)
     try:
         await _schnelles_modell(ctx)
         gen = GenAbrechnung(ctx, ctx.registry.get("gen-abrechnung"))
         for index in range(1, 41):
             entwurf = await gen.build(index, gen.rng_for(index))
-            assert entwurf.payload["quartal"] == entwurf.soll["quartal"] == "2027-Q4"
-            assert all("2027-10-01" <= z["datum"] <= "2027-12-31" for z in entwurf.payload["leistungen"])
-            assert _nachrechnen(entwurf.payload) == _soll_als_funde(entwurf.soll)
-            assert _nachrechnen_mit_tools(entwurf.payload) == _soll_als_funde(entwurf.soll)
+            p = entwurf.payload
+            assert p["quartal"] == entwurf.soll["quartal"] == quartal
+            assert all(erster <= z["datum"] <= letzter for z in p["leistungen"])
+            assert max(z["datum"] for z in p["leistungen"]) < p["eingang_sim"][:10]
+            assert _nachrechnen(p) == _soll_als_funde(entwurf.soll)
+            assert _nachrechnen_mit_tools(p) == _soll_als_funde(entwurf.soll)
     finally:
         ctx.store.close()
+
+
+def test_vorquartal():
+    assert [ga.vorquartal(q) for q in ("2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4")] == [
+        "2025-Q4",
+        "2026-Q1",
+        "2026-Q2",
+        "2026-Q3",
+    ]
+
+
+def test_fall_n_haengt_nur_in_den_zeitfeldern_am_quartal(gen):
+    """B13-7: Über acht Quartale (verschieden lang, mit Schaltjahr) ist Fall n derselbe bis auf
+    Quartal, Geburtsjahr und die Daten; auch der Abstand jedes Leistungstags zum Quartalsbeginn."""
+    quartale = [f"{jahr}-Q{nummer}" for jahr in (2026, 2028) for nummer in (1, 2, 3, 4)]
+    for index in range(1, ANZAHL + 1):
+        bilder = set()
+        for quartal in quartale:
+            fakten = ga.erzeuge_fakten(gen.rng_for(index), quartal)
+            start = quartal_tage(quartal)[0]
+            p = dict(fakten.payload)
+            assert p.pop("quartal") == quartal and p.pop("geburtsjahr") == start.year - p["alter"]
+            p["leistungen"] = [
+                (z["ziffer"], (date.fromisoformat(z["datum"]) - start).days, z["anzahl"])
+                for z in p["leistungen"]
+            ]
+            soll = {key: value for key, value in fakten.soll.items() if key != "quartal"}
+            bilder.add(json.dumps([p, soll, fakten.marker], sort_keys=True))
+        assert len(bilder) == 1, index
+
+
+# -- Sicherheitsnetz in erzeuge_fakten (B13-12, Mutation A5) -------------------------------------
+def test_sicherheitsnetz_verwirft_entwurf_dessen_soll_nicht_zur_nachrechnung_passt(monkeypatch):
+    """Weicht die unabhängige Prüfung vom gewollten Soll ab, wird der Entwurf verworfen und neu gebaut.
+    Mit dem heutigen Datenstand kommt das nicht vor; deshalb liefert hier ein gestellter `_baue`
+    zuerst zwei Entwürfe mit falschem Soll."""
+    echt = ga._baue
+    aufrufe = []
+
+    def gestellt(rng, quartal, w):
+        fakten = echt(rng, quartal, w)
+        aufrufe.append(fakten)
+        if len(aufrufe) <= 2:  # Soll behauptet einen Fehler mehr, als im Fall steckt
+            falsch = [*fakten.soll["fehler"], {"art": "unbekannte_ziffer", "ziffern": ["99001"]}]
+            return replace(fakten, soll={**fakten.soll, "fehler": falsch})
+        return fakten
+
+    monkeypatch.setattr(ga, "_baue", gestellt)
+    ergebnis = ga.erzeuge_fakten(ga.random.Random("netz"), "2026-Q1")
+    assert len(aufrufe) == 3 and ergebnis is aufrufe[2]
+    assert _nachrechnen(ergebnis.payload) == _soll_als_funde(ergebnis.soll)
+
+
+def test_sicherheitsnetz_gibt_nach_allen_versuchen_auf_statt_falsches_soll_zu_liefern(monkeypatch):
+    echt = ga._baue
+    aufrufe = []
+
+    def immer_falsch(rng, quartal, w):
+        fakten = echt(rng, quartal, w)
+        aufrufe.append(1)
+        return replace(fakten, soll={**fakten.soll, "fehler": [{"art": "alter", "ziffern": ["00000"]}]})
+
+    monkeypatch.setattr(ga, "_baue", immer_falsch)
+    with pytest.raises(RuntimeError, match="7 Versuchen"):
+        ga.erzeuge_fakten(ga.random.Random("netz"), "2026-Q1", versuche=7)
+    assert len(aufrufe) == 7
+
+
+# -- korrekt_abrechenbar laut Vertrag (Nachtrag nach Prüfung B13) --------------------------------
+async def test_korrekt_abrechenbar_ohne_beide_ziffern_des_paars_und_ohne_die_doppelte_ziffer(gen):
+    gesehen = Counter()
+    for entwurf in await _baue_viele(gen):
+        ziffern = {zeile["ziffer"] for zeile in entwurf.payload["leistungen"]}
+        gut = entwurf.soll["korrekt_abrechenbar"]
+        assert gut == sorted(set(gut)) and set(gut) <= ziffern
+        for fehler in entwurf.soll["fehler"]:
+            gesehen[fehler["art"]] += 1
+            if fehler["art"] == "ausschluss":
+                assert len(fehler["ziffern"]) == 2
+            if fehler["art"] == "doppelabrechnung":
+                assert len(fehler["ziffern"]) == 1
+            assert not set(fehler["ziffern"]) & set(gut), fehler  # keine beanstandete Ziffer bleibt stehen
+        beanstandet = {z for fehler in entwurf.soll["fehler"] for z in fehler["ziffern"]}
+        assert set(gut) == ziffern - beanstandet  # und nichts Unbeanstandetes fehlt
+    assert gesehen["ausschluss"] >= 10 and gesehen["doppelabrechnung"] >= 10
 
 
 # -- Dokumentationsnotiz und Modell -------------------------------------------------------------

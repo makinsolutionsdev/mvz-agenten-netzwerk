@@ -395,12 +395,46 @@ async def test_mangel_fehler_in_build_bremst_den_naechsten_versuch(ctx, uhr):
 
 # Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
 async def test_mangel_takt_haelt_die_rate_auch_wenn_ticks_nicht_aufs_intervall_fallen(ctx, uhr):
-    gen = _gen(ctx, 3600)  # Intervall 3 s für diesen Generator
+    # Ohne laufende Engine zählen die ungelesenen `case.created` zum Rückstau (B13-2). Die Schwelle liegt
+    # hier weit darüber: Sonst deckelte die Backpressure bei 200 und die Obergrenze unten prüfte nichts.
+    gen = _gen(ctx, 3600, schwelle=100_000)  # Intervall 3 s für diesen Generator
     for _ in range(1500):  # zehn Minuten, Tick alle 0,4 s (3 s ist kein Vielfaches davon)
         uhr.vor(0.4)
         await gen.tick()
+        assert "Backpressure" not in gen.detail
     # Soll: (600 s − 2 s Anlauf) / 3 s ≈ 199. Vor der Behebung waren es 187 (Verspätung lief auf).
     assert 198 <= len(gen.gebaut) <= 200
+
+
+async def test_nach_langer_pause_wird_nicht_nachgeholt(ctx, uhr):
+    """B13-12, Mutation B4: Steht die Schleife eine Stunde (Prozess angehalten, Rechner schläft), kommen
+    die 1200 versäumten Fälle nicht als Schwall. Danach gilt wieder ein Fall je Intervall."""
+    gen = _gen(ctx, 3600, schwelle=100_000)  # Intervall 3 s
+    uhr.vor(2.0)
+    await gen.tick()
+    assert gen.gebaut == [1]
+    uhr.vor(3600.0)  # eine Stunde ohne einen einzigen Tick
+    zeiten = []
+    for _ in range(60):  # 30 s, Tick alle 0,5 s
+        vorher = len(gen.gebaut)
+        await gen.tick()
+        if len(gen.gebaut) > vorher:
+            zeiten.append(uhr.t)
+        uhr.vor(0.5)
+    assert "Backpressure" not in gen.detail
+    assert len(zeiten) == 10  # bei 0, 3, …, 27 s nach der Pause; mit Nachholen wären es 60
+    assert [round(b - a, 6) for a, b in zip(zeiten, zeiten[1:], strict=False)] == [3.0] * 9
+
+
+async def test_rueckstau_ungelesener_ereignisse_der_engine_pausiert_die_einspeisung(ctx, uhr):
+    """Seit B13-2 zählt auch der Rückstau der Engine an `stream:events`. In Tests läuft keine Engine:
+    Jeder erzeugte Fall bleibt als ungelesenes `case.created` liegen und zählt zur Schwelle."""
+    gen = _gen(ctx, 3600, schwelle=5)
+    for _ in range(200):  # 100 s, ohne Schwelle wären das über 30 Fälle
+        uhr.vor(0.5)
+        await gen.tick()
+    assert gen.gebaut == [1, 2, 3, 4, 5] and "Backpressure" in gen.detail
+    assert await ctx.max_backlog() == 5
 
 
 # Beleg für einen Mangel der Basis (von B12 gefunden, vom Lead in basis.py behoben; war xfail).
