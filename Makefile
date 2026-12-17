@@ -21,7 +21,7 @@ lint:
 mock: ## ganzes Netzwerk im Mock-Modus starten
 	$(COMPOSE) build engine
 	LLM_MODE=mock $(COMPOSE) up -d
-	@echo "Dashboard: http://localhost:$${DASHBOARD_PORT:-8080}"
+	@echo "Dashboard: http://localhost:$${DASHBOARD_PORT:-8080} (Port belegt? DASHBOARD_PORT=8081 make mock)"
 
 up: ## ganzes Netzwerk mit den Einstellungen aus .env starten
 	$(COMPOSE) build engine

@@ -130,8 +130,10 @@ services:
   dashboard:
     <<: *agent
     command: ["python", "-m", "src.dashboard.api"]
+    # Nur an der lokalen Schnittstelle: Das Dashboard hat keine Anmeldung und zeigt Fallinhalte.
+    # Ist der Port schon belegt, scheitert der Start laut; dann DASHBOARD_PORT in der Umgebung setzen.
     ports:
-      - "${DASHBOARD_PORT:-8080}:8080"
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
       interval: 15s
