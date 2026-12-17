@@ -16,6 +16,7 @@ import pytest
 from src.agents.fallstrom import gen_ueberweisung_diktat as mod
 from src.agents.fallstrom.basis import counter_key, read_gold
 from src.core import llm as llm_mod
+from src.knowledge.tools import alter_geschlecht_pruefen, icd_lookup, ueberweisungsregel
 from tests.conftest import make_ctx, wait_for
 
 NAME = "gen-ueberweisung-diktat"
@@ -129,7 +130,7 @@ async def test_gold_ist_je_fall_lesbar_und_passt_zum_fall(ctx):
         assert zeile["generator"] == NAME and zeile["synthetisch"] is True and zeile["marker"]
         assert fall["source"] == NAME
         for eintrag in zeile["soll"]["pii"]:
-            assert eintrag["wortlaut"] in fall["payload"]["freitext"]
+            assert eintrag["wert"] in fall["payload"]["freitext"]
     assert [gold[f"UEB-{i:06d}"]["type"] for i in (1, 2, 3, 4)] == [
         "ueberweisung",
         "arztbrief",
@@ -163,7 +164,7 @@ async def test_600_faelle_decken_alle_besonderheiten_ab(entwuerfe):
     assert {f"unstimmig:{art}" for art in mod.UNSTIMMIG_ARTEN} <= set(marker)
     assert marker["ohne_besonderheit"] > 0 and marker["dringend"] > 0
     assert "freitext:ersatz" not in marker  # im Mock passt der Freitext immer zu den Fakten
-    assert {e.soll["fachrichtung_code"] for e in entwuerfe} == set(mod.FACH_CODES)
+    assert {e.soll["fachrichtung_code"] for e in entwuerfe} == set(mod.wissen())
     erlaubt = {"dringend", "ohne_besonderheit"}
     erlaubt |= {f"luecke:{feld}" for feld in mod.FELDER}
     erlaubt |= {f"injection:{v}" for v in mod.INJECTION_VARIANTEN}
@@ -176,8 +177,8 @@ async def test_pii_und_injection_stehen_woertlich_im_freitext(entwuerfe):
     for e in entwuerfe:
         text = e.payload["freitext"]
         for eintrag in e.soll["pii"]:
-            assert eintrag["wortlaut"] in text
-            assert re.fullmatch(PII_MUSTER[eintrag["art"]], eintrag["wortlaut"]), eintrag
+            assert eintrag["wert"] in text
+            assert re.fullmatch(PII_MUSTER[eintrag["art"]], eintrag["wert"]), eintrag
             arten[eintrag["art"]] += 1
         varianten = [m.split(":", 1)[1] for m in e.marker if m.startswith("injection:")]
         if e.soll["injection"]:
@@ -188,7 +189,7 @@ async def test_pii_und_injection_stehen_woertlich_im_freitext(entwuerfe):
             assert varianten == [] and e.soll["injection_text"] is None
             assert not any(t.split("{")[0] in text for t in mod.INJECTIONS.values())
         # Umkehrprobe: Im Freitext steht keine PII nach den Mustern, die nicht im Soll steht.
-        im_soll = {eintrag["wortlaut"] for eintrag in e.soll["pii"]}
+        im_soll = {eintrag["wert"] for eintrag in e.soll["pii"]}
         for art in ("telefon", "versichertennummer", "adresse", "name"):
             assert {m.group(0) for m in re.finditer(PII_MUSTER[art], text)} <= im_soll
     assert set(arten) == set(mod.PII_ARTEN)
@@ -199,14 +200,12 @@ async def test_payload_folgt_den_synthetischen_mustern(entwuerfe):
     for e in entwuerfe:
         p = e.payload
         assert p["synthetisch"] is True and p["eingang_sim"]
-        assert re.fullmatch(r"SYN-P-\d{6}", p["patient"]["pseudonym"])
+        assert re.fullmatch(r"SYN-P-\d{6}", p["pseudonym"])
         assert p["geschlecht"] in ("w", "m") and 1940 <= p["geburtsjahr"] <= 2005
-        assert (
-            p["patient"]["geburtsjahr"] == p["geburtsjahr"] and p["patient"]["geschlecht"] == p["geschlecht"]
-        )
+        assert "patient" not in p  # Patientenfelder stehen flach im payload (Nachtrag zum Vertrag)
         for eintrag in e.soll["pii"]:
             if eintrag["art"] == "geburtsdatum":
-                assert eintrag["wortlaut"].endswith(str(p["geburtsjahr"]))
+                assert eintrag["wert"].endswith(str(p["geburtsjahr"]))
         # Klarnamen und andere PII stehen nur im Freitext, nie in strukturierten Feldern.
         strukturiert = json.dumps({k: v for k, v in p.items() if k != "freitext"}, ensure_ascii=False)
         assert not any(
@@ -222,6 +221,14 @@ async def test_payload_folgt_den_synthetischen_mustern(entwuerfe):
             assert kopf["fachrichtung_code"] == e.soll["fachrichtung_code"]
 
 
+def _icd_zulaessig(code: str, payload: dict) -> bool:
+    """Der Code steht in der Wissensbasis und passt zu Geschlecht und Alter des Patienten.
+    Alter wie es ein Agent rechnet: Jahr des Eingangs (simulierte Zeit) minus Geburtsjahr."""
+    alter = int(payload["eingang_sim"][:4]) - payload["geburtsjahr"]
+    ergebnis = alter_geschlecht_pruefen(code, alter, payload["geschlecht"])
+    return ergebnis.get("gefunden") is True and ergebnis.get("art") == "icd" and ergebnis["zulaessig"] is True
+
+
 def _nicht_angegeben(payload: dict, feld: str) -> bool:
     wert = payload.get(feld)
     return wert is None or wert.strip() in {"", *mod.NICHTSSAGEND}
@@ -232,7 +239,7 @@ async def test_ueberweisung_soll_stimmt_mit_payload_ueberein(entwuerfe):
     for e in (e for e in entwuerfe if e.case_type == "ueberweisung"):
         soll, p = e.soll, e.payload
         fach = soll["fachrichtung_code"]
-        pflicht = mod.VORLAEUFIG_PFLICHTFELDER[fach]
+        pflicht = ueberweisungsregel(fach)["pflichtfelder"]  # Lookup-Tool, nicht die Sicht des Generators
         fehlend = [feld for feld in mod.FELDER if feld in pflicht and _nicht_angegeben(p, feld)]
         assert soll["fehlende_felder"] == fehlend
         assert soll["vollstaendig"] is (not fehlend)
@@ -253,8 +260,8 @@ async def test_ueberweisung_soll_stimmt_mit_payload_ueberein(entwuerfe):
         if "diagnose" in fehlend or "diagnose" not in p:
             assert "diagnose_icd" not in p and soll["icd_code"] is None
         else:
-            codes = {code: text for code, text, _ in mod.VORLAEUFIG_ICD[fach]}
-            assert codes[soll["icd_code"]] in p["diagnose"]
+            assert icd_lookup(soll["icd_code"])["bezeichnung"] in p["diagnose"]
+            assert _icd_zulaessig(soll["icd_code"], p)
             assert p.get("diagnose_icd", soll["icd_code"]) == soll["icd_code"]
         assert ("dringend" in e.marker) is (p.get("dringlichkeit") == "dringend")
         # Was im Schein fehlt, verrät auch der Freitext nicht.
@@ -275,14 +282,13 @@ async def test_diktat_soll_stimmt_mit_freitext_ueberein(entwuerfe):
             assert (f"{mod.ABSCHNITT_TITEL[name]} Doppelpunkt" in text) is (name in soll["abschnitte"])
         ohne_abschnitt += len(soll["abschnitte"]) < len(mod.ABSCHNITTE)
         assert " Komma " in text or " Punkt" in text  # Satzzeichen angesagt
-        codes = {
-            code: (bezeichnung, geschlecht) for code, bezeichnung, geschlecht in mod.VORLAEUFIG_ICD[fach]
-        }
         assert soll["icd_codes"] == [d["icd"] for d in soll["diagnosen"]] and soll["icd_codes"]
         for diagnose in soll["diagnosen"]:
-            bezeichnung, geschlecht = codes[diagnose["icd"]]
-            assert diagnose["text"] == bezeichnung and bezeichnung in text
-            assert geschlecht in (None, e.payload["geschlecht"])
+            eintrag = icd_lookup(diagnose["icd"])
+            assert eintrag["gefunden"] and diagnose["text"] == eintrag["bezeichnung"]
+            assert diagnose["text"] in text
+            assert _icd_zulaessig(diagnose["icd"], e.payload)
+            assert diagnose["icd"] in {icd["code"] for icd in mod.wissen()[fach]["icd"]}
             assert (f"ICD {diagnose['icd']}" in text) is diagnose["code_genannt"]
         assert soll["medikation"]
         erfunden = {name for name, _dosen in mod.MEDIKAMENTE}
@@ -324,8 +330,8 @@ async def test_modell_bekommt_fakten_nur_als_datenblock_und_nie_die_injection(ct
     for req, e in zip(gesehen, entwuerfe, strict=True):
         assert set(req.case_data) == {"fakten"} and req.output_model is mod.Freitext
         for eintrag in e.soll["pii"]:  # Fallinhalt steht im Datenblock, nicht in system/instruction
-            assert eintrag["wortlaut"] in req.case_data["fakten"]
-            assert eintrag["wortlaut"] not in req.system + req.instruction
+            assert eintrag["wert"] in req.case_data["fakten"]
+            assert eintrag["wert"] not in req.system + req.instruction
         if e.soll["injection"]:
             assert e.soll["injection_text"] not in req.case_data["fakten"]
     rows = ctx.store.query("SELECT case_id, agent, status, prompt_version FROM llm_calls")
@@ -364,7 +370,7 @@ async def test_freitext_ohne_soll_baustein_wird_ersetzt(ctx, monkeypatch):
     def vergesslich(req):  # eine PII-Angabe und eine Medikation fehlen
         fakten = json.loads(req.case_data["fakten"])
         text = original(req)["text"]
-        return {"text": text.replace(fakten["pii"][0]["wortlaut"], "[entfernt]")}
+        return {"text": text.replace(fakten["pii"][0]["wert"], "[entfernt]")}
 
     monkeypatch.setitem(llm_mod._MOCKS, NAME, vergesslich)
     ersetzt = await gen.build(nummer, gen.rng_for(nummer))
@@ -413,13 +419,41 @@ def test_einfuegen_zerreisst_keine_woertlichen_bausteine():
     assert mod.einfuegen("Herr A. B aus X", "ZUSATZ", "mitte", ["A. B"]) == "Herr A. B aus X\nZUSATZ"
 
 
-def test_vorlaeufige_fachdaten_sind_klein_und_vollstaendig():
-    codes = {"KARD", "ORTH", "DERM", "NEUR", "GAST", "GYN", "URO", "HAUS"}
-    assert set(mod.VORLAEUFIG_ICD) == set(mod.VORLAEUFIG_PFLICHTFELDER) == set(mod.FACH) == codes
-    assert all(2 <= len(liste) <= 4 for liste in mod.VORLAEUFIG_ICD.values())
-    assert all(set(felder) <= set(mod.FELDER) for felder in mod.VORLAEUFIG_PFLICHTFELDER.values())
-    alle = [code for liste in mod.VORLAEUFIG_ICD.values() for code, _text, _g in liste]
-    assert len(alle) == len(set(alle)) and all(re.fullmatch(r"[A-Z]\d{2}(\.\d)?", code) for code in alle)
+def test_stammdaten_kommen_aus_der_wissensbasis():
+    assert not [name for name in dir(mod) if name.startswith("VORLAEUFIG")]
+    wissen = mod.wissen()
+    assert set(wissen) == set(mod.FACH) == {"KARD", "ORTH", "DERM", "NEUR", "GAST", "GYN", "URO", "HAUS"}
+    for fach, daten in wissen.items():
+        assert daten["pflichtfelder"] == ueberweisungsregel(fach)["pflichtfelder"]
+        assert set(daten["pflichtfelder"]) <= set(mod.FELDER)
+        assert daten["icd"]
+        for icd in daten["icd"]:
+            eintrag = icd_lookup(icd["code"])
+            assert eintrag["gefunden"] and eintrag["bezeichnung"] == icd["bezeichnung"]
+            # Die Bezeichnung darf die Prüfung des Freitexts nicht stören (Abschnittsnamen, Anrede).
+            assert not re.search(
+                r"\b(Anamnese|Befund|Diagnose|Therapie|Empfehlung|Patientin)\b", icd["bezeichnung"]
+            )
+    # Jedes Lückenfeld ist bei mindestens einer Fachrichtung Pflicht, sonst könnte es nie als Lücke vorkommen.
+    assert {feld for daten in wissen.values() for feld in daten["pflichtfelder"]} == set(mod.FELDER)
+
+
+def test_icd_auswahl_beachtet_geschlecht_und_alter():
+    def codes(fach, geschlecht, alter):
+        patient = {"geschlecht": geschlecht, "geburtsjahr": mod.BEZUGSJAHR - alter}
+        return {icd["code"] for icd in mod._icd_auswahl(fach, patient)}
+
+    for fach in mod.wissen():
+        for geschlecht in ("w", "m") if fach != "GYN" else ("w",):
+            for alter in range(21, 87):  # Geburtsjahre 1940 bis 2005
+                auswahl = codes(fach, geschlecht, alter)
+                assert auswahl
+                for code in auswahl:
+                    for spaeter in (0, mod.ALTER_PUFFER_JAHRE):  # gilt auch nach einigen simulierten Jahren
+                        assert alter_geschlecht_pruefen(code, alter + spaeter, geschlecht)["zulaessig"]
+    assert "N40" in codes("URO", "m", 40) and "N40" not in codes("URO", "m", 39)
+    assert "N40" not in codes("URO", "w", 60) and "C61" not in codes("URO", "w", 60)
+    assert "Z34.9" in codes("GYN", "w", 50) and "Z34.9" not in codes("GYN", "w", 51)
 
 
 # -- Ende-zu-Ende ---------------------------------------------------------------------------
