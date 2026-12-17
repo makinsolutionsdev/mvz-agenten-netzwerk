@@ -23,6 +23,9 @@ from urllib.parse import quote
 BUSY_TIMEOUT_S = 1.0
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 500
+ALERT_AKTIONEN = ("ops.alert", "agent.restarted", "agent.stale")
+# Listenausschnitt plus Gesamtzahl ohne `limit` (für den Kopf X-Total-Count)
+Seite = tuple[list[dict[str, Any]], int]
 
 
 def connect_ro(path: str) -> sqlite3.Connection:
@@ -113,7 +116,15 @@ def overview_counts(path: str) -> dict[str, Any]:
             for row in db.rows("SELECT status, COUNT(*) AS n FROM case_state GROUP BY status ORDER BY status")
         }
         return {
-            "cases": {"gesamt": db.count("SELECT COUNT(*) AS n FROM cases"), "je_status": je_status},
+            "cases": {
+                "gesamt": db.count("SELECT COUNT(*) AS n FROM cases"),
+                "je_status": je_status,
+                # Angelegt, aber (noch) nicht von der Engine übernommen. Wächst die Zahl, steht die Engine.
+                "ohne_zustand": db.count(
+                    "SELECT COUNT(*) AS n FROM cases c LEFT JOIN case_state s ON s.case_id=c.case_id"
+                    " WHERE s.case_id IS NULL"
+                ),
+            },
             "dlq": db.count("SELECT COUNT(*) AS n FROM dead_letter"),
             "offene_freigaben": db.count("SELECT COUNT(*) AS n FROM human_review WHERE status=?", ("offen",)),
         }
@@ -145,7 +156,7 @@ def cases(
     playbook: str | None = None,
     case_type: str | None = None,
     limit: int = LIMIT_DEFAULT,
-) -> list[dict[str, Any]]:
+) -> Seite:
     """Neueste zuerst nach Anlage. Sortiert wird über die rowid von `cases` (Einfügereihenfolge),
     dafür braucht SQLite weder Index noch Sortierschritt."""
     where: list[str] = []
@@ -159,16 +170,16 @@ def cases(
     if case_type:
         where.append("c.type=?")
         params.append(case_type)
+    quelle = " FROM cases c LEFT JOIN case_state s ON s.case_id=c.case_id"
+    if where:
+        quelle += " WHERE " + " AND ".join(where)
     sql = (
         "SELECT c.case_id, c.type, c.trace_id, s.playbook, s.status, s.step_id, s.agent, s.detail,"
-        " c.created_sim, s.updated_real FROM cases c LEFT JOIN case_state s ON s.case_id=c.case_id"
+        " c.created_sim, s.updated_real" + quelle + " ORDER BY c.rowid DESC LIMIT ?"
     )
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY c.rowid DESC LIMIT ?"
-    params.append(limit)
     with Leser(path) as db:
-        return [_sim(row) for row in db.rows(sql, tuple(params))]
+        total = db.count("SELECT COUNT(*) AS n" + quelle, tuple(params))
+        return [_sim(row) for row in db.rows(sql, (*params, limit))], total
 
 
 def trace(path: str, ident: str) -> dict[str, Any] | None:
@@ -188,6 +199,11 @@ def trace(path: str, ident: str) -> dict[str, Any] | None:
         )
         for step in steps:
             step["result"] = parse_json(step["result"])
+        # Je Fall sind mehrere Freigabe-Einträge möglich (höchstens einer offen). `reviews` zeigt
+        # alle in zeitlicher Reihenfolge, `review` ist der neueste.
+        reviews_ = [
+            _sim(row) for row in db.rows("SELECT * FROM human_review WHERE case_id=? ORDER BY id", (case_id,))
+        ]
         return {
             "case": _sim(case),
             "state": _sim(db.one("SELECT * FROM case_state WHERE case_id=?", (case_id,))),
@@ -196,7 +212,8 @@ def trace(path: str, ident: str) -> dict[str, Any] | None:
             "audit": [
                 _sim(row) for row in db.rows("SELECT * FROM audit WHERE case_id=? ORDER BY id", (case_id,))
             ],
-            "review": _sim(db.one("SELECT * FROM human_review WHERE case_id=?", (case_id,))),
+            "review": reviews_[-1] if reviews_ else None,
+            "reviews": reviews_,
         }
 
 
@@ -223,38 +240,65 @@ def costs(path: str) -> dict[str, list[dict[str, Any]]]:
 
 
 # -- Listen ----------------------------------------------------------------------------------
-def dlq(path: str, limit: int = LIMIT_DEFAULT) -> list[dict[str, Any]]:
+def dlq(path: str, limit: int = LIMIT_DEFAULT) -> Seite:
     with Leser(path) as db:
-        return db.rows(
+        rows = db.rows(
             "SELECT id, ts_real, agent, case_id, step, reason, stream, msg_id FROM dead_letter"
             " ORDER BY id DESC LIMIT ?",
             (limit,),
         )
+        return rows, db.count("SELECT COUNT(*) AS n FROM dead_letter")
 
 
-def reviews(path: str, status: str | None = None, limit: int = LIMIT_DEFAULT) -> list[dict[str, Any]]:
-    sql = (
-        "SELECT case_id, trace_id, playbook, reason, summary, status, decided_by, decision_note,"
-        " created_sim, decided_real FROM human_review"
-    )
+def reviews(path: str, status: str | None = None, limit: int = LIMIT_DEFAULT) -> Seite:
+    """Alle Einträge, neueste zuerst. Ein Fall kann mehrfach vorkommen (höchstens einmal offen)."""
+    quelle = " FROM human_review"
     params: list[Any] = []
     if status:
-        sql += " WHERE status=?"
+        quelle += " WHERE status=?"
         params.append(status)
-    sql += " ORDER BY id DESC LIMIT ?"
-    params.append(limit)
+    sql = (
+        "SELECT case_id, trace_id, playbook, reason, summary, status, decided_by, decision_note,"
+        " created_sim, decided_real" + quelle + " ORDER BY id DESC LIMIT ?"
+    )
     with Leser(path) as db:
-        return [_sim(row) for row in db.rows(sql, tuple(params))]
+        total = db.count("SELECT COUNT(*) AS n" + quelle, tuple(params))
+        return [_sim(row) for row in db.rows(sql, (*params, limit))], total
 
 
-def decisions(path: str, limit: int = LIMIT_DEFAULT) -> list[dict[str, Any]]:
+def decisions(path: str, limit: int = LIMIT_DEFAULT) -> Seite:
     with Leser(path) as db:
         rows = db.rows(
             "SELECT id, ts_real, ts_sim, trigger, runbook, case_id, decision, reasoning, actions,"
             " human_informed FROM orchestrator_decisions ORDER BY id DESC LIMIT ?",
             (limit,),
         )
+        total = db.count("SELECT COUNT(*) AS n FROM orchestrator_decisions")
     for row in rows:
         row["actions"] = parse_json(row["actions"])
         row["human_informed"] = bool(row["human_informed"])
-    return [_sim(row) for row in rows]
+    return [_sim(row) for row in rows], total
+
+
+def alerts(path: str, limit: int = LIMIT_DEFAULT) -> Seite:
+    """Betriebsmeldungen aus dem Audit-Trail, neueste zuerst: `ops.alert`, `agent.restarted`,
+    `agent.stale`. Die Tabelle bleibt, auch wenn `stream:events` gekürzt wird. `data` ist der
+    Audit-Eintrag (`detail`, vom Audit-Logger als JSON mit Kennungen geschrieben), `art` die Aktion.
+    Für `action` gibt es keinen Index; die Abfrage läuft rückwärts über die rowid bis `limit`."""
+    marks = ",".join("?" for _ in ALERT_AKTIONEN)
+    with Leser(path) as db:
+        rows = db.rows(
+            f"SELECT ts_real, actor, action, detail FROM audit WHERE action IN ({marks})"
+            " ORDER BY id DESC LIMIT ?",
+            (*ALERT_AKTIONEN, limit),
+        )
+        total = db.count(f"SELECT COUNT(*) AS n FROM audit WHERE action IN ({marks})", ALERT_AKTIONEN)
+    return [
+        {
+            "ts_real": row["ts_real"],
+            "agent": row["actor"],
+            "data": parse_json(row["detail"]),
+            "art": row["action"],
+        }
+        for row in rows
+    ], total

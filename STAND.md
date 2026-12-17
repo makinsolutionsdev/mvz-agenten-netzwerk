@@ -784,7 +784,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 - Befunde: –
 
 ### T31 Dashboard API
-- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, wartet auf B16)
+- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, Nacharbeit zu B16 erledigt, wartet auf Nachprüfung)
 - Akzeptanz: alle Ansichten als lesende Endpunkte plus SSE; kein schreibender Endpunkt.
 - Dateien: `src/dashboard/api/app.py` (`create_app`, Routen, SSE), `daten.py` (SQLite nur lesend), `lesen.py`
   (Redis nur lesend), `__main__.py` (uvicorn `0.0.0.0:8080`); Tests `tests/dashboard/conftest.py`, `test_api.py`.
@@ -854,6 +854,42 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     ob der Kern das wie die API zählen soll.
   - Für `/api/trace/<trace_id>` und Kostenauswertungen je Tag fehlen Indizes (`cases.trace_id`,
     `llm_calls.ts_real`); bei den Mengen der Arbeitsprobe unkritisch, nicht gemessen.
+- Nacharbeit nach Prüfung B16 (2026-12-17, nach `git merge main`, Vertrag „Nachtrag zu Abschnitt 4“). Die
+  Zeilen oben beschreiben den Stand vor der Prüfung; wo sie abweichen, gilt dieser Abschnitt.
+  - B16-2: `/api/alerts` liest aus `audit` (Aktionen `ops.alert`, `agent.restarted`, `agent.stale`), neueste
+    zuerst; Felder `ts_real`, `agent` (= `actor`), `data` (= `detail`, geparstes JSON, sonst Text), neu `art`
+    (= Aktion). Die Zeile oben zu 5000 Einträgen von `stream:events` gilt nicht mehr. Test: Meldungen bleiben
+    sichtbar, nachdem `stream:events` gelöscht ist.
+  - B16-4: `/api/overview` hat zusätzlich `engine` (`aktiv`, `alter_s`), `prozesse` (`gesamt`, `aktiv`,
+    `ausgefallen`: Liste der Gruppen ohne frisches Lebenszeichen) und `cases.ohne_zustand`. Tests: Engine
+    ohne/mit veraltetem Lebenszeichen, Gruppe ohne und mit veraltetem Lebenszeichen, Fall ohne Zustand, dazu
+    im laufenden Netz der Fixture `net` (Engine aktiv, 8 von 8 Prozessen).
+  - B16-3: `uvicorn.run(..., timeout_graceful_shutdown=3)`. Test startet einen echten uvicorn-Prozess, öffnet
+    eine SSE-Verbindung, sendet SIGTERM und verlangt das Ende in unter 8 s. Gegenprobe von Hand im
+    Test-Container (uvicorn 0.58.0): mit Frist 3,17 s, ohne Frist nach 20 s noch nicht beendet.
+  - B16-5 (API-Teil): Bei nicht lesbarer Quelle sendet der Strom zusätzlich zum Kommentar `: fehler <Typ>` das
+    Ereignis `event: fehler` mit `data: {"fehler": "<Kurztext>"}`. Test mit einer Redis-Attrappe, die jeden
+    Befehl mit `ConnectionError` ablehnt: `/api/overview`, `/api/agents`, `/api/queues`, `/api/costs` → 503;
+    Endpunkte, die nur SQLite brauchen (auch `/api/alerts`), antworten weiter; Fehlerzweig im Strom.
+  - B16-8: `HEAD` auf allen 14 GET-Routen und unter `/static` → 200 ohne Körper, gleiche Kopfzeilen;
+    `HEAD /api/stream` antwortet sofort und öffnet keinen Strom.
+  - B16-9: `/static/dev/...` → 404 (auch `DEV`, `./dev`, `x/../dev`, `%64ev`, `//dev`); Test gegen einen
+    Testordner und gegen den echten Ordner der Oberfläche.
+  - Folge B02-N1: Fallspur mit neuem Feld `reviews` (alle Einträge, älteste zuerst); `review` bleibt und ist
+    der neueste Eintrag. `/api/reviews` listet alle Einträge, ein Fall kann mehrfach vorkommen.
+  - Wunsch B15: Kopf `X-Total-Count` auf `/api/cases`, `/api/dlq`, `/api/reviews`, `/api/decisions`,
+    `/api/alerts` (Treffer mit denselben Filtern, ohne `limit`), außerdem auf `/api/agents` und
+    `/api/cases/summary` (dort gleich der Listenlänge).
+  - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `762 passed, 1 skipped in 54.44s`; `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
+    → `762 passed, 1 xfailed in 61.14s`. Davon `tests/dashboard`: `42 passed`, nichts übersprungen (der
+    übersprungene bzw. als erwartet fehlschlagend markierte Test liegt außerhalb von `tests/dashboard`).
+  - Ungeprüft nach der Nacharbeit: `docker compose restart dashboard` im Compose-Netz (nur der Prozess im
+    Test-Container wurde gemessen); Zusammenspiel mit der Oberfläche von B15; Verhalten hinter einem Proxy;
+    Laufzeit von `/api/alerts` bei sehr großer Tabelle `audit` (für `action` gibt es keinen Index, nicht gemessen).
+  - Hinweis an den Lead: `Bus.backlog` zählt bei fehlendem `lag` jetzt die Stream-Länge; die API zählt in
+    diesem Fall weiterhin die Einträge hinter der zuletzt zugestellten ID plus Unbestätigte. Beide Werte
+    können sich dann unterscheiden; gegen echtes Redis 7 trat der Fall im Versuch nicht auf.
 
 ### T32 Dashboard Oberfläche
 - Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: in Prüfung

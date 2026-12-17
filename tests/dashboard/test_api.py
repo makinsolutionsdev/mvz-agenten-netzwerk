@@ -6,12 +6,18 @@ Alle Daten sind synthetisch.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import signal
+import socket
 import sqlite3
+import subprocess
+import sys
 import time
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from src.core.agent import hb_key
 from src.core.bus import Bus, agent_stream, group_name
@@ -70,6 +76,19 @@ def beat(name: str, ts: float, **fields) -> str:
             **fields,
         }
     )
+
+
+@pytest.fixture
+def static_mit_datei(tmp_path):
+    """Füllt den Static-Ordner der Fixture `app` (tmp_path/static), auch mit einem dev/-Ordner."""
+    static = tmp_path / "static"
+    (static / "dev").mkdir(parents=True)
+    (static / "unter").mkdir()
+    (static / "app.js").write_text("// test", encoding="utf-8")
+    (static / "unter" / "ok.js").write_text("// ok", encoding="utf-8")
+    (static / "dev" / "mock_server.py").write_text("# synthetisch", encoding="utf-8")
+    (static / "dev" / "mock-daten.json").write_text('{"synthetisch": true}', encoding="utf-8")
+    return static
 
 
 @pytest.fixture
@@ -323,7 +342,7 @@ async def test_redis_nur_lesende_befehle(api, waechter, redis, daten_da):
     assert waechter.abgelehnt == []
     assert waechter.befehle, "der Wächter hat keinen Befehl gesehen"
     assert set(waechter.befehle) <= LESEND
-    assert {"GET", "MGET", "XLEN", "XINFO GROUPS", "XREVRANGE", "ZCARD"} <= set(waechter.befehle)
+    assert {"GET", "MGET", "XLEN", "XINFO GROUPS", "ZCARD"} <= set(waechter.befehle)
     assert sorted([k async for k in redis.scan_iter("*")]) == vorher
 
 
@@ -378,7 +397,10 @@ async def test_overview(api, settings, daten_da):
         "dlq",
         "offene_freigaben",
         "backpressure",
+        "engine",
+        "prozesse",
     }
+    assert set(o["cases"]) == {"gesamt", "je_status", "ohne_zustand"}
     assert o["llm_mode"] == "mock" and o["time_factor"] == 1.0 and o["cases_per_hour"] == 0
     # Anker: vor 100 echten Sekunden, Faktor 1 → rund 100 simulierte Sekunden nach Simulationsbeginn
     assert o["sim_time"].startswith("2026-01-01T08:01:4")
@@ -483,9 +505,11 @@ async def test_agents_im_laufenden_netz(net, settings, redis):
     api = Api(create_app(settings, redis))
 
     async def alle_da():
-        return (await api.json("/api/overview"))["agents"]["aktiv"] == 40
+        o = await api.json("/api/overview")
+        return o["agents"]["aktiv"] == 40 and o["engine"]["aktiv"] and o["prozesse"]["aktiv"] == 8
 
     await wait_for(alle_da)
+    assert (await api.json("/api/overview"))["prozesse"] == {"gesamt": 8, "aktiv": 8, "ausgefallen": []}
     agents = await api.json("/api/agents")
     assert len(agents) == 40 and "kein Lebenszeichen" not in {a["status"] for a in agents}
     stubs = sum(1 for a in agents if a["stub"])
@@ -556,7 +580,8 @@ async def test_trace(api, settings, daten_da):
     per_case = await api.json("/api/trace/C001")
     per_trace = await api.json("/api/trace/T001")
     assert per_case == per_trace
-    assert set(per_case) == {"case", "state", "steps", "llm_calls", "audit", "review"}
+    assert set(per_case) == {"case", "state", "steps", "llm_calls", "audit", "review", "reviews"}
+    assert per_case["reviews"] == [per_case["review"]]
 
     case = per_case["case"]
     # payload ist geparstes JSON, Fallinhalt bleibt unverändert (keine Maskierung, kein HTML)
@@ -772,39 +797,259 @@ async def test_decisions(api, settings, daten_da):
     assert d[0]["id"] > d[1]["id"]
 
 
-async def test_alerts(api, daten_da):
-    a = await api.json("/api/alerts")
-    assert a == [
-        {"ts_real": 5.0, "agent": "rate-limiter", "data": {"art": "rate-backoff"}},
-        {"ts_real": 3.0, "agent": "kosten-waechter", "data": {"art": "budget-drossel", "text": FREITEXT}},
-        {"ts_real": 1.0, "agent": "watchdog", "data": {"art": "backpressure-an"}},
+async def test_alerts_aus_audit(api, settings, redis, store, daten_da):
+    """Meldungen kommen aus der Tabelle `audit` und bleiben sichtbar, auch wenn stream:events leer ist."""
+    sim = daten_da["sim"]
+    store.audit("watchdog", "ops.alert", ts_sim=sim, detail={"typ": "ops.alert", "art": "backpressure-an"})
+    store.audit("engine", "step.completed", ts_sim=sim, case_id="C001", detail={"typ": "step.completed"})
+    store.audit(
+        "supervisor", "agent.restarted", ts_sim=sim, detail={"typ": "agent.restarted", "betrifft": "x"}
+    )
+    store.audit("watchdog", "agent.stale", ts_sim=sim, detail={"typ": "agent.stale", "betrifft": "y"})
+    store.audit("kosten-waechter", "ops.alert", ts_sim=sim, detail="kein json " + FREITEXT)
+
+    await redis.delete("stream:events")  # der Strom ist gekürzt oder weg
+    assert await redis.xlen("stream:events") == 0
+    antwort = await api.get("/api/alerts")
+    a = antwort.json()
+    assert [(x["art"], x["agent"]) for x in a] == [
+        ("ops.alert", "kosten-waechter"),
+        ("agent.stale", "watchdog"),
+        ("agent.restarted", "supervisor"),
+        ("ops.alert", "watchdog"),
     ]
-    assert await api.json("/api/alerts?limit=2") == a[:2]
+    assert all(set(x) == {"ts_real", "agent", "data", "art"} for x in a)
+    assert a[3]["data"] == {"typ": "ops.alert", "art": "backpressure-an"}
+    assert a[0]["data"] == "kein json " + FREITEXT  # Unlesbares bleibt Text, unverändert
+    erwartet = sql(
+        settings,
+        "SELECT ts_real FROM audit WHERE action IN ('ops.alert','agent.restarted','agent.stale') ORDER BY id DESC",
+    )
+    assert [x["ts_real"] for x in a] == [r["ts_real"] for r in erwartet]
+    assert antwort.headers["x-total-count"] == "4"
+    zwei = await api.get("/api/alerts?limit=2")
+    assert zwei.json() == a[:2] and zwei.headers["x-total-count"] == "4"
 
 
-async def test_alerts_ueber_blockgrenze(api, redis, monkeypatch):
-    """Die Rückwärtssuche blättert in Blöcken; kein Ereignis doppelt, keines übersprungen."""
-    monkeypatch.setattr(lesen, "ALERT_BLOCK", 4)
-    bus = Bus(redis)
-    for i in range(23):
-        typ = "ops.alert" if i % 3 == 0 else "step.done"
-        await bus.publish(
-            Event(
-                case_id="",
-                trace_id="",
-                playbook="",
-                step="",
-                type=typ,
-                agent="a",
-                data={"i": i},
-                ts_real=float(i),
-            )
-        )
-    a = await api.json("/api/alerts")
-    assert [x["data"]["i"] for x in a] == [21, 18, 15, 12, 9, 6, 3, 0]
-    assert [x["data"]["i"] for x in await api.json("/api/alerts?limit=3")] == [21, 18, 15]
-    monkeypatch.setattr(lesen, "ALERT_SUCHTIEFE", 8)  # Suchtiefe begrenzt bewusst
-    assert [x["data"]["i"] for x in await api.json("/api/alerts")] == [21, 18, 15]
+async def test_gesamtzahl_im_kopf(api, settings, daten_da):
+    """X-Total-Count: Zahl der Treffer ohne `limit`, mit denselben Filtern; der Körper bleibt eine Liste."""
+
+    async def kopf(url: str) -> tuple[int, int]:
+        antwort = await api.get(url)
+        assert antwort.status == 200 and isinstance(antwort.json(), list)
+        return len(antwort.json()), int(antwort.headers["x-total-count"])
+
+    def n(query: str) -> int:
+        return sql(settings, query)[0]["n"]
+
+    assert await kopf("/api/cases?limit=2") == (2, n("SELECT COUNT(*) AS n FROM cases")) == (2, 7)
+    assert await kopf("/api/cases?status=laeuft&limit=1") == (1, 2)
+    assert await kopf("/api/cases?type=termin&playbook=termin_standard&limit=1") == (1, 3)
+    assert await kopf("/api/cases?status=gibtsnicht") == (0, 0)
+    assert await kopf("/api/dlq?limit=1") == (1, n("SELECT COUNT(*) AS n FROM dead_letter")) == (1, 3)
+    assert await kopf("/api/reviews?limit=1") == (1, n("SELECT COUNT(*) AS n FROM human_review")) == (1, 3)
+    assert await kopf("/api/reviews?status=offen&limit=1") == (1, 2)
+    assert await kopf("/api/decisions?limit=1") == (1, n("SELECT COUNT(*) AS n FROM orchestrator_decisions"))
+    assert await kopf("/api/alerts") == (0, 0)
+    assert await kopf("/api/agents") == (40, 40)
+    assert await kopf("/api/cases/summary") == (5, 5)
+
+
+async def test_mehrere_freigaben_je_fall(api, store, daten_da):
+    """Ein Fall kann mehrfach in die Freigabe (höchstens ein offener Eintrag). `review` ist der
+    neueste Eintrag, `reviews` der ganze Verlauf."""
+    sim = daten_da["sim"]
+    assert store.add_human_review("C005", reason="Zweiter Anlass", created_sim=sim + 100, trace_id="T005")
+    spur = await api.json("/api/trace/C005")
+    assert [r["reason"] for r in spur["reviews"]] == ["Eskalation", "Zweiter Anlass"]
+    assert [r["status"] for r in spur["reviews"]] == ["freigegeben", "offen"]
+    assert spur["review"] == spur["reviews"][-1]
+    assert spur["review"]["created_sim"] == "2026-01-01T09:01:40+00:00"
+    eintraege = await api.json("/api/reviews")
+    assert [(r["case_id"], r["status"]) for r in eintraege][:2] == [
+        ("C005", "offen"),
+        ("C005", "freigegeben"),
+    ]
+    assert len(eintraege) == 4
+    assert (await api.json("/api/overview"))["offene_freigaben"] == 3
+    ohne = await api.json("/api/trace/C002")
+    assert ohne["review"] is None and ohne["reviews"] == []
+
+
+# -- Engine und Prozesse ---------------------------------------------------------------------
+async def test_overview_engine_und_prozesse(api, redis, registry, settings, daten_da):
+    gruppen = list(dict.fromkeys(spec.group for spec in registry.agents))
+    assert len(gruppen) == 8
+
+    o = await api.json("/api/overview")  # weder Engine noch Gruppen haben ein Lebenszeichen
+    assert o["engine"] == {"aktiv": False, "alter_s": None}
+    assert o["prozesse"] == {"gesamt": 8, "aktiv": 0, "ausgefallen": gruppen}
+    # C006 wurde angelegt, aber nie übernommen
+    ohne = sql(
+        settings,
+        "SELECT COUNT(*) AS n FROM cases WHERE case_id NOT IN (SELECT case_id FROM case_state)",
+    )[0]["n"]
+    assert o["cases"]["ohne_zustand"] == ohne == 1
+    assert o["cases"]["gesamt"] - sum(o["cases"]["je_status"].values()) == 1
+
+    now = time.time()
+    await redis.set("hb:engine", json.dumps({"ts": now, "processed": 3, "errors": 0, "playbooks": 1}))
+    for gruppe in gruppen:
+        await redis.set(f"hb:proc:{gruppe}", json.dumps({"ts": now, "agents": 5}))
+    o = await api.json("/api/overview")
+    assert o["engine"]["aktiv"] is True and 0 <= o["engine"]["alter_s"] < 5
+    assert o["prozesse"] == {"gesamt": 8, "aktiv": 8, "ausgefallen": []}
+
+    # eine Gruppe ohne Lebenszeichen, eine mit veraltetem; Engine veraltet
+    await redis.delete(f"hb:proc:{gruppen[2]}")
+    await redis.set(f"hb:proc:{gruppen[5]}", json.dumps({"ts": now - 600, "agents": 5}))
+    await redis.set("hb:engine", json.dumps({"ts": now - 600}))
+    o = await api.json("/api/overview")
+    assert o["engine"]["aktiv"] is False and o["engine"]["alter_s"] >= 600
+    assert o["prozesse"] == {"gesamt": 8, "aktiv": 6, "ausgefallen": [gruppen[2], gruppen[5]]}
+    await redis.set("hb:engine", "kein json")
+    assert (await api.json("/api/overview"))["engine"] == {"aktiv": False, "alter_s": None}
+
+
+# -- Redis-Ausfall ---------------------------------------------------------------------------
+class RedisWeg:
+    """Attrappe: Jeder Befehl scheitert wie bei einem nicht erreichbaren Redis."""
+
+    def __getattr__(self, name):
+        async def befehl(*_args, **_kwargs):
+            raise RedisConnectionError("Verbindung abgelehnt (Test)")
+
+        return befehl
+
+
+async def test_redis_ausfall(settings, store, tmp_path):
+    store.create_case("C1", "termin", "T1", {"synthetisch": True}, 1.0)
+    app = create_app(settings, RedisWeg(), stream_interval_s=0.05, keepalive_s=5, static_dir=tmp_path / "s")
+    api = Api(app)
+    for pfad in ("/api/overview", "/api/agents", "/api/queues", "/api/costs"):
+        antwort = await api.get(pfad)
+        assert antwort.status == 503, f"{pfad}: {antwort.status}"
+        assert "Redis" in antwort.json()["detail"]
+    # Was nur SQLite braucht, antwortet weiter.
+    for pfad in (
+        "/api/health",
+        "/api/cases",
+        "/api/trace/C1",
+        "/api/dlq",
+        "/api/alerts",
+        "/api/reviews",
+        "/",
+    ):
+        assert (await api.get(pfad)).status == 200, pfad
+
+    strom = await api.stream("/api/stream")
+    async with asyncio.timeout(5):
+        while not any(b.startswith("event: fehler\n") for b in strom.bloecke):
+            await strom.naechster_block(max_s=5)
+    fehler = next(b for b in strom.bloecke if b.startswith("event: fehler\n"))
+    inhalt = json.loads(fehler.split("\ndata: ", 1)[1])
+    assert set(inhalt) == {"fehler"} and "Redis" in inhalt["fehler"]
+    assert ": fehler ConnectionError" in strom.bloecke  # der Kommentar bleibt zusätzlich
+    assert not any(b.startswith("event: update") for b in strom.bloecke)
+    await strom.naechster_block(max_s=5)  # der Strom bleibt offen und meldet weiter
+    assert strom.start["status"] == 200 and not strom.task.done()
+    await strom.trennen(max_s=5)
+    assert app.state.sse_clients == 0
+
+
+# -- HEAD ------------------------------------------------------------------------------------
+async def test_head_auf_allen_get_routen(app, api, daten_da, static_mit_datei):
+    pfade = [r.path.replace("{ident}", "C001") for r in app.routes if getattr(r, "methods", None)]
+    assert "/api/stream" in pfade and "/" in pfade and len(pfade) == 14
+    for pfad in [*pfade, "/static/app.js"]:
+        kopf = await api.request("HEAD", pfad)
+        assert kopf.status == 200, f"HEAD {pfad}: {kopf.status}"
+        assert kopf.body == b"", f"HEAD {pfad} hat einen Körper"
+        if pfad != "/api/stream":
+            voll = await api.get(pfad)
+            assert kopf.headers["content-type"] == voll.headers["content-type"]
+            assert kopf.headers.get("x-total-count") == voll.headers.get("x-total-count")
+    assert (await api.request("HEAD", "/api/stream")).headers["content-type"].startswith("text/event-stream")
+    assert (await api.request("HEAD", "/api/trace/gibtsnicht")).status == 404
+    assert app.state.sse_clients == 0
+
+
+async def test_static_dev_wird_nicht_ausgeliefert(api, static_mit_datei):
+    """`dev/` enthält Entwicklungshilfen der Oberfläche; der echte Dienst liefert sie nicht aus."""
+    assert (await api.get("/static/app.js")).status == 200
+    assert (await api.get("/static/unter/ok.js")).status == 200
+    for pfad in (
+        "/static/dev/mock_server.py",
+        "/static/dev/mock-daten.json",
+        "/static/dev/",
+        "/static/dev",
+        "/static/DEV/mock-daten.json",
+        "/static/./dev/mock-daten.json",
+        "/static/unter/../dev/mock-daten.json",
+        "/static/%64ev/mock-daten.json",
+        "/static//dev/mock-daten.json",
+    ):
+        antwort = await api.get(pfad)
+        assert antwort.status == 404, f"{pfad}: {antwort.status}"
+        assert "synthetisch" not in antwort.text
+
+
+def test_static_dev_im_repo_gesperrt(settings):
+    """Gegen den echten Ordner der Oberfläche (sofern `dev/` dort liegt)."""
+    from src.dashboard.api import app as modul
+
+    vorhanden = sorted(p.name for p in (modul.STATIC_DIR / "dev").glob("*") if p.is_file())
+    if not vorhanden:
+        pytest.skip("kein dev/-Ordner in src/dashboard/static")
+    import fakeredis
+
+    api = Api(create_app(settings, fakeredis.FakeAsyncRedis(decode_responses=True)))
+    for name in vorhanden:
+        assert asyncio.run(api.get(f"/static/dev/{name}")).status == 404, name
+
+
+# -- Beenden mit offener SSE-Verbindung ------------------------------------------------------
+def test_dienst_beendet_sich_mit_offener_sse_verbindung(tmp_path):
+    """Echter uvicorn-Prozess, offene SSE-Verbindung, SIGTERM: Ende innerhalb weniger Sekunden
+    (B16-3). Redis ist dafür nicht nötig; der Strom bleibt auch mit Fehlermeldungen offen."""
+    with socket.socket() as frei:
+        frei.bind(("127.0.0.1", 0))
+        port = frei.getsockname()[1]
+    env = {**os.environ, "DB_PATH": str(tmp_path / "fehlt.db"), "REDIS_URL": "redis://127.0.0.1:1/0"}
+    proc = subprocess.Popen(
+        [sys.executable, "-c", f"from src.dashboard.api.__main__ import run; run('127.0.0.1', {port})"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        verbindung = None
+        frist = time.monotonic() + 20
+        while verbindung is None:
+            try:
+                verbindung = socket.create_connection(("127.0.0.1", port), timeout=5)
+            except OSError:
+                assert proc.poll() is None, proc.stdout.read()
+                assert time.monotonic() < frist, "Dienst nicht gestartet"
+                time.sleep(0.1)
+        with verbindung:
+            verbindung.sendall(b"GET /api/stream HTTP/1.1\r\nHost: test\r\n\r\n")
+            anfang = b""
+            while b"\n\n" not in anfang.partition(b"\r\n\r\n")[2]:
+                anfang += verbindung.recv(4096)
+            assert b"200 OK" in anfang and b"text/event-stream" in anfang
+            start = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=15)
+            dauer = time.monotonic() - start
+        ausgabe = proc.stdout.read()
+        assert dauer < 8, f"Beenden dauerte {dauer:.1f} s\n{ausgabe[-800:]}"
+        assert "Finished server process" in ausgabe, ausgabe[-800:]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
 
 
 # -- Leere und fehlende Datenbank ------------------------------------------------------------
@@ -831,8 +1076,9 @@ async def _pruefe_leer(api: Api) -> None:
     for pfad, erwartet in LEER.items():
         assert await api.json(pfad) == erwartet, pfad
     o = await api.json("/api/overview")
-    assert o["cases"] == {"gesamt": 0, "je_status": {}}
+    assert o["cases"] == {"gesamt": 0, "je_status": {}, "ohne_zustand": 0}
     assert (o["dlq"], o["offene_freigaben"], o["sim_time"]) == (0, 0, None)
+    assert o["engine"] == {"aktiv": False, "alter_s": None} and o["prozesse"]["aktiv"] == 0
     assert o["agents"] == {"gesamt": 40, "aktiv": 0, "stub": 0, "ausgefallen": 40}
     assert o["kosten"] == {"spent_usd": 0.0, "budget_usd": 5.0, "share": 0.0, "level": "normal"}
     assert o["backpressure"]["aktiv"] is False and o["backpressure"]["max_backlog"] == 0
@@ -869,7 +1115,7 @@ async def test_datenbank_ohne_tabellen_und_mit_teilschema(api, settings):
     db.close()
     assert len(await api.json("/api/dlq")) == 1
     o = await api.json("/api/overview")
-    assert o["dlq"] == 1 and o["cases"] == {"gesamt": 0, "je_status": {}}
+    assert o["dlq"] == 1 and o["cases"] == {"gesamt": 0, "je_status": {}, "ohne_zustand": 0}
 
 
 async def test_beschaedigte_datenbank_ist_503_nicht_500(api, settings):
