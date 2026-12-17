@@ -9,19 +9,25 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from src.agents.betrieb.watchdog import (
     ALERT_AFTER,
     FRESH_S,
     HANG_GRACE_S,
     MAX_COOLDOWN_S,
     OPS_WATCHDOG,
+    OPS_WATCHDOG_HISTORY,
+    WINDOW_S,
     Watchdog,
     cooldown_s,
+    history_cap,
 )
 from src.core import messages as m
 from src.core.agent import hb_key
 from src.core.registry import GROUPS
 from src.core.runner import control_key, proc_key
+from tests.conftest import make_ctx
 from tests.test_netzwerk import _events
 
 OPFER = "ueb-parser"
@@ -226,3 +232,129 @@ async def test_veraltetes_lebenszeichen_und_sauber_gestoppter_agent(ctx):
     assert OPFER in namen and all(b["grund"].startswith("Lebenszeichen ") for b in befehle)
     assert "ueb-vollstaendigkeit" not in namen  # sauber beendet: kein Neustart
     assert "watchdog" not in {b["agent"] for g in GROUPS for b in await _befehle(ctx, g)}
+
+
+# ================================ Nacharbeit nach B09 =========================================
+@pytest.fixture
+def prod(settings, redis):
+    """Zeitkonstanten wie im Betrieb (Lebenszeichen 2 s, veraltet nach 8 s, Schritt 120 s)."""
+    werte = {**settings.__dict__, "heartbeat_s": 2.0, "stale_after_s": 8.0, "step_timeout_s": 120.0}
+    context = make_ctx(type(settings)(**werte), redis)
+    yield context
+    context.store.close()
+
+
+async def _verlauf(ctx, agent: str = OPFER) -> list[float]:
+    return json.loads(await ctx.redis.hget(OPS_WATCHDOG_HISTORY, agent))
+
+
+def test_fenster_ist_deutlich_laenger_als_der_groesste_abstand():
+    assert WINDOW_S >= 10 * MAX_COOLDOWN_S
+    assert history_cap(8.0) == 6 and cooldown_s(history_cap(8.0), 8.0) == MAX_COOLDOWN_S
+    assert history_cap(0.4) == 10 and history_cap(1000.0) == ALERT_AFTER
+
+
+async def test_b09_9_abstand_faellt_bei_dauerhaft_defektem_agenten_nie_wieder(prod):
+    ctx = prod
+    zeit = Zeit()
+    start = zeit.t
+    wd = _wd(ctx, zeit)
+
+    async def runde(dt: float) -> int:
+        zeit.t += dt
+        await _lage(ctx, zeit.t, tot={OPFER})
+        await wd.tick()
+        return len(await _befehle(ctx))
+
+    assert await runde(0) == 1
+    abstaende = [cooldown_s(n, 8.0) for n in range(1, 30)]
+    assert abstaende[:6] == [16.0, 32.0, 64.0, 128.0, 256.0, 300.0] and set(abstaende[5:]) == {300.0}
+    for n, abstand in enumerate(abstaende, 1):
+        if n % 8 == 0:
+            wd = _wd(ctx, zeit)  # der Watchdog startet zwischendurch selbst neu
+        assert await runde(abstand - 1) == n  # kurz vor Ablauf: kein Befehl
+        assert await runde(1) == n + 1  # bei Ablauf: genau einer
+        assert len(await _verlauf(ctx)) <= history_cap(8.0)  # der Verlauf wächst nicht
+    assert zeit.t - start > 2 * 3600  # über zwei Stunden, 30 statt rund 97 Neustarts
+    assert len(await _alerts(ctx, "agent-fehlerhaeufung")) == 1
+    assert (await _stand(ctx))["restarts_gesamt"] == 30
+
+
+async def test_verlauf_wird_gekuerzt_fenster_und_laenge(prod):
+    """Sichert das Kürzen von `ops:watchdog:verlauf` ab (Mutation M16 des Prüfers)."""
+    ctx = prod
+    zeit = Zeit()
+    wd = _wd(ctx, zeit)
+
+    async def runde(dt: float, tot=(OPFER,)) -> int:
+        zeit.t += dt
+        await _lage(ctx, zeit.t, tot=set(tot))
+        await wd.tick()
+        return len(await _befehle(ctx))
+
+    assert await runde(0) == 1
+    for n in range(1, 9):  # 9 Neustarts in Folge
+        assert await runde(cooldown_s(n, 8.0)) == n + 1
+    verlauf = await _verlauf(ctx)
+    assert len(verlauf) == history_cap(8.0) == 6 and verlauf[-1] == zeit.t  # nur die jüngsten bleiben
+
+    # Kurze Ruhe (kürzer als das Fenster): Der nächste Ausfall wird sofort behandelt, der Abstand
+    # danach bleibt aber auf der Obergrenze.
+    assert await runde(1000, tot=()) == 9
+    assert await runde(1) == 10
+    assert await runde(MAX_COOLDOWN_S - 1) == 10
+    assert await runde(1) == 11
+
+    # Lange Ruhe (länger als das Fenster): Alte Zeitpunkte fallen heraus, der Abstand beginnt neu.
+    assert await runde(WINDOW_S + 1, tot=()) == 11
+    assert await runde(1) == 12
+    assert await _verlauf(ctx) == [zeit.t]
+    assert await runde(cooldown_s(1, 8.0) - 1) == 12
+    assert await runde(1) == 13
+    assert len(await _verlauf(ctx)) == 2
+    assert (
+        len(await _alerts(ctx, "agent-fehlerhaeufung")) == 1
+    )  # 3 im Fenster sind noch nicht wieder erreicht
+    assert await runde(cooldown_s(2, 8.0)) == 14
+    assert len(await _alerts(ctx, "agent-fehlerhaeufung")) == 2  # neue Häufung nach langer Ruhe
+
+
+async def test_b09_13_prozess_stirbt_keine_befehle_und_keine_gezaehlten_neustarts(prod):
+    """Agenten und Prozess verstummen gleichzeitig. Die Agenten gelten nach 8 s als ausgefallen, der
+    Prozess wird erst nach 24 s gemeldet: Auch dazwischen darf es keine Neustart-Befehle geben."""
+    ctx = prod
+    zeit = Zeit()
+    wd = _wd(ctx, zeit)
+    gruppe = [spec.name for spec in ctx.registry.group(GRUPPE)]
+    await _lage(ctx, zeit.t)  # letztes Lebenszeichen von Prozess und Agenten: jetzt
+    for _ in range(60):  # zwei Minuten, alle 2 s
+        zeit.t += 2
+        for spec in ctx.registry.agents:  # alle anderen Gruppen leben weiter
+            if spec.group != GRUPPE:
+                await ctx.redis.set(hb_key(spec.name), json.dumps({"ts": zeit.t, "status": "bereit"}))
+        for group in GROUPS:
+            if group != GRUPPE:
+                await ctx.redis.set(proc_key(group), json.dumps({"ts": zeit.t}))
+        await wd.tick()
+    for group in GROUPS:
+        assert await _befehle(ctx, group) == []
+    assert [e for e in await _events(ctx) if e.type == m.AGENT_STALE] == []
+    for name in gruppe:
+        stand = await _stand(ctx, name)
+        assert (stand["restarts_gesamt"], stand["zustand"]) == (0, "ausgefallen")
+    assert not await ctx.redis.exists(OPS_WATCHDOG_HISTORY)
+    alerts = await _alerts(ctx, "prozess-ausgefallen")
+    assert len(alerts) == 2 and {a.data["gruppe"] for a in alerts} == {GRUPPE}  # nach 24 s, dann je Minute
+
+
+@pytest.mark.parametrize(("alter", "befehl"), [(4.0, True), (4.5, False)])
+async def test_b09_13_neustart_nur_bei_frischem_lebenszeichen_des_prozesses(prod, alter, befehl):
+    ctx = prod
+    zeit = Zeit()
+    wd = _wd(ctx, zeit)
+    await _lage(ctx, zeit.t, tot={OPFER})
+    await ctx.redis.set(proc_key(GRUPPE), json.dumps({"ts": zeit.t - alter}))
+    await wd.tick()
+    assert bool(await _befehle(ctx)) is befehl
+    assert (await _stand(ctx))["restarts_gesamt"] == (1 if befehl else 0)
+    assert await _alerts(ctx, "prozess-ausgefallen") == []  # noch nicht als ausgefallen gemeldet
