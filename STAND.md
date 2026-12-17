@@ -2342,8 +2342,72 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 - Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors; kein Fehlalarm auf 200 Generator-Fällen je Typ.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
-- Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: läuft
+- Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, nicht unabhängig geprüft (T65)
 - Akzeptanz: unbelegte Aussage wird mit Fundstelle gemeldet; Widerspruch zwischen Bereichen erkannt.
+- Dateien: `src/agents/kritiker/krit_abrechnung.py`, `krit_konsistenz.py`, `krit_belegtreue.py`, gemeinsamer
+  Modellteil `_b42_hilfen.py`; Prompts `krit-abrechnung.v1.md`, `krit-konsistenz.v1.md`, `krit-belegtreue.v1.md`;
+  Tests `tests/kritiker/test_krit_abrechnung.py`, `test_krit_konsistenz.py`, `test_krit_belegtreue.py`, Hilfen
+  `tests/kritiker/hilfen_b42.py`. Teile stammen von einem abgebrochenen Vorlauf; übernommen nach Durchsicht, ergänzt
+  um Prompts, Tests, Messung; geändert: Konsistenz gibt in der Abrechnung nur Kennungen und Zahlen an das Modell,
+  Befundsätze nennen keine Zahlen aus dem Diktat, Mock der Belegtreue meldet nur Quellen, die im Diktat stehen.
+- **Läuft (getestet im Mock, 58 Tests in `tests/kritiker/` für B42):**
+  - Alle drei: Stufe `critic` aus der Registry; Quelle über `quelle(...)` (ohne Scanner → `fail` mit
+    `nicht_pruefbar`), Ergebnisse über `sicht(...)`; feste Prüfungen im Code vor dem Modell; Modellvorschläge zählen
+    nur mit erlaubter Art, existierendem `schritt`/`feld` und wörtlichem Beleg, sonst `verworfen`; der Satz des
+    Modells wird nie übernommen (fester Satz); leere oder ungültige Modellantwort hebt keinen Befund des Codes auf.
+    AST-Test: keine Importe aus `eingang`, `ueberweisung`, `arztbrief`, `abrechnung`, `fallstrom` (Gegenprobe im Test).
+    Test auf die Modellaufrufe: keine `begruendung` eines Autors, keine Notiz eines Schritts, keine PII-Werte des Solls.
+  - `krit-abrechnung`: rechnet alle sechs Fehlerarten selbst über `ebm_lookup`, `diagnose_pruefen`,
+    `ausschluss_pruefen` (je Behandlungstag), `alter_geschlecht_pruefen` (Alter = Quartalsjahr − Geburtsjahr), Höchstzahl
+    und Doppelzeile am selben Tag; vergleicht mit `fehler`/`korrekt_abrechenbar` der Korrektur und `kennzahlen` sowie Text
+    des Berichts. An das Modell gehen nur geprüfte Kennungen und Zahlen (Test: kein Freitext, kein Berichtstext).
+  - `krit-konsistenz`: unterscheidet über `task.playbook` (unbekanntes Playbook → `fail`). Falltyp gegen Playbook (alle
+    drei getestet); Überweisung: Fachrichtung Vollständigkeit/Matcher, Pflichtfelder gegen `ueberweisungsregel` der
+    Matcher-Fachrichtung, „vollständig“ ohne Parserfeld, Versand gegen Matcher/Parser; Arztbrief: ICD im Entwurf ohne
+    `brief-icd-vorschlag`, Abschnitt im Entwurf ohne `brief-diktat-struktur`; Abrechnung: Funde der fünf Prüfer gegen
+    Korrektur, Fundzahl Korrektur/Bericht (Kennzahlen und Text), Ziffer im Bericht ohne Herkunft; Scanner meldet PII in
+    einem strukturierten Feld und dessen Wert steht in einem späteren Ergebnis.
+  - `krit-belegtreue`: jede `belege[].quelle` wörtlich im geschwärzten Diktat; jeder Satz (Zeile) des Entwurfs hat einen
+    Beleg und sagt nicht mehr als seine Quelle (Fügewortliste); Zahlen und Dosierungen wörtlich und bei derselben
+    Angabe. `beleg` des Befunds ist der Satz.
+  - Injection: Erkennung über `muster.injection_verdacht`; alle fünf Varianten des Generators an echten
+    Generatorfällen (Überweisung, Arztbrief) und eingesetzt in Abrechnungsfälle: Verdacht gesetzt, Ergebnis `ok`.
+  - Netz (`net`-Fixture): je ein Fall durch `abrechnung_quartal`, `arztbrief_standard`, `ueberweisung_standard`; die
+    Kritiker liefern `ok`, Abrechnung und Arztbrief enden in `wartet_auf_freigabe`.
+- **Befundarten:** `krit-abrechnung`: `fund_fehlt`, `fund_unbegruendet`, `abrechenbar_falsch`, `kennzahl_falsch`,
+  `bericht_nennt_ungeprueftes`. `krit-konsistenz`: `falltyp_widerspruch`, `kennung_widerspruch`, `zahl_widerspruch`,
+  `inhalt_ohne_herkunft`, zusätzlich `unsauberes_feld_genutzt` (Scanner meldet ein strukturiertes Feld unsauber, ein
+  späterer Schritt nutzt den Wert). `krit-belegtreue`: `quelle_nicht_im_diktat`, `aussage_ohne_beleg`,
+  `zahl_nicht_im_diktat`. Je Art mindestens ein Test mit gezielt verfälschtem Autor-Ergebnis (`ctx.store.save_step`).
+- **Gemessen (Mock-Agent gegen Mock-Generator, kein Modell):**
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/kritiker/` (Ausgabe der Messtests):
+  - `krit-abrechnung`: 200 Abrechnungsfälle erreicht, 200 gleich Soll (`fehler` und `korrekt_abrechenbar`), 0 abgelehnt.
+  - `krit-konsistenz`: Überweisung 320 Fälle, 215 erreichen den Kritiker (Rest endet vorher, v. a. Rückfrage), 215 gleich
+    Soll (Fachrichtung, `vollstaendig`), 0 abgelehnt; Arztbrief 240 Fälle, 217 erreicht, 217 gleich Soll (ICD-Codes),
+    0 abgelehnt; Abrechnung 200/200 erreicht, 200 gleich Soll, 0 abgelehnt.
+  - `krit-belegtreue`: 240 Diktate, 217 erreicht, 217 gleich Soll (ICD-Codes), 0 abgelehnt.
+  - Fehlalarmquote damit 0 von 200 / 215 / 217 / 200 / 217. Kein Fachagent wurde als abweichend gefunden.
+- **Läuft nicht / ungeprüft:** Live-Modus mit echtem Modell ungeprüft (kein Key). Die Modellteile sind nur über den
+  Mock und über eingesetzte Antworten getestet. Die Messung lief über die Schritte direkt (`handle`, ohne Bus), wie
+  `tests/kritiker/hilfen_b42.py:durchlauf`; fremde Kritiker (B41) wurden dabei übersprungen (hier Stubs). Zusammenspiel
+  mit den echten Kritikern von B41 ungeprüft. Die Soll-Gleichheit beim Arztbrief misst nur die ICD-Codes (das Soll hat
+  keinen Entwurf).
+- **Grenzen:** Satz = Zeile des Entwurfs; Deckung über eine feste Fügewortliste im Code (kann zu streng oder zu lax
+  sein; eine verlorene Verneinung erkennt nur das Modell). Der Bericht wird über seine feste Zeile „Ohne Auffälligkeit
+  abrechenbar:“ und Muster für Ziffern (fünf Ziffern) und ICD-Codes gelesen; ein anderes Berichtsformat macht diese
+  Prüfungen blind. Ziffern, die nicht sicher prüfbar sind, dürfen nicht abrechenbar sein; fehlende abrechenbare Ziffern
+  werden dann nicht gemeldet. Alter oder Geschlecht ordnet der Kritiker über die Spalten von `ebm_lookup` zu; erklären
+  die Spalten die Ablehnung des Tools nicht, gilt die Ziffer als nicht prüfbar. Injection-Erkennung nur so gut wie
+  `muster.py` (B28-4). Höchstens 20 Befunde je Art (Belegtreue 40), höchstens 20 Modellvorschläge je Aufruf.
+- **Annahmen:** Höchstalter 120 (wie Vertrag Phase 3, Abschnitt 6). Eine Fundzahl zählt Einträge in `fehler`
+  (Ausschluss als Paar, sonst je Ziffer), wie `abr-bericht` zählt.
+- **Fremde Tests:** keiner rot in `make test` und `make test-int` (die bestehenden Netz- und Playbook-Tests erwarten
+  bei Generatorfällen `ok` der Kritiker; das gilt auch mit den echten Kritikern).
+- **Wünsche an den Lead:** (1) In `ueberweisung_standard` läuft `krit-konsistenz` vor `ds-policy-pruefer` und
+  `ueb-versand-kim-mock`, in `arztbrief_standard` vor `brief-freigabe-queue`. Die Prüfung „Versand- oder Freigabe-Inhalt
+  nennt etwas, das kein früherer Schritt lieferte“ ist gebaut (Versand), greift im Playbook aber nie. Vorschlag: einen
+  zweiten Konsistenzschritt nach dem Versand bzw. nach der Freigabe-Queue, oder die Prüfung dem Policy-Prüfer zuordnen.
+  (2) `unsauberes_feld_genutzt` als fünfte Art von `krit-konsistenz` in die Liste des Vertrags aufnehmen.
 
 ### T62 Orchestrator + Runbooks
 - Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: läuft

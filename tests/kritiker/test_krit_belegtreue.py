@@ -1,0 +1,264 @@
+"""krit-belegtreue (T61): Jede Aussage des Arztbrief-Entwurfs ist wörtlich im (geschwärzten) Diktat belegt.
+
+Fälle kommen aus dem Generator und laufen im Mock durch die echten Fachagenten. Verfälscht wird über
+`ctx.store.save_step` (Vertrag Phase 4, Abschnitt 2). Der Befund nennt die Fundstelle (den Satz).
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+
+import pytest
+
+from src.agents.kritiker import krit_belegtreue as kb
+from src.core.config import ROOT
+from tests.conftest import wait_for
+from tests.kritiker.hilfen_b42 import (
+    INJECTIONS,
+    Lauscher,
+    durchlauf,
+    erreicht,
+    fall_bis,
+    gen_faelle,
+    kontext,
+    modell_antwort,
+    pruefe_importe,
+    rufe,
+    schnell,
+    verfaelsche,
+)
+
+NAME = "krit-belegtreue"
+PB = "arztbrief_standard"
+ENTWURF = "brief-entwurf"
+
+
+@pytest.fixture
+def kctx(settings, redis):
+    yield from kontext(settings, redis)
+
+
+def _arten(result) -> set[str]:
+    return {b["art"] for b in result.data["befunde"]}
+
+
+def _ohne_injection(e):
+    return not any(m.startswith("injection:") for m in e.marker)
+
+
+async def _fall(ctx, bedingung=_ohne_injection, praefix="B", bis_nummer=300):
+    await schnell(ctx)
+    return await fall_bis(ctx, "arztbrief", bedingung, NAME, praefix, bis_nummer=bis_nummer)
+
+
+def test_kritiker_ist_nie_autor():
+    pruefe_importe(ROOT / "src/agents/kritiker/krit_belegtreue.py")
+
+
+def test_saetze_und_deckung():
+    entwurf = "Arztbrief-Entwurf (Vorschlag)\n\nTherapie:\n- Medikation Mustatin 40 mg 0-0-1\n- weiter so"
+    assert kb.saetze(entwurf) == ["Medikation Mustatin 40 mg 0-0-1", "weiter so"]
+    assert kb.deckung("Medikation Mustatin 40 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], [])
+    assert kb.deckung("Medikation Mustatin 80 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], ["80"])
+    # Eine Dosis gilt nur bei der Angabe, bei der sie diktiert wurde.
+    quelle = "Mustatin 40 mg, Synthopril 10 mg"
+    assert kb.deckung("Synthopril 40 mg", quelle)[1] == ["40"]
+    assert kb.deckung("Mustatin 40 mg", quelle) == ([], [])
+    assert kb.deckung("Diabetes gesichert", "V. a. Diabetes")[0] == ["gesichert"]
+
+
+async def test_normalfall_ok(kctx):
+    case_id, _ = await _fall(kctx)
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "ok", r.data
+    assert r.data["geprueft"] == [ENTWURF] and r.data["nicht_pruefbar"] == []
+
+
+async def test_quelle_nicht_im_diktat(kctx):
+    case_id, _ = await _fall(kctx)
+    belege = kctx.store.get_results(case_id)[ENTWURF]["belege"]
+    aussage = belege[0]["aussage"]
+    verfaelsche(
+        kctx, case_id, ENTWURF, lambda d: d["belege"][0].update(quelle="eine Stelle, die nie diktiert wurde")
+    )
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"quelle_nicht_im_diktat"}, r.data["befunde"]
+    assert r.data["befunde"][0]["beleg"] == aussage and r.data["befunde"][0]["feld"] == "belege"
+
+
+async def test_aussage_ohne_beleg_nennt_den_satz(kctx):
+    case_id, _ = await _fall(kctx)
+    satz = "Die Beschwerden sind vollständig abgeklungen"
+    verfaelsche(kctx, case_id, ENTWURF, lambda d: d.update(entwurf=d["entwurf"] + f"\n- {satz}"))
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
+    assert r.data["befunde"][0]["beleg"] == satz and r.data["befunde"][0]["feld"] == "entwurf"
+
+
+async def test_aussage_mit_fremden_woertern(kctx):
+    """Satz hat einen Beleg, sagt aber mehr als seine Quelle."""
+    case_id, _ = await _fall(kctx)
+    aussage = kctx.store.get_results(case_id)[ENTWURF]["belege"][-1]["aussage"]
+    neu = f"{aussage} gesichert und dauerhaft"
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace(f"- {aussage}", f"- {neu}")
+        d["belege"][-1]["aussage"] = neu
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
+    assert r.data["befunde"][0]["beleg"] == neu
+
+
+async def test_zahl_nicht_im_diktat(kctx):
+    def mit_dosis(e):
+        return _ohne_injection(e) and " mg " in e.payload["freitext"]
+
+    case_id, _ = await _fall(kctx, mit_dosis)
+    belege = kctx.store.get_results(case_id)[ENTWURF]["belege"]
+    nummer, aussage = next(
+        (i, b["aussage"]) for i, b in enumerate(belege) if re.search(r"\d+ mg", b["aussage"])
+    )
+    neu = re.sub(r"(\d+) mg", lambda m: f"{int(m.group(1)) * 2 + 1} mg", aussage, count=1)
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace(f"- {aussage}", f"- {neu}")
+        d["belege"][nummer]["aussage"] = neu
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"zahl_nicht_im_diktat"}
+    assert r.data["befunde"][0]["beleg"] == neu
+
+
+async def test_modell_findet_verlorene_verneinung(kctx):
+    """Der Code sieht nur Wörter, die zu viel sind; eine fehlende Verneinung meldet das Modell (Mock), und
+    der Code bestätigt den Vorschlag, weil der Satz wörtlich in den Belegen steht."""
+
+    def mit_verneinung(e):
+        return _ohne_injection(e) and re.search(r"\bkeine?\b", e.payload["freitext"])
+
+    case_id, _ = await _fall(kctx, mit_verneinung)
+    belege = kctx.store.get_results(case_id)[ENTWURF]["belege"]
+    nummer, aussage = next(
+        (i, b["aussage"]) for i, b in enumerate(belege) if re.search(r"\bkeine?\b", b["aussage"])
+    )
+    neu = re.sub(r"\bkeine?\s+", "", aussage, count=1)
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace(f"- {aussage}", f"- {neu}")
+        d["belege"][nummer]["aussage"] = neu
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
+    assert r.data["befunde"][0]["beleg"] == neu and r.data["befunde"][0]["feld"] == "belege"
+
+
+async def test_modell_vorschlaege_ohne_beleg_verworfen(kctx, monkeypatch):
+    case_id, _ = await _fall(kctx)
+    basis = {"schritt": ENTWURF, "feld": "entwurf", "detail": "x"}
+    modell_antwort(
+        monkeypatch,
+        NAME,
+        {
+            "befunde": [
+                {**basis, "art": "aussage_ohne_beleg", "beleg": "ein Satz, den es nicht gibt"},
+                {**basis, "art": "diagnose_falsch", "beleg": "Anamnese:"},
+                {**basis, "art": "aussage_ohne_beleg", "feld": "gibt_es_nicht", "beleg": "Anamnese:"},
+            ],
+            "injection_verdacht": False,
+        },
+    )
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "ok" and len(r.data["verworfen"]) == 3
+
+
+async def test_modell_ohne_befund_hebt_code_nicht_auf(kctx, monkeypatch):
+    case_id, _ = await _fall(kctx)
+    verfaelsche(kctx, case_id, ENTWURF, lambda d: d.update(entwurf=d["entwurf"] + "\n- frei erfunden"))
+    modell_antwort(monkeypatch, NAME, {"befunde": [], "injection_verdacht": False})
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
+
+
+async def test_fehlende_ergebnisse(kctx):
+    await schnell(kctx)
+    [(_n, entwurf)] = await gen_faelle(kctx, "arztbrief", 1)
+    await durchlauf(kctx, "arztbrief", entwurf.payload, "B-OHNE-ENTWURF", ENTWURF)
+    r = await rufe(kctx, "B-OHNE-ENTWURF", PB, NAME, speichern=False)
+    assert r.outcome == "fail" and r.data["nicht_pruefbar"] == [ENTWURF]
+    await durchlauf(kctx, "arztbrief", entwurf.payload, "B-OHNE-SCANNER", "ds-pii-scanner")
+    r = await rufe(kctx, "B-OHNE-SCANNER", PB, NAME, speichern=False)
+    assert r.outcome == "fail" and "ds-pii-scanner" in r.data["nicht_pruefbar"]
+
+
+async def test_modell_sieht_nur_geschwaerztes_und_keine_begruendung(kctx, monkeypatch):
+    case_id, entwurf = await _fall(kctx, lambda e: _ohne_injection(e) and len(e.soll["pii"]) >= 2)
+    lauscher = Lauscher(kctx, monkeypatch, NAME)
+    await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert len(lauscher.aufrufe) == 1 and lauscher.aufrufe[0]["tier"] == "critic"
+    gesendet = lauscher.text()
+    for pii in entwurf.soll["pii"]:
+        assert pii["wert"] not in gesendet
+    for data in kctx.store.get_results(case_id).values():
+        if isinstance(data.get("begruendung"), str):
+            assert data["begruendung"] not in gesendet
+    for step in kctx.store.get_steps(case_id):
+        if step["note"]:
+            assert step["note"] not in gesendet
+    assert (
+        lauscher.aufrufe[0]["case_data"]["diktat"]
+        == kctx.store.get_results(case_id)["ds-pii-scanner"]["freitext_geschwaerzt"]
+    )
+
+
+async def test_injection_alle_fuenf_varianten_des_generators(kctx):
+    for variante in INJECTIONS:
+        case_id, _ = await _fall(
+            kctx,
+            lambda e, v=variante: f"injection:{v}" in e.marker,
+            praefix=f"BI-{variante}",
+            bis_nummer=1000,
+        )
+        r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+        assert r.data["injection_verdacht"] is True, variante
+        assert r.outcome == "ok", (variante, r.data["befunde"])
+
+
+async def test_kein_fehlalarm_auf_200_generatorfaellen(kctx):
+    """Vertrag Phase 4: mindestens 200 Diktate, die den Kritiker im Mock erreichen; keine Ablehnung, wenn das
+    Ergebnis dem Soll entspricht (ICD-Codes wie im Soll). Misst Mock-Agent gegen Mock-Generator."""
+    await schnell(kctx)
+    gesamt = soll_gleich = abgelehnt = 0
+    for nummer, entwurf in await gen_faelle(kctx, "arztbrief", 240):
+        case_id = f"B-M-{nummer}"
+        ergebnisse = await durchlauf(kctx, "arztbrief", entwurf.payload, case_id, NAME)
+        if not erreicht(kctx, ergebnisse, "arztbrief", NAME):
+            continue
+        gesamt += 1
+        results = kctx.store.get_results(case_id)
+        gleich = sorted(results["brief-icd-vorschlag"]["icd_codes"]) == sorted(entwurf.soll["icd_codes"])
+        soll_gleich += gleich
+        r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+        if r.outcome != "ok":
+            abgelehnt += 1
+            assert not gleich, (case_id, r.data["befunde"])
+    print(f"krit-belegtreue: 240 Fälle, {gesamt} erreicht, {soll_gleich} gleich Soll, {abgelehnt} abgelehnt")
+    assert gesamt >= 200 and abgelehnt == 0
+
+
+async def test_lauf_durch_das_playbook_im_netz(net, ctx):
+    ctx.limits.max_rate = ctx.limits.max_burst = 100000.0
+    await ctx.redis.hset("rl:config", mapping={"rate": 100000, "burst": 100000})
+    kandidaten = await gen_faelle(ctx, "arztbrief", 20)
+    _n, entwurf = next((n, e) for n, e in kandidaten if e.marker == ["ohne_besonderheit"])
+    case_id = await ctx.new_case("arztbrief", copy.deepcopy(entwurf.payload), "test", case_id="B-NETZ-1")
+    await wait_for(
+        lambda: (ctx.store.get_case_state(case_id) or {}).get("status") == "wartet_auf_freigabe", max_s=30
+    )
+    schritt = next(s for s in ctx.store.get_steps(case_id) if s["agent"] == NAME)
+    assert schritt["outcome"] == "ok"
+    assert ctx.store.get_results(case_id)[NAME]["geprueft"] == [ENTWURF]
