@@ -125,6 +125,20 @@ services:
       retries: 3
       start_period: 20s
 
+  # Nur lesendes Dashboard (API + statische Oberfläche). Braucht dieselbe Umgebung wie die Agenten,
+  # sonst stimmen Fallrate, Zeitfaktor, Modus und Budget in der Anzeige nicht.
+  dashboard:
+    <<: *agent
+    command: ["python", "-m", "src.dashboard.api"]
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   # Nur für Tests: eigenes Profil, startet nicht mit `docker compose up`.
   test:
     <<: *agent
