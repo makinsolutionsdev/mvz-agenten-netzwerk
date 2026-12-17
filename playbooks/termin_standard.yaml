@@ -1,0 +1,16 @@
+# Terminanfrage: Falltyp bestätigen, Fachrichtung und Standort zuordnen. Es wird nichts versendet.
+name: termin_standard
+version: 1
+description: Terminanfrage einordnen, Fachrichtung und Standort nach der Standortregel zuordnen, Einordnung prüfen lassen.
+trigger: case.type == "termin"
+human_review: false
+steps:
+  - agent: intake-klassifizierer
+  - agent: ds-pii-scanner
+    on_reject: { action: eskalation, grund: Datenschutzbefund }
+  - agent: intake-router-fachrichtung
+    on_fail: { action: rueckfrage, to: anfragende_person }
+  - agent: intake-router-standort
+    on_fail: { action: rueckfrage, to: anfragende_person }
+  - agent: krit-eingang
+    on_reject: { action: eskalation, grund: Kritiker widerspricht }
