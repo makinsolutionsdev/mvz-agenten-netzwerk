@@ -1,0 +1,7 @@
+16:38:37 (Ortszeit)
+XLEN stream:events: 2000
+ältester Eintrag im Strom (ID = Unix-ms): 1797521038759-0
+Einträge im Strom mit agent.stale / agent.restarted / ops.alert: 2
+x-total-count: 2
+  agent.restarted  agent=supervisor   alter=787 s  data={"typ": "agent.restarted", "agent": "supervisor", "ergebnis": null, "schritt": "", "playbook": "", "stream_id": "1797521129423-0", "betrifft": "
+  agent.stale      agent=watchdog     alter=787 s  data={"typ": "agent.stale", "agent": "watchdog", "ergebnis": null, "schritt": "", "playbook": "", "stream_id": "1797521129422-0", "betrifft": "ueb-pa

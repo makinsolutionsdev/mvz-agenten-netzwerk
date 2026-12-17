@@ -1,0 +1,17 @@
+B16-11: Fälle mit created_sim nach overview.sim_time (2026-01-03T01:27:50+00:00): 0 von 500 []
+/api/cases?status=ohne_playbook: n=500 total=83269
+/api/cases?status=abgeschlossen: n=500 total=16633
+/api/cases?playbook=ueberweisung_standard: n=500 total=16633
+/api/cases?type=termin: n=500 total=33336
+/api/cases?type=abrechnung&status=ohne_playbook: n=500 total=33301
+Fallspur NP-0099995 (abgeschlossen): steps=8 llm_calls=1 audit=18 reviews=0
+Fallspur NP-0099989 (abgeschlossen): steps=8 llm_calls=1 audit=18 reviews=0
+Fallspur NP-0099998 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+Fallspur NP-0099997 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+Fallspur NP-0099996 (ohne_playbook): steps=0 llm_calls=1 audit=2 reviews=0
+/api/dlq: n=500 total=700
+/api/reviews: n=9 total=9
+/api/decisions: n=2 total=2
+/api/alerts: n=8 total=8 arten=['agent.restarted', 'agent.stale', 'ops.alert']
+
+Prüfungen bestanden: 12685, Abweichungen: 0

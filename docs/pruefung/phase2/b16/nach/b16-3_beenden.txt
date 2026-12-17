@@ -1,0 +1,3 @@
+ohne Verbindung: offene SSE-Verbindungen=0 (updates je Verbindung vor dem Ende: []), `docker compose restart dashboard` = 3.5 s, danach /api/health 200 nach 0.6 s, curl-Exitcodes []
+mit Verbindungen: offene SSE-Verbindungen=3 (updates je Verbindung vor dem Ende: [2, 2, 2]), `docker compose restart dashboard` = 3.4 s, danach /api/health 200 nach 0.6 s, curl-Exitcodes [18, 18, 18]
+mit Verbindungen (Wiederholung): offene SSE-Verbindungen=3 (updates je Verbindung vor dem Ende: [2, 2, 2]), `docker compose restart dashboard` = 3.5 s, danach /api/health 200 nach 0.6 s, curl-Exitcodes [18, 18, 18]

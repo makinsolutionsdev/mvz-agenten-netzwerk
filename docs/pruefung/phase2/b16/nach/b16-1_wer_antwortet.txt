@@ -1,0 +1,18 @@
+$ lsof -nP -iTCP:8080 -sTCP:LISTEN   (Befehl, Typ, Adresse)
+COMMAND TYPE NAME
+java IPv6 127.0.0.1:8080
+$ curl -s -m 5 -i http://127.0.0.1:8080/api/health
+HTTP/1.1 403 Forbidden
+Server: Jetty(12.1.8)
+Date: Thu, 17 Dec 2026 15:21:07 GMT
+Vary: Accept-Encoding
+X-Content-Type-Options: nosniff
+Expires: Thu, 01 Jan 1970 00:00:00 GMT
+Content-Type: text/html;charset=utf-8
+X-Hudson: 1.395
+X-Jenkins: 2.555.3
+
+$ docker compose ps dashboard
+dashboard running Up 16 seconds (healthy) 127.0.0.1:8080->8080/tcp
+$ /api/health von innen (im Container)
+b'{"ok":true}'

@@ -1,0 +1,42 @@
+/	200	ct=text/html; charset=utf-8	total=-	bytes=3306
+/api/health	200	ct=application/json	total=-	bytes=11	objekt felder=ok
+/api/overview	200	ct=application/json	total=-	bytes=542	objekt felder=engine,prozesse,sim_time,llm_mode,time_factor,cases_per_hour,agents,cases,kosten,dlq,offene_freigaben,backpressure
+/api/agents	200	ct=application/json	total=40	bytes=11285	liste n=40	felder=agent,group,kind,tier,description,status,detail,stub,restarts,processed,errors,last_seen_real,age_s,backlog
+/api/cases/summary	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?limit=500	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?status=ohne_playbook&limit=3	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?status=abgeschlossen&limit=3	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?playbook=ueberweisung_standard&limit=3	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?type=termin&limit=3	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?status=&playbook=&type=&limit=	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/trace/UEB-000001	404	ct=application/json	total=-	bytes=55	objekt felder=detail	detail='Kein Fall mit dieser trace_id oder case_id'
+/api/trace/gibtsnicht	404	ct=application/json	total=-	bytes=55	objekt felder=detail	detail='Kein Fall mit dieser trace_id oder case_id'
+/api/queues	200	ct=application/json	total=-	bytes=2636	objekt felder=agents,events_length,delayed
+/api/costs	200	ct=application/json	total=-	bytes=121	objekt felder=spent_usd,budget_usd,share,level,mode,je_agent,je_modell,je_status
+/api/dlq	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/reviews	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/reviews?status=offen	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/decisions	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/alerts	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/alerts?limit=500	200	ct=application/json	total=0	bytes=2	liste n=0
+/api/cases?limit=0	422	ct=application/json	total=-	bytes=49	objekt felder=detail	detail='limit muss zwischen 1 und 500 liegen'
+/api/cases?limit=501	422	ct=application/json	total=-	bytes=49	objekt felder=detail	detail='limit muss zwischen 1 und 500 liegen'
+/api/cases?limit=-1	422	ct=application/json	total=-	bytes=49	objekt felder=detail	detail='limit muss zwischen 1 und 500 liegen'
+/api/cases?limit=abc	422	ct=application/json	total=-	bytes=44	objekt felder=detail	detail='limit muss eine ganze Zahl sein'
+/api/cases?limit=1.5	422	ct=application/json	total=-	bytes=44	objekt felder=detail	detail='limit muss eine ganze Zahl sein'
+/api/alerts?limit=0	422	ct=application/json	total=-	bytes=49	objekt felder=detail	detail='limit muss zwischen 1 und 500 liegen'
+/api/dlq?limit=501	422	ct=application/json	total=-	bytes=49	objekt felder=detail	detail='limit muss zwischen 1 und 500 liegen'
+/static/app.js	200	ct=text/javascript; charset=utf-8	total=-	bytes=83680
+/static/style.css	200	ct=text/css; charset=utf-8	total=-	bytes=17571
+/static/index.html	200	ct=text/html; charset=utf-8	total=-	bytes=3306
+/static/dev/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/static/dev/mock-daten.json	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/static/DEV/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/static/%64ev/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/static//dev/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/static/x/../dev/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/dev/mock_server.py	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/docs	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/openapi.json	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'
+/api/gibtsnicht	404	ct=application/json	total=-	bytes=22	objekt felder=detail	detail='Not Found'

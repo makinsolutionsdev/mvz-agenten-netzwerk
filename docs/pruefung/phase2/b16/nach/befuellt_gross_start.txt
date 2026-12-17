@@ -1,0 +1,17 @@
+ Network agent-ad1240a6387be9c41_default Creating 
+ Network agent-ad1240a6387be9c41_default Creating 
+ Network agent-ad1240a6387be9c41_default Created 
+ Network agent-ad1240a6387be9c41_default Created 
+ Container np16-wegwerf Creating 
+ Container np16-wegwerf Created 
+Grunddaten: 100000 Fälle in 1.9 s
+cases 100003
+case_state 99903
+audit 466667
+steps 133331
+llm_calls 100000
+human_review 9
+dead_letter 700
+Dateigröße MB: 117.0
+bereit
+

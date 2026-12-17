@@ -1,0 +1,90 @@
+docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"
+ Container agent-ad1240a6387be9c41-test-run-3b0e56cf54cc Creating 
+ Container agent-ad1240a6387be9c41-test-run-3b0e56cf54cc Created 
+All checks passed!
+91 files already formatted
+........................................................................ [  8%]
+........................................................F............... [ 17%]
+...............s........................................................ [ 25%]
+........................................................................ [ 34%]
+........................................................................ [ 42%]
+........................................................................ [ 51%]
+........................................................................ [ 60%]
+........................................................................ [ 68%]
+........................................................................ [ 77%]
+.......................................................s................ [ 85%]
+........................................................................ [ 94%]
+...............................................                          [100%]
+=================================== FAILURES ===================================
+_____ test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren ______
+
+net = <tests.conftest.Net object at 0xe64be647bef0>
+ctx = Context(settings=Settings(redis_url='redis://redis:6379/0', db_path='/tmp/pytest-of-root/pytest-0/test_b01_9_haenger_w...n')]), read_block_ms=20, extras={'engine_tick_s': 0.05, 'status_interval_s': 0.2, 'grace_s': 1.0, 'hang_grace_s': 0.2})
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xe64be6478dd0>
+
+    async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(net, ctx, monkeypatch):
+        ctx.extras["hang_grace_s"] = 0.2
+        supervisor = net.supervisors["ueberweisung"]
+        cls = type(supervisor.agents[(OPFER, 0)])
+        original = cls.handle
+        hanging = asyncio.Event()
+        state = {"first": True, "timeouts": 0}
+    
+        async def handle(self, task):
+            if self.name == OPFER and state["first"]:
+                state["first"] = False
+                hanging.set()
+                try:
+                    await asyncio.sleep(3600)
+                except asyncio.CancelledError:
+                    # Der Schritt-Timeout des Agenten greift nicht: Der Schritt hängt weiter.
+                    state["timeouts"] += 1
+                await asyncio.sleep(3600)  # endet erst mit dem Neustart durch den Supervisor
+            return await original(self, task)
+    
+        monkeypatch.setattr(cls, "handle", handle)
+        case_id = await ctx.new_case("ueberweisung", UEB, "test")
+        await asyncio.wait_for(hanging.wait(), 5)
+        alt = supervisor.agents[(OPFER, 0)]
+    
+        # Während des Hängers: Lebenszeichen frisch, busy_since gesetzt, Watchdog zeigt „hängt“.
+        async def haengt():
+            raw = await ctx.redis.hget(OPS_WATCHDOG, OPFER)
+            return raw and json.loads(raw)["restarts_gesamt"] == 1
+    
+        await wait_for(haengt, max_s=10)
+        assert state["timeouts"] == 1 and alt.busy_since is not None
+    
+        await wait_for(lambda: _status(ctx, case_id) == "abgeschlossen", max_s=10)
+        steps = ctx.store.get_steps(case_id)
+        assert [s["step"] for s in steps] == SCHRITTE  # nichts verloren, nichts doppelt
+        assert supervisor.agents[(OPFER, 0)].restarts == 1 and supervisor.agents[(OPFER, 0)] is not alt
+        assert ctx.store.query("SELECT * FROM dead_letter") == []
+    
+        events = await _events(ctx)
+        stale = [e for e in events if e.type == m.AGENT_STALE]
+        restarted = [e for e in events if e.type == m.AGENT_RESTARTED]
+        assert len(stale) == 1 and stale[0].data["agent"] == OPFER
+        assert stale[0].data["grund"].startswith("hängt seit")
+        assert len(restarted) == 1 and restarted[0].data["agent"] == OPFER
+        done = [e for e in events if e.type == m.STEP_COMPLETED and e.case_id == case_id]
+        assert sorted(e.step for e in done) == sorted(SCHRITTE)  # je Schritt genau ein Abschluss
+    
+        async def neu_gestartet():
+            return json.loads(await ctx.redis.hget(OPS_WATCHDOG, OPFER))["zustand"] == "neu gestartet"
+    
+        await wait_for(neu_gestartet)
+        stand = json.loads(await ctx.redis.hget(OPS_WATCHDOG, OPFER))
+        assert stand["restarts_gesamt"] == 1 and stand["letzter_grund"].startswith("hängt seit")
+>       assert json.loads(await ctx.redis.get(hb_key(OPFER)))["busy_since"] is None
+E       assert 1797522461.574261 is None
+
+tests/betrieb/test_watchdog_e2e.py:84: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  runner:runner.py:143 Agent ueb-parser neu gestartet (hängt seit 1s in einem Schritt), Neustart Nr. 1
+=========================== short test summary info ============================
+FAILED tests/betrieb/test_watchdog_e2e.py::test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren
+1 failed, 836 passed, 2 skipped in 60.39s (0:01:00)
+
+make: *** [test] Error 1
+exit=2

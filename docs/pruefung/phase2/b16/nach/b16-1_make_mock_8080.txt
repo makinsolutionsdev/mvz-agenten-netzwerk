@@ -1,0 +1,108 @@
+docker compose build engine
+time="2026-12-17T16:20:43+01:00" level=warning msg="buildx Docker CLI plugin not found: falling back to the classic builder. BuildKit-only build features (multi-arch, secrets, ssh, additional contexts, ...) will not be available"
+ Image medic-center:dev Building 
+ Image medic-center:dev Building 
+Sending build context to Docker daemon  524.5kBSending build context to Docker daemon  1.544MB
+Step 1/7 : FROM python:3.12-slim
+ ---> 5b5fe805d367
+Step 2/7 : ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+ ---> Using cache
+ ---> c92098781dc8
+Step 3/7 : WORKDIR /app
+ ---> Using cache
+ ---> 1d99679ece77
+Step 4/7 : COPY requirements.txt ./
+ ---> Using cache
+ ---> 507b948a3851
+Step 5/7 : RUN pip install --no-cache-dir -r requirements.txt
+ ---> Using cache
+ ---> c37ee427db8c
+Step 6/7 : COPY . .
+ ---> 863a5f74cf1d
+Step 7/7 : LABEL com.docker.compose.image.builder=classic
+ ---> Running in f2a4c678be5c
+ ---> Removed intermediate container f2a4c678be5c
+ ---> 33b2e1cb9fc2
+Successfully built 33b2e1cb9fc2
+Successfully tagged medic-center:dev
+ Image medic-center:dev Built 
+ Image medic-center:dev Built 
+LLM_MODE=mock docker compose up -d
+ Volume agent-ad1240a6387be9c41_data Creating 
+ Network agent-ad1240a6387be9c41_default Creating 
+ Network agent-ad1240a6387be9c41_default Creating 
+ Volume agent-ad1240a6387be9c41_data Creating 
+ Volume agent-ad1240a6387be9c41_redis Creating 
+ Volume agent-ad1240a6387be9c41_redis Creating 
+ Volume agent-ad1240a6387be9c41_data Created 
+ Volume agent-ad1240a6387be9c41_data Created 
+ Volume agent-ad1240a6387be9c41_redis Created 
+ Volume agent-ad1240a6387be9c41_redis Created 
+ Network agent-ad1240a6387be9c41_default Created 
+ Network agent-ad1240a6387be9c41_default Created 
+ Container agent-ad1240a6387be9c41-redis-1 Creating 
+ Container agent-ad1240a6387be9c41-redis-1 Created 
+ Container agent-ad1240a6387be9c41-datenschutz-1 Creating 
+ Container agent-ad1240a6387be9c41-ueberweisung-1 Creating 
+ Container agent-ad1240a6387be9c41-abrechnung-1 Creating 
+ Container agent-ad1240a6387be9c41-engine-1 Creating 
+ Container agent-ad1240a6387be9c41-betrieb-1 Creating 
+ Container agent-ad1240a6387be9c41-eingang-1 Creating 
+ Container agent-ad1240a6387be9c41-arztbrief-1 Creating 
+ Container agent-ad1240a6387be9c41-dashboard-1 Creating 
+ Container agent-ad1240a6387be9c41-fallstrom-1 Creating 
+ Container agent-ad1240a6387be9c41-kritiker-1 Creating 
+ Container agent-ad1240a6387be9c41-ueberweisung-1 Created 
+ Container agent-ad1240a6387be9c41-fallstrom-1 Created 
+ Container agent-ad1240a6387be9c41-datenschutz-1 Created 
+ Container agent-ad1240a6387be9c41-engine-1 Created 
+ Container agent-ad1240a6387be9c41-arztbrief-1 Created 
+ Container agent-ad1240a6387be9c41-dashboard-1 Created 
+ Container agent-ad1240a6387be9c41-kritiker-1 Created 
+ Container agent-ad1240a6387be9c41-betrieb-1 Created 
+ Container agent-ad1240a6387be9c41-eingang-1 Created 
+ Container agent-ad1240a6387be9c41-abrechnung-1 Created 
+ Container agent-ad1240a6387be9c41-redis-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Started 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Waiting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-abrechnung-1 Starting 
+ Container agent-ad1240a6387be9c41-arztbrief-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-datenschutz-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-dashboard-1 Starting 
+ Container agent-ad1240a6387be9c41-ueberweisung-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-eingang-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-fallstrom-1 Starting 
+ Container agent-ad1240a6387be9c41-betrieb-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-engine-1 Starting 
+ Container agent-ad1240a6387be9c41-redis-1 Healthy 
+ Container agent-ad1240a6387be9c41-kritiker-1 Starting 
+ Container agent-ad1240a6387be9c41-abrechnung-1 Started 
+ Container agent-ad1240a6387be9c41-arztbrief-1 Started 
+ Container agent-ad1240a6387be9c41-datenschutz-1 Started 
+ Container agent-ad1240a6387be9c41-dashboard-1 Started 
+ Container agent-ad1240a6387be9c41-ueberweisung-1 Started 
+ Container agent-ad1240a6387be9c41-eingang-1 Started 
+ Container agent-ad1240a6387be9c41-fallstrom-1 Started 
+ Container agent-ad1240a6387be9c41-betrieb-1 Started 
+ Container agent-ad1240a6387be9c41-engine-1 Started 
+ Container agent-ad1240a6387be9c41-kritiker-1 Started 
+Dashboard: http://localhost:8080 (Port belegt? DASHBOARD_PORT=8081 make mock)
+exit=0

@@ -1,0 +1,13 @@
+ Container np16-wegwerf Creating 
+ Container np16-wegwerf Created 
+Grunddaten: 1000000 Fälle in 21.3 s
+cases 1000003
+case_state 999003
+audit 4666667
+steps 1333331
+llm_calls 1000000
+human_review 9
+dead_letter 700
+Dateigröße MB: 1175.6
+bereit
+

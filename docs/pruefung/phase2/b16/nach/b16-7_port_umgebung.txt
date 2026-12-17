@@ -1,0 +1,18 @@
+$ docker compose port dashboard 8080
+127.0.0.1:8082
+$ docker inspect: HostIp/HostPort
+8080/tcp -> 127.0.0.1:8082 
+$ Namen der Umgebungsvariablen im Prozess (ohne Werte)
+CASES_PER_HOUR DAILY_BUDGET_USD DB_PATH GOLD_PATH GPG_KEY HOME HOSTNAME LANG LLM_MODE PATH PIP_DISABLE_PIP_VERSION_CHECK PYTHONDONTWRITEBYTECODE PYTHONUNBUFFERED PYTHON_SHA256 PYTHON_VERSION REDIS_URL TIME_FACTOR
+Namen mit KEY/TOKEN/SECRET/PASSW/ANTHROPIC/CREDENTIAL: ['GPG_KEY']
+davon mit nicht leerem Wert: ['GPG_KEY']
+$ Liest der Dashboard-Code eine dieser Variablen? (Namen der in src/dashboard und src/core/config.py gelesenen Variablen)
+environ.get("DB_PATH", str(ROOT / "data" / "medic.db")
+environ.get("GOLD_PATH")
+environ.get("LLM_EFFORT", "")
+environ.get("LLM_MODE")
+environ.get("MODEL_CRITIC", "")
+environ.get("MODEL_ORCHESTRATOR", "")
+environ.get("MODEL_WORKER", "")
+environ.get("REDIS_URL", "redis://localhost:6379/0")
+environ.get(name)

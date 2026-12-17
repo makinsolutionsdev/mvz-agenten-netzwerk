@@ -1,0 +1,19 @@
+Anfragen: 6776 in 60s, SSE-Ereignisse: 30
+== Redis-Schlüssel (Typ, Inhalt als md5 von DUMP): Unterschiede vorher/nachher
+keine
+== SQLite (Zeilen je Tabelle, Größe/mtime/md5 der Dateien): Unterschiede vorher/nachher
+11c11
+< medic.db-shm 32768 1797521848 b7c14ec6110fa820ca6b65f5aec85911
+---
+> medic.db-shm 32768 1797521909 b7c14ec6110fa820ca6b65f5aec85911
+== Redis-Befehle im Messfenster (Differenz aus INFO commandstats; enthält die Befehle dieses Skripts: dbsize, scan, type, dump, info)
+client|setinfo 2
+get 1968
+hello 1
+info 1
+mget 984
+ping 12
+xinfo|groups 24640
+xlen 12628
+zcard 308
+Dateien: /tmp/np16-nur-lesen.5800
