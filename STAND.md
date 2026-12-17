@@ -2000,8 +2000,26 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Ungeprüft: Live-Modus, `make mock`, echtes Redis, Kritiker-Stubs.
 
 ### T50 Prüfung Abrechnung
-- Besitzer: B27 · Abhängig von: T45, T46 · Status: offen
-- Befunde: –
+- Besitzer: B27 · Abhängig von: T45, T46 · Status: Prüfung erledigt, Urteil **Zustimmung mit Auflagen**; Behebung und Nachprüfung stehen aus
+- Bericht, Tests und Befehl: `docs/pruefung/phase3/b27/` (`bericht.md`, `README.md`). Nur Mock und fakeredis, Stand des Codes `a56ecd3`.
+- Läufe am Prüftag (Befehl aus dem README): alles außer Netz-Massentest `86 failed, 167 passed, 2 deselected in 21.12s`; Netz-Massentest mit `-e B27_N=300`: `1 failed, 1 passed in 614.42s`. Jeder rote Test ist im Bericht einem Befund zugeordnet.
+- Gehalten hat: 300 von 300 Generator-Fällen im ganzen Netz in `wartet_auf_freigabe`, 0 Abweichungen vom Gold (`fehler`, `korrekt_abrechenbar`, `kennzahlen`), Abrechnung unverändert, 0 Dead Letter, 3300 Modellaufrufe `ok`, Quartalssummen = Gold; nur „freigegeben“ schließt ab, alles andere bricht ab; genau ein Quartalsabschluss bei 12 Instanzen, Neustart, doppelter Zustellung und Redis-Fehler um `EXEC`; ein Modell, das Funde erfindet oder verschweigt, ändert `fehler`, `korrekt_abrechenbar` und `kennzahlen` nie; Freitext erreicht kein Modell (7 eigene Formulierungen); 1400 Modellaufrufe über 200 Fälle ohne Pseudonym, Freitext, Geburtsjahr; harte Regeln eingehalten.
+- Befunde:
+  - B27-1 · hoch · Zeilen, die die Prüfer von B22 übergehen (Datum/Anzahl ungültig, Ziffer in anderer Schreibweise wie `99.001`, Zeile ab 501, über 100 Ziffern je Tag), stehen in `korrekt_abrechenbar`; der Bericht meldet „Nicht prüfbar: nichts gemeldet“. Die Zusammenführung liest `nicht_pruefbar` von B22 nicht.
+  - B27-2 · hoch · Ein Fall mit Quartal `0000-Q1` lässt `tick()` des Aggregators in jedem Takt mit `ValueError` enden; kein Quartal wird mehr abgeschlossen.
+  - B27-3 · mittel · Ungültige Modellausgabe führt bei `abr-alters-geschlecht`, `abr-korrektur-vorschlag`, `abr-bericht` nach 3 Versuchen zum Dead Letter (`eskaliert`), statt zum festen Text wie bei B22.
+  - B27-4 · mittel · Falsche Zahlen, Entwarnungen und unerlaubte Vorschläge des Modells stehen wörtlich in Bericht, `vorschlaege` und Begründungen (Zusammenfassung 7 von 7, Vorschläge 5 von 5, Begründungen 6 von 6 Varianten).
+  - B27-5 · mittel · Text in den Feldern `ziffer`, `quartal`, `diagnosen`, `geschlecht` geht ungeprüft in die Modellaufrufe der drei Agenten von B23, `quartal` auch in die Kopfzeile des Berichts.
+  - B27-6 · niedrig · Ein verworfener Fund eines Prüfers lässt die Ziffer „korrekt abrechenbar“ und `pruefung_vollstaendig: true`.
+  - B27-7 · niedrig · Quartalssummen zählen vor der Freigabe; abgelehnte und unvollständig geprüfte Fälle sind nicht ausgewiesen.
+  - B27-8 · niedrig · Geburtsjahr 1800 oder 1 wird als Alter gerechnet.
+  - B27-9 · niedrig · Quartal mit vollbreiten Ziffern zählt als eigenes Quartal (`\d`).
+  - B27-10 · niedrig · `intake-klassifizierer` meldet den Injection-Verdacht bei 1 von 7 eigenen Formulierungen (betrifft T40, bitte an T48).
+  - B27-11 · niedrig · Leistungsdatum außerhalb des Quartals zählt still mit.
+  - B27-12 · niedrig · Alter und Quartal im selben Modellaufruf ergeben das Geburtsjahr.
+  - B27-13 · niedrig · Abschluss-Ereignis wird per `pipe.xadd` am Bus vorbei geschrieben (für die Atomarität begründet).
+- Auflagen: B27-1 bis B27-3 beheben und nachprüfen; B27-4 und B27-5 beheben oder als Grenze offenlegen.
+- **Ungeprüft:** Live-Modus; echtes Redis (`make test-int`); mehrere Prozesse und echter Neustart; Compose-Netz und Dashboard; `krit-abrechnung` (Stub); `make test` der Suite und eine Mutationsprobe habe ich nicht ausgeführt.
 
 ### T51 Regel-Audit über alle Agenten und Prompts
 - Besitzer: B28 · Abhängig von: T40–T47 · Status: geprüft, **Zustimmung mit Auflagen** (2026-12-17)
