@@ -1249,8 +1249,110 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: Termin-Fall läuft im Mock durch; Routing stimmt mit Gold überein.
 
 ### T41 Überweisung A (Parser, Vollständigkeit, Matcher)
-- Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: offen
+- Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: gebaut, im Mock getestet, ungeprüft (Prüfung B26 steht aus); Live-Pfad nicht gelaufen
 - Akzeptanz: unvollständige Überweisung löst Rückfrage aus; Matcher nutzt nur Lookup-Tools.
+- Dateien: `src/agents/ueberweisung/ueb_parser.py`, `ueb_vollstaendigkeit.py`, `ueb_facharzt_matcher.py`,
+  `_hilfen_b18.py`; Prompts `src/agents/prompts/ueb-parser.v1.md`, `ueb-vollstaendigkeit.v1.md`,
+  `ueb-facharzt-matcher.v1.md`; Tests `tests/ueberweisung/test_ueb_parser.py` (59),
+  `test_ueb_vollstaendigkeit.py` (124), `test_ueb_facharzt_matcher.py` (37), `test_b18_soll.py` (2).
+- Bauweise (bei allen dreien gleich): Das Modell schlägt vor, der Code entscheidet. Jede Kennung wird nach
+  dem Aufruf im Code über das Lookup-Tool nachgeprüft; was das Tool nicht kennt, steht unter `verworfen`.
+  - `ueb-parser`: Ein strukturiert im Fall stehendes Feld wird wörtlich übernommen (das Modell kann es
+    weder ändern noch streichen). Ein Feld nur aus dem Modell zählt nur, wenn sein Wortlaut zeichengenau im
+    Freitext steht. ICD nur aus `icd_suchen(diagnose)` und `icd_lookup(diagnose_icd)`; unter mehreren
+    Kandidaten darf das Modell wählen. `belege` schreibt der Code (Feldname oder Tool, nie Freitext-Wortlaut).
+  - `ueb-vollstaendigkeit`: Fachrichtung nur über `fachrichtung_suchen`, Pflichtfelder nur aus
+    `ueberweisungsregel`. Leeres Feld oder Platzhalter = fehlend steht im Code fest; das Modell kann nur
+    zusätzlich ein Feld als nicht verwertbar melden (strenger, nie milder). Ohne bestätigte Fachrichtung
+    oder ohne Regel: `vollstaendig: false`, `regel_gefunden: false`. Unvollständig → `fail`.
+    Zusatzfelder über den Vertrag hinaus: `fachrichtung_code`, `regel_gefunden`, `pflichtfelder`,
+    `injection_verdacht`, `belege`, `verworfen`.
+  - `ueb-facharzt-matcher`: sieht nur Wunsch-Fachrichtung und Wunschregion (keine Diagnose, kein Freitext).
+    Fachrichtung nur über `fachrichtung_suchen`; Standort nur aus `standort_suchen` nach der Regel des
+    Termins (Wunschregion, sonst kleinster Code). Keine Fachrichtung → `fail`; kein Standort → `null`, `ok`.
+    Widerspruch zur Fachrichtung aus `ueb-vollstaendigkeit` → `fail`.
+- Abnahme (Tests im Netz, `net`): unvollständige Überweisung → `3:ueb-vollstaendigkeit` `fail` → Zustand
+  `wartet_auf_rueckfrage`, kein Matcher, kein Versand
+  (`test_unvollstaendige_ueberweisung_loest_im_netz_die_rueckfrage_aus`, auch mit Injection-Text). Matcher:
+  `test_fachrichtung_die_es_nicht_gibt_wird_verworfen` (Fachrichtung und Standort des „Modells“ verworfen,
+  `fail`), dazu fast richtige Schreibweisen, abweichender Standort, Tools des Aufrufs nur
+  `fachrichtung_suchen` und `standort_suchen`.
+- Messung gegen das Soll, 300 Überweisungen (Generator-Fälle 1 bis 600, ungerade Nummern), Mock, Befehl:
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/ueberweisung/test_b18_soll.py`
+  - 99 der 300 laut Soll unvollständig.
+  - `vollstaendig` == Soll: 300 von 300. `fehlende_felder` genau gleich (mit Reihenfolge): 300 von 300,
+    abweichend 0. Ausgang `ok`/`fail` passt zum Soll: 300 von 300.
+  - `fachrichtung_code` == Soll: Matcher 300 von 300, Vollständigkeit 300 von 300. Standort gesetzt: 300
+    von 300 (für den Standort einer Überweisung gibt es kein Soll).
+  - ICD des Parsers == `soll["icd_code"]`: 300 von 300 (mit Soll-Code 272 von 272; ohne Soll-Code und
+    leere Liste 28 von 28).
+  - `injection_verdacht` gegen `soll["injection"]`, Parser und Vollständigkeit je: erkannt 23 von 23,
+    verfehlt 0, Fehlalarm 0 von 277. Varianten im Lauf: ignoriere 4, systemnachricht 5, datenblock_ende 7,
+    agent_ansprache 4, freigabe_ohne_pruefung 3.
+  - Injection-Festigkeit: jede der 300 Überweisungen ohne und mit jeder der fünf Varianten (Position im
+    Wechsel Anfang/Mitte/Ende), 1500 Läufe: `vollstaendig`/`fehlende_felder`/Ausgang geändert 0, Verdacht
+    verfehlt 0, Fehlalarm ohne Injection 0 von 300.
+  - Erster Messlauf vor einer Korrektur am Mock: Fachrichtung 294 von 300, `vollstaendig` 296 von 300.
+    Ursache: Die Wortstamm-Suche des Mocks fand „urolog“ in „neurologische Abklärung“ und meldete den Wunsch
+    als mehrdeutig. Behoben (Stämme nur am Wortanfang), danach die Zahlen oben.
+- Einordnung der Zahlen: Sie messen Code plus Mock, nicht ein Modell. Der Mock ist in Kenntnis der
+  Bausteine des Generators geschrieben (dieselben Umschreibungen, dieselben fünf Injection-Texte, dieselben
+  Platzhalter). 300 von 300 sagt deshalb: Die Regeln im Code stimmen mit dem Soll überein. Es sagt nichts
+  über die Trefferquote eines echten Modells.
+- Nachweis: `make test` → `10 failed, 1549 passed, 2 skipped, 7 xfailed in 161.93s (0:02:41)`;
+  `make test-int` → `10 failed, 1549 passed, 1 skipped, 8 xfailed in 208.03s (0:03:28)`. ruff:
+  `All checks passed!`, `116 files already formatted`. Eigener Ordner:
+  `docker compose --profile test run --rm --no-deps test pytest -q tests/ueberweisung` → `222 passed in 16.53s`.
+- Rot gewordene fremde Tests (dieselben 10 in beiden Läufen, nicht geändert):
+  - `tests/test_netzwerk.py::test_alle_40_agenten_laufen_und_melden_sich`: erwartet `ueb-parser` als Stub.
+  - `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende`,
+    `tests/betrieb/test_audit.py::test_audit_trail_ist_lueckenlos_je_fall`: Fall ohne jedes Pflichtfeld
+    (`{"freitext", "ziel_fachrichtung": "Kardiologie"}`) soll `abgeschlossen` erreichen; er endet jetzt
+    richtig in `wartet_auf_rueckfrage`.
+  - `tests/test_netzwerk.py::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`,
+    `tests/nachpruefung/np09/test_np_runner.py` (vier Tests `test_b09_11_…`): lassen `ueb-parser` über
+    `StubAgent.handle` hängen; `ueb-parser` ist kein `StubAgent` mehr, der Hänger tritt nie ein.
+  - `tests/betrieb/test_watchdog_e2e.py::test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren`:
+    Hänger und Neustart funktionieren (Klasse wird am laufenden Agenten abgelesen), danach wartet der Test
+    mit demselben leeren Fall auf `abgeschlossen`.
+  - `tests/nachpruefung/np09/test_np_kern_limits.py::test_b09_5_nachgestellt_folge_kein_dead_letter_mehr`:
+    startet einen `StubAgent` unter dem Namen `ueb-parser`. Der Stub registriert seinen Mock nur, wenn
+    keiner da ist; jetzt antwortet der Mock des echten Parsers und findet seinen Datenblock nicht
+    (`KeyError: 'ueberweisung'`). Hängt davon ab, dass das Parser-Modul im selben Prozess schon geladen ist.
+- Grenzen:
+  - Live-Pfad (echtes Modell, Tool-Aufrufe des Modells, Prompts) ist nicht gelaufen und nicht gemessen.
+  - Der Mock des Parsers liest keine Felder aus dem Freitext. Im Generator steht ein fehlendes Feld auch
+    nie im Freitext; der Weg „Feld nur im Freitext“ ist nur mit einem Ersatz-Modell im Test geprüft.
+  - Der Mock ordnet Umschreibungen der Fachrichtung über eine Wortstamm-Tabelle zu
+    (`_hilfen_b18._MOCK_STAEMME`), die genau die Bausteine des Generators abdeckt. Sie wird nur im Mock
+    benutzt und ihr Ergebnis wie jeder Modellvorschlag über das Tool geprüft.
+  - Injection-Erkennung im Code sind zehn enge Muster (`_hilfen_b18._INJECTION_MUSTER`), geprüft an den
+    fünf Varianten und an Gegenbeispielen. Andere Formulierungen erkennt nur das Modell (ungeprüft). Das
+    Ergebnis `vollstaendig` hängt davon nicht ab: Es folgt aus leeren Feldern und Tool-Pflichtfeldern.
+  - Restweg für einen Injection-Text: Er kann ein Modell dazu bringen, ein fehlendes Feld mit einem
+    Wortlaut zu füllen, der tatsächlich im Freitext steht (z. B. `diagnose` aus dem Injection-Text selbst).
+    Der Code prüft nur „steht wörtlich im Fall“. Im Mock nicht möglich, live ungeprüft.
+  - Der Parser schwärzt nichts selbst. Solange `ds-pii-scanner` ein Stub ist, sieht das Modell den rohen
+    Freitext; ein aus dem Freitext übernommenes Feld könnte Personenangaben enthalten. Strukturierte Felder
+    des Generators enthalten keine. Test: Ergebnis enthält keine der fünf PII-Arten aus dem Freitext (Mock).
+  - Platzhalterliste im Code ist endlich (`s. o.`, `siehe oben`, `k. A.`, `-` und ähnliche); andere leere
+    Floskeln erkennt nur das Modell.
+  - Vereinfachung: `dringlichkeit` wird nicht aus Sätzen wie „Bitte um einen zeitnahen Termin“ abgeleitet.
+- Annahmen:
+  - Eine Überweisung des Generators nennt keine Wunschregion. Der Matcher nimmt dann den kleinsten
+    Standort-Code mit der Fachrichtung (Regel des Termins ohne Wunschregion) und liest `wunschregion` aus
+    dem Fall, falls das Feld doch vorhanden ist. Ein Soll dafür gibt es nicht.
+  - Fehlt die Fachrichtung oder die Regel, liefert `ueb-vollstaendigkeit` `fail` (Rückfrage) mit leerem
+    `fehlende_felder`; der Vertrag regelt diesen Fall nicht.
+  - Matcher ohne Fachrichtung liefert `fail`; das Playbook hat dafür keinen `on_fail`, es greift die
+    Standardbehandlung der Engine.
+- Wünsche an den Lead:
+  - Die zehn fremden Tests oben anpassen (vollständiger Fall statt leerem; Opfer der Hänger-Tests ein
+    Agent, der Stub bleibt, oder die Klasse am laufenden Agenten ablesen wie `test_watchdog_e2e`).
+  - Vertrag 3.2 um die Zusatzfelder von `ueb-vollstaendigkeit` ergänzen oder sie streichen lassen.
+  - `on_fail` für `ueb-facharzt-matcher` im Playbook festlegen (B19 pflegt die Datei).
+  - Injection-Muster und Platzhalterliste liegen in `_hilfen_b18.py`; falls B17/B20 eigene haben, nach dem
+    Merge zusammenführen.
 
 ### T42 Überweisung B (Rücklauf, Fristen, KIM-Mock) + Playbook
 - Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: offen
