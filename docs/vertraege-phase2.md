@@ -112,6 +112,21 @@ ohne Groß-/Kleinschreibung (Name); keine unscharfe Suche, keine Ähnlichkeitsvo
 `tools_for(*namen) -> list[Tool]`. Die Datei `src/core/llm.py` wird nur gelesen (Import von `Tool` ist
 erlaubt, das ist kein SDK-Import).
 
+Nachträge vom 2026-12-17 (nach der Prüfung durch B06, verbindlich):
+- **`diagnose_pruefen` zählt nur hinterlegte Codes** (B06-1): Ein ICD-Code erfüllt die Diagnosepflicht
+  nur, wenn er in `icd` steht UND gleich dem Präfix ist oder mit Präfix + `.` beginnt. `passende` enthält
+  nur hinterlegte Codes; nicht hinterlegte stehen in `unbekannt` und begründen nichts.
+- **Dritter Ergebniszustand:** Ungültige Eingaben liefern `{"fehler": "<Text>"}` ohne `gefunden`.
+  Aufrufer prüfen zuerst auf `fehler`.
+- **Zusatzfelder angenommen:** `code`, `art` (`alter_geschlecht_pruefen`); `ebm_code`, `unbekannt`
+  (`diagnose_pruefen`); `fachrichtung_gefunden` (`standort_suchen`); gesuchter Schlüssel im Nichttreffer;
+  `standorte` bei `fachrichtung_suchen` sind ganze Standortzeilen; `tools_for(..., conn=None)`.
+- **Codes zeichengenau** (Groß-/Kleinschreibung zählt), Namen ohne Groß-/Kleinschreibung, aber ohne
+  Unicode-Verwechslungszeichen (B06-3).
+- **Alter** = Jahr des Leistungsquartals − `geburtsjahr` (Generator und Abrechnungsagenten rechnen gleich).
+- **Pflichtfeldnamen** der Überweisung: `diagnose`, `fragestellung`, `vorbefunde`, `medikation`,
+  `dringlichkeit`, `zuweiser`. Region `Mitte` ist erlaubt, aber mit keinem Standort besetzt.
+
 ### 1.4 Regelwissen `src/knowledge/regeln/` (B05)
 
 Dateien `ueberweisung.md`, `arztbrief.md`, `abrechnung.md`, `datenschutz.md`, `eingang.md`, je höchstens
