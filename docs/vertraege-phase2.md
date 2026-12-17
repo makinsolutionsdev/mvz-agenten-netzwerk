@@ -278,3 +278,22 @@ Leere Tabellen (z. B. noch keine Orchestrator-Entscheidungen) zeigen einen Hinwe
 - Commit im eigenen Worktree, nur eigene Dateien einzeln hinzufügen (kein `git add -A`, nie
   `docs/dev-activity.jsonl`), Autor `B<nr> (Build-Agent) <b<nr>@example.invalid>`. Kein Push.
 - Namen des Auftraggebers oder lokalen Benutzers nie in Shell-Befehlen. Die Secret-Datei wird nie gelesen.
+
+## Nachtrag zu Abschnitt 4 nach Prüfung B16 (2026-12-17)
+
+- `/api/alerts` liest nicht mehr aus `stream:events` (der Strom wird gekürzt, Meldungen verschwanden nach
+  Minuten), sondern aus der Tabelle `audit`: Aktionen `ops.alert`, `agent.restarted`, `agent.stale`.
+  Feldnamen der Antwort bleiben; neu ist `art` mit der Aktion.
+- `/api/overview` zusätzlich:
+  - `engine`: `{"aktiv": bool, "alter_s": float | null}` aus `hb:engine` (aktiv = Lebenszeichen jünger als
+    `stale_after_s`).
+  - `prozesse`: `{"gesamt": int, "aktiv": int, "ausgefallen": [gruppe, …]}` aus `hb:proc:<gruppe>`.
+  - `cases.ohne_zustand`: Zahl der Fälle ohne Zeile in `case_state`.
+- Je Fall kann es mehrere Einträge in `human_review` geben (höchstens einen offenen). „Eintrag zum Fall“
+  ist der neueste (`ORDER BY id DESC`); die Fallspur zeigt alle.
+- Listenendpunkte liefern die Gesamtzahl im Kopf `X-Total-Count` (Körper bleibt eine Liste).
+- SSE: Kann die API ihre Quellen nicht lesen, sendet sie zusätzlich zum Kommentar ein benanntes Ereignis
+  `event: fehler` mit `data: {"fehler": "<Kurztext>"}`.
+- `HEAD` ist auf allen GET-Routen erlaubt. Der Dienst beendet sich auch mit offenen SSE-Verbindungen
+  innerhalb weniger Sekunden.
+- Unter `/static/` wird `dev/` nicht ausgeliefert.
