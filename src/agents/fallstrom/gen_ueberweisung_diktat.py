@@ -30,6 +30,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from src.agents.fallstrom.basis import Entwurf, Generator
+from src.agents.fallstrom.bezeichnung import kern
 from src.core.clock import SIM_START
 from src.core.limits import LLMUnavailable
 from src.core.llm import LLMError, LLMRequest, load_prompt, register_mock
@@ -168,10 +169,10 @@ EINNAHME = ["1-0-0", "0-0-1", "1-0-1", "1-1-1"]
 # Erkennbar erfundene Namen und Orte. Telefon mit Vorwahl 0000, Postleitzahl 00000,
 # Versichertennummer X000…: Muster, die es real nicht gibt.
 VORNAMEN = {
-    "w": ["Testina", "Synthia", "Probina", "Fiktoria"],
-    "m": ["Fiktor", "Mustrich", "Testian", "Probert"],
+    "w": ["Testina", "Synthela", "Probina", "Fiktoria"],
+    "m": ["Fiktor", "Mustrich", "Testian", "Probolf"],
 }
-NACHNAMEN = ["Musterfeld", "Beispielmann", "Probehaus", "Synthberg", "Testinger", "Platzhalter"]
+NACHNAMEN = ["Musterfeld", "Beispielmann", "Probehaus", "Synthberg", "Testnamer", "Platzhalter"]
 STRASSEN = ["Beispielweg", "Musterallee", "Testgasse", "Platzhalterring"]
 ORTE = ["Musterstadt", "Beispielhausen", "Testdorf", "Fiktivingen"]
 PII_ARTEN = ["name", "geburtsdatum", "telefon", "versichertennummer", "adresse"]
@@ -467,7 +468,8 @@ class GenUeberweisungDiktat(Generator):
         bausteine = FACH[fach]
         patient = _patient(rng, fach, index)
         icd = rng.choice(_icd_auswahl(fach, patient))
-        icd_code, icd_text = icd["code"], icd["bezeichnung"]
+        # Im Fall steht die Bezeichnung ohne die Kennzeichnung „Beispiel: “ der Wissensbasis (NP06-2).
+        icd_code, icd_text = icd["code"], kern(icd["bezeichnung"])
         verdacht = rng.random() < 0.4
         icd_sichtbar = rng.random() < 0.6
         medikation = _medikation(rng, rng.choice([0, 1, 1, 2]))
@@ -567,7 +569,8 @@ class GenUeberweisungDiktat(Generator):
         patient = _patient(rng, fach, index)
         auswahl = _icd_auswahl(fach, patient)
         diagnosen = [
-            {"icd": icd["code"], "text": icd["bezeichnung"], "code_genannt": rng.random() < 0.5}
+            # `text` ist der Wortlaut im Diktat: ohne die Kennzeichnung „Beispiel: “ (NP06-2).
+            {"icd": icd["code"], "text": kern(icd["bezeichnung"]), "code_genannt": rng.random() < 0.5}
             for icd in rng.sample(auswahl, min(len(auswahl), rng.choice([1, 1, 2])))
         ]
         medikation = _medikation(rng, rng.choice([1, 2, 2, 3]))

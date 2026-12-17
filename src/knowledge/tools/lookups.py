@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from typing import Any
 
 MAX_CODE_LAENGE = 64
@@ -36,6 +37,12 @@ REGIONEN = ("Nord", "Süd", "Ost", "West", "Mitte")
 GESCHLECHTER = ("w", "m")
 
 Ergebnis = dict[str, Any]
+
+# Eine Sperre für den ganzen Prozess um Ausführen plus Abholen jeder Abfrage (Befund NP06-1). Die
+# Wissensbasis ist eine einzige, für fremde Threads geöffnete Verbindung; eine Verbindung je Thread hieße,
+# die In-Memory-Datenbank je Thread neu zu bauen. Wiedereintritt ist erlaubt, damit ein Aufrufer mehrere
+# Lookups bündeln kann. Die Abfragen sind kurze Schlüsselzugriffe, die Sperre kostet praktisch nichts.
+ABFRAGE_SPERRE = threading.RLock()
 
 
 # -- Hilfen --------------------------------------------------------------------------------
@@ -48,10 +55,19 @@ def _verbindung(conn: sqlite3.Connection | None) -> sqlite3.Connection:
 
 
 def _zeilen(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
-    """Führt eine lesende Abfrage aus; unabhängig von der row_factory der Verbindung."""
-    cur = conn.execute(sql, params)
-    spalten = [d[0] for d in cur.description]
-    return [dict(zip(spalten, zeile, strict=True)) for zeile in cur.fetchall()]
+    """Führt eine lesende Abfrage aus; unabhängig von der row_factory der Verbindung.
+
+    Ausführen und Abholen laufen zusammen unter einer Sperre für den ganzen Prozess: Die Verbindung der
+    Wissensbasis wird von allen Threads geteilt, und ohne Sperre liefern gleichzeitige Abfragen still
+    falsche Zeilen (Befund NP06-1). Die Sperre gilt auch für eine übergebene Verbindung."""
+    with ABFRAGE_SPERRE:
+        cur = conn.execute(sql, params)
+        try:
+            spalten = [d[0] for d in cur.description]
+            zeilen = cur.fetchall()
+        finally:
+            cur.close()
+    return [dict(zip(spalten, zeile, strict=True)) for zeile in zeilen]
 
 
 def _zeile(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:

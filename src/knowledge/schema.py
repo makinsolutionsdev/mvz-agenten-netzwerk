@@ -304,7 +304,12 @@ _conn: sqlite3.Connection | None = None
 
 
 def connect() -> sqlite3.Connection:
-    """Gibt die je Prozess einmal gebaute, nur lesbare In-Memory-Wissensbasis zurück."""
+    """Gibt die je Prozess einmal gebaute, nur lesbare In-Memory-Wissensbasis zurück.
+
+    Es ist eine Verbindung für alle Threads. Gleichzeitige Abfragen darauf liefern ohne Sperre still
+    falsche Zeilen (Befund NP06-1). Die Lookup-Tools sperren selbst; wer die Verbindung daneben direkt aus
+    mehreren Threads benutzt, führt Ausführen und Abholen unter
+    ``src.knowledge.tools.lookups.ABFRAGE_SPERRE`` aus."""
     global _conn
     with _lock:
         if _conn is None:
