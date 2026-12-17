@@ -69,7 +69,10 @@ def append_gold(path: str, line: dict[str, Any]) -> None:
         size = os.fstat(fd).st_size
         if size > 0 and os.pread(fd, 1, size - 1) != b"\n":
             data = b"\n" + data
-        os.write(fd, data)
+        # os.write darf weniger schreiben als verlangt; ohne die Schleife bliebe eine halbe Zeile (NP13-2).
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
     finally:
         os.close(fd)  # gibt auch die Sperre frei
 
@@ -79,10 +82,12 @@ def read_gold(path: str) -> dict[str, dict[str, Any]]:
     gold: dict[str, dict[str, Any]] = {}
     if not os.path.exists(path):
         return gold
-    with open(path, encoding="utf-8") as handle:
+    # Binär lesen und je Zeile dekodieren: Reißt eine Zeile mitten in einem Mehrbyte-Zeichen ab,
+    # ist nur diese Zeile verloren und nicht das ganze Gold (NP13-1). UnicodeDecodeError ist ein ValueError.
+    with open(path, "rb") as handle:
         for raw in handle:
             try:
-                line = json.loads(raw)
+                line = json.loads(raw.decode("utf-8"))
             except ValueError:
                 continue
             if isinstance(line, dict) and "case_id" in line:
