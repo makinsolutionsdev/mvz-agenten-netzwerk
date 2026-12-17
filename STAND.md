@@ -192,8 +192,89 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Akzeptanz: 80 % → Drosselung, 100 % → LLM-Stopp, beides per Test an der Grenze; Token-Bucket; Backoff bei 429/529.
 
 ### T25 Watchdog-Ausbau, Audit-Logger, Backpressure
-- Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: offen
+- Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: in Prüfung (2026-12-17)
 - Akzeptanz: Hänger erkannt, Neustarts gezählt, Status sichtbar; Audit-Trail lückenlos je Fall; Fallstrom drosselt bei Stream-Länge über Schwelle.
+- Dateien: `src/agents/betrieb/watchdog.py` (ausgebaut), `src/agents/betrieb/audit_logger.py` (neu),
+  `tests/betrieb/test_watchdog.py`, `test_watchdog_e2e.py`, `test_audit.py`, `test_backpressure.py` (24 neue Tests).
+- Nachweis (beide Läufe am 2026-12-17 aus dem Worktree, Ausgangsstand 115 Tests):
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `All checks passed!`, `55 files already formatted`, `139 passed in 10.06s` (fakeredis)
+  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
+    → `139 passed in 9.85s` (Redis 7.4.12)
+  - Wiederholung nur `tests/betrieb`, je 8-mal gegen fakeredis und gegen echtes Redis: jedes Mal `24 passed`.
+  - Gegenprobe: 11 gezielte Fehler im Code (auf einer Kopie im Container, z. B. `dedup_key` weg, Kürzen ohne
+    Rücksicht auf Unbestätigtes, Hänger-Erkennung aus, Abstand konstant, Verlauf nicht gespeichert, `>` statt `>=`
+    an der Schwelle) – jeder machte mindestens einen der 24 Tests rot.
+- Läuft (per Test belegt):
+  - Watchdog: bisheriges Verhalten erhalten; `ops:watchdog` je Agent mit `restarts_gesamt`, `letzter_neustart_ts`,
+    `letzter_grund`, `zustand` (ok / neu gestartet / hängt / ausgefallen); Zähler **und** Abstandsverlauf liegen in
+    Redis und überleben einen Neustart des Watchdogs. `agent_status` schreibt er nicht.
+  - B01-8: Abstand zwischen Neustarts wächst (2·, 4·, 8·`stale_after_s`, Obergrenze 300 s), `ops.alert`
+    „agent-fehlerhaeufung“ genau einmal beim 3. Neustart im Fenster – auch über einen Watchdog-Neustart hinweg.
+  - B01-9: Hänger Ende-zu-Ende im `net`-Fixture: Agent hängt in `handle` (auch sein eigener Schritt-Timeout
+    greift nicht), Lebenszeichen läuft weiter, Watchdog erkennt es an `busy_since`, Supervisor startet neu, der
+    Fall läuft durch, jeder Schritt genau einmal, kein Dead Letter, genau ein `agent.restarted`.
+  - B01-3 (Teil Watchdog): Bei ausgefallenem Gruppenprozess 0 Befehle in `control:<gruppe>`, Meldung
+    „prozess-ausgefallen“ höchstens einmal je Minute; kommt der Prozess zurück, je Agent genau ein Befehl.
+  - Audit-Logger: Gruppe `g:audit-logger`, je Ereignis ein Eintrag mit `dedup_key=<Stream-ID>`; im `net`-Fixture
+    zu jedem Ereignis eines Überweisungsfalls genau ein Eintrag in Stream-Reihenfolge; keine Dublette nach Absturz
+    zwischen Schreiben und Bestätigen; Unbestätigtes (eigener und verschwundener Consumer) wird nachgeholt;
+    Ereignisse ohne Fallbezug mit leerer `case_id`; `detail` ohne Inhalt aus `event.data`; ungültiges Ereignis
+    wird als `ereignis.ungueltig` protokolliert und hält nichts an.
+  - Kürzen von `stream:events` (B01-11): nur was alle Gruppen zugestellt bekommen und bestätigt haben, nie die
+    neuesten 2000 (`KEEP_NEWEST`, im Test über `ctx.extras["audit_keep_newest"]` klein gestellt); Test mit
+    langsamer zweiter Gruppe: Ungelesenes und Unbestätigtes bleibt stehen.
+  - Backpressure: `ops:backpressure` (`max_backlog`, `schwelle`, `aktiv`, `engster_agent`, `ts`); an der Schwelle
+    geprüft (Schwelle−1: inaktiv, genau erreicht: aktiv, deckungsgleich mit `ctx.overloaded()`); `backpressure-an`
+    und `-aus` je genau einmal, auch nach Neustart des Watchdogs.
+- Läuft nicht / offen:
+  - B01-3 (Teil Docker) bleibt offen: Ein von außen per Kill beendeter Container kommt nicht von selbst zurück;
+    der Watchdog meldet das nur.
+  - Stirbt der Watchdog zwischen Meldung und Speichern des Rückstau-Stands, wird die Meldung einmal wiederholt
+    (bewusst: lieber doppelt als verloren). „Genau einmal“ gilt also nicht über genau diesen Absturzpunkt.
+- Ungeprüft:
+  - Alles im echten Mehrprozess-Netz (`make mock`/`make up` startet nur der Lead): Watchdog und Audit-Logger
+    liefen nur im Ein-Prozess-Netz der Tests.
+  - „Fallstrom drosselt“: Die Drossel selbst sitzt in der Generator-Basis (`ctx.overloaded()`), nicht bei mir;
+    ich habe nur geprüft, dass Anzeige und `ctx.overloaded()` an der Schwelle übereinstimmen.
+  - Zusammenspiel mit `EVENTS_MAXLEN` (siehe Annahme), Meldung „events-stau“ bei echter Länge (Test nur mit
+    klein gestellter Grenze), Durchsatz des Audit-Loggers unter Last (höchstens 2000 Ereignisse je Takt, 1 Takt/s).
+  - Agenten mit `replicas > 1` (Registry hat derzeit keine): Feldname `agent#replikat` in `ops:watchdog`.
+- Entscheidungen in meinem Bereich:
+  - Abstandsverlauf in Redis (`ops:watchdog:verlauf`, zusätzlicher Schlüssel, nicht im Vertrag): Aus ihm folgen
+    Abstand und Häufungsmeldung. Nur im Speicher gehalten, finge ein Watchdog, der selbst neu startet, bei einem
+    dauerhaft defekten Agenten wieder beim kleinsten Abstand an und meldete die Häufung nie (Test
+    `test_zaehler_und_abstand_ueberleben_neustart_des_watchdogs`).
+  - `restarts_gesamt` zählt die vom Watchdog **angeordneten** Neustarts; die ausgeführten zählt der Supervisor in
+    `agent_status.restarts`. Reihenfolge: erst Zustand speichern, dann Befehl senden (Absturz dazwischen
+    verzögert den Neustart um einen Abstand, verdoppelt ihn aber nie).
+  - „neu gestartet“ heißt: wieder gesund und letzter Neustart jünger als 60 s (`FRESH_S`), danach „ok“.
+  - `detail` im Audit: Typ, Agent, Ergebnis, Schritt, Playbook, Stream-ID; bei `ops.alert`, `agent.stale`,
+    `agent.restarted` zusätzlich `art`, `betrifft`, `gruppe` (kurze Kennungen aus dem Code, kein Freitext).
+  - Stellschrauben für Tests in `ctx.extras`: `hang_grace_s`, `watchdog_fresh_s`, `audit_keep_newest`,
+    `audit_trim_interval_s`, `audit_alert_len`.
+- Annahmen (B08):
+  - `EVENTS_MAXLEN = 200_000` in `bus.py` kürzt bei jedem `XADD` ohne Rücksicht auf Consumer Groups (aus dem
+    Code gelesen, nicht per Test belegt). Das bleibt die harte Obergrenze: Liegt eine Gruppe mehr als rund
+    200 000 Ereignisse zurück, verliert sie Ungelesenes, dann sind auch Lücken im Audit-Trail möglich. Prüfweg:
+    Test mit klein gestelltem `EVENTS_MAXLEN` und angehaltenem Audit-Logger.
+  - Gegen fakeredis 2.41.0 und Redis 7.4.12 per Skript verglichen: `XINFO GROUPS` (`lag`, `last-delivered-id`),
+    `XPENDING` (`min`), `XTRIM MINID` und `XAUTOCLAIM` lieferten in meiner Probe dieselben Werte.
+- Mängel im Kern, gefunden, nicht geändert:
+  - `Bus.backlog` rechnet `lag = None` als 0. In meiner Probe (beide Redis-Varianten) wurde `lag` `None`, sobald
+    ein Eintrag gelöscht wurde, der nicht der älteste im Stream war (3 Einträge warteten, gemeldet wurde nur
+    `pending`). Bei einem Consumer je Stream, der der Reihe nach löscht, blieb `lag` gültig. Betrifft also
+    `replicas > 1`: Dann kann Backpressure zu niedrig messen (Generatoren und meine Anzeige gleichermaßen).
+  - `Supervisor._cancel` wartet ohne Frist auf den abgebrochenen Task. Ein Agent, der Abbrüche dauerhaft
+    schluckt, würde die Befehlsschleife seiner Gruppe anhalten (aus dem Code gelesen, nicht per Test belegt;
+    mein Hänger-Test schluckt nur den ersten Abbruch).
+- Wünsche an den Lead (B08):
+  - `ops:watchdog:verlauf` und die Felder oben in den Vertrag aufnehmen oder ablehnen.
+  - `Bus.backlog`: bei `lag = None` auf `XLEN` des Agenten-Streams ausweichen (dort wird nach ack gelöscht).
+  - Dashboard (`/api/alerts`): Nach dem Kürzen stehen ältere `ops.alert` nur noch in der Tabelle `audit`
+    (`action='ops.alert'`), im Stream bleiben die neuesten 2000 Einträge plus alles Unverarbeitete.
+  - Hinweis für `tests/test_netzwerk.py`: Der Kill-Test hängt an `StubAgent.handle`; sobald `ueb-parser` ein
+    echter Agent ist, greift der Patch nicht mehr (mein Hänger-Test patcht die Klasse des laufenden Agenten).
 
 ### T26 Prüfung Betrieb
 - Besitzer: B09 · Abhängig von: T24, T25 · Status: offen
