@@ -216,8 +216,76 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Befunde: –
 
 ### T31 Dashboard API
-- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: offen
+- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, wartet auf B16)
 - Akzeptanz: alle Ansichten als lesende Endpunkte plus SSE; kein schreibender Endpunkt.
+- Dateien: `src/dashboard/api/app.py` (`create_app`, Routen, SSE), `daten.py` (SQLite nur lesend), `lesen.py`
+  (Redis nur lesend), `__main__.py` (uvicorn `0.0.0.0:8080`); Tests `tests/dashboard/conftest.py`, `test_api.py`.
+- Nachweis (2026-12-17, aus dem Worktree von B14):
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `150 passed in 8.69s` (115 Ausgangsstand + 35 neue in `tests/dashboard`), ruff ohne Befund.
+  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
+    → `150 passed in 7.61s` (echtes Redis 7).
+  - Handprobe im Test-Container: `python -m src.dashboard.api` gestartet, per `urllib` abgefragt: alle
+    Endpunkte 200, `/api/trace/x` 404, `limit=0` 422, POST/DELETE 405, SSE zwei `update` im Abstand von 2,0 s.
+- Läuft (getestet): alle 13 Endpunkte aus Vertrag Abschnitt 4 mit den dortigen Feldnamen; Zahlen stimmen
+  mit direkten SQL-Abfragen überein; `/api/agents` liefert immer die 40 Agenten der Registry (auch im
+  laufenden Netz der Fixture `net`: 40 aktiv); nur GET (Test über alle Routen, POST/PUT/PATCH/DELETE → 405
+  auf jedem Pfad, auch unbekannten); SQLite nur über `file:<pfad>?mode=ro` plus `query_only` (Schreibversuch
+  scheitert); Redis nur über die Fassade `NurLesen` (Test mit Wächter vor `execute_command`, der alles außer
+  GET, MGET, HGETALL, XLEN, XINFO GROUPS, XPENDING, XRANGE, XREVRANGE, ZCARD ablehnt; tatsächlich gesendet
+  werden GET, MGET, XLEN, XINFO GROUPS, XRANGE nur im Rückfall, XREVRANGE, ZCARD); leere Datenbank, fehlende
+  Datei (wird nicht angelegt), Datei ohne oder mit nur einem Teil der Tabellen → leere Listen/Nullwerte;
+  beschädigte Datei → 503; 404 bei unbekannter Spur; `limit`-Grenzen; SSE mit zwei und mehr Ereignissen,
+  Kommentar-Lebenszeichen, sauberes Ende bei Verbindungsabbruch; `/` mit Hinweisseite bzw. `index.html`,
+  `/static/*`.
+- Läuft nicht: nichts bekannt.
+- Ungeprüft: im Compose-Netz (Dienst fehlt noch, trägt der Lead ein) und mit der Oberfläche von B15; im
+  Browser (nur `urllib` und ASGI-Direktaufruf); Verhalten bei Redis-Ausfall (Handler antwortet mit 503,
+  dafür gibt es keinen Test); Antwortzeiten bei großen Tabellen (nicht gemessen); Rückstau ohne `lag` von
+  Redis nur gegen eine Attrappe (echtes Redis 7 nannte im Versuch nach XDEL weiterhin einen `lag`).
+- Festlegungen, die der Vertrag offen lässt (für B15 und B16):
+  - `limit`: fehlt oder leer → 50; 1 bis 500; alles andere (0, negativ, 501, keine ganze Zahl) → 422.
+  - Leere Filter (`status=`, `playbook=`, `type=`) gelten als „kein Filter“.
+  - Alle Felder `*_sim` sind ISO-Text (auch `ts_sim`, `deadline_sim`, `updated_sim`, `finished_sim`).
+  - `/api/cases`: neueste zuerst nach Anlage; ein Fall ohne `case_state` hat `playbook`, `status`,
+    `step_id`, `agent`, `detail`, `updated_real` = `null`. `overview.cases.gesamt` zählt `cases`,
+    `je_status` zählt `case_state` (die Summe kann deshalb kleiner sein).
+  - `/api/trace`: `steps`, `llm_calls`, `audit` in zeitlicher Reihenfolge (älteste zuerst), nicht „neueste
+    zuerst“; `state` und `review` sind `null`, wenn es sie nicht gibt; `case`, `state`, `llm_calls`, `audit`,
+    `review` enthalten alle Spalten der Tabelle; `audit.detail` bleibt Text.
+  - `/api/agents`: ohne Lebenszeichen sind `stub`, `last_seen_real`, `age_s` = `null` (bzw. Werte aus
+    `agent_status`, wenn der Supervisor eine Zeile geschrieben hat); bei Replikaten bestimmt das jüngste
+    Lebenszeichen Status und Alter, die Zähler sind Summen.
+  - `overview.agents`: `aktiv` = frisches Lebenszeichen (Stubs eingeschlossen), `stub` = davon Stubs,
+    `ausgefallen` = `gesamt` − `aktiv`.
+  - `sim_time` ist `null`, solange es in Redis keinen Uhr-Anker gibt (die API setzt keinen).
+  - Kosten: `spent_usd` ist der Tageszähler in Redis (heute, UTC), `je_agent`/`je_modell`/`je_status` zählen
+    die ganze Tabelle `llm_calls` (alle Tage). Unlesbarer Zähler → `spent_usd` und `share` = `null`, `level` = `stopp`.
+  - `/api/decisions`: `actions` ist geparstes JSON, `human_informed` ein Wahrheitswert.
+  - `/api/alerts` durchsucht rückwärts höchstens 5000 Einträge von `stream:events`.
+  - `/api/stream`: beginnt mit der Kommentarzeile `: verbunden`, das erste `update` kommt sofort; Lebenszeichen
+    ist `: ping`; bei gestörter Datenquelle kommt `: fehler <Typ>` statt eines `update`, der Strom bleibt offen.
+  - Zusätzliche Statuscodes: 405 mit `{"detail": ...}` für jede Methode außer GET/HEAD; 503, wenn Redis oder
+    die Datenbank nicht lesbar sind. Die FastAPI-Doku-Routen (`/docs`, `/openapi.json`) sind abgeschaltet.
+- Annahmen:
+  - `ops:backpressure` wird übernommen, sobald der Schlüssel lesbar ist, ohne sein Alter (`ts`) zu prüfen.
+    Fällt der Watchdog aus, bleibt der letzte Stand stehen. Prüfweg: mit B08 klären, ob der Schlüssel abläuft.
+  - Rückstau: Gibt es einen Agenten-Stream, aber noch keine Gruppe, zählt die API die ganze Länge als
+    Rückstau; `Bus.backlog` meldet in diesem Fall 0. Die berechnete Backpressure kann dadurch in diesem
+    Randfall von `ctx.overloaded()` abweichen.
+  - `cases_per_hour`, `time_factor`, `llm_mode`, Budget kommen aus der Umgebung des Dashboard-Prozesses; sie
+    stimmen nur, wenn der Dienst dieselben Variablen wie die Agenten bekommt.
+- Wünsche an den Lead:
+  - Compose-Dienst `dashboard`: Image `medic-center:dev`, Befehl `python -m src.dashboard.api`, dieselbe
+    Umgebung wie die Agenten (Anker `*agent`), Port 8080. Das Datenverzeichnis muss beschreibbar eingehängt
+    bleiben: Laut SQLite-Dokumentation braucht eine Nur-Lese-Verbindung im WAL-Modus die `-shm`-Datei
+    (vorhanden oder anlegbar). Mit schreibgeschütztem Ordner nicht getestet.
+  - Im Image gibt es kein `httpx`, sondern nur `httpx2` (und kein `curl`). Die Tests rufen die App deshalb
+    direkt über ASGI auf. Falls ein HTTP-Testclient gewünscht ist: Paket in `requirements.txt` festlegen.
+  - `Bus.backlog` behandelt fehlenden `lag` und fehlende Gruppe als 0 (siehe Annahmen); bitte entscheiden,
+    ob der Kern das wie die API zählen soll.
+  - Für `/api/trace/<trace_id>` und Kostenauswertungen je Tag fehlen Indizes (`cases.trace_id`,
+    `llm_calls.ts_real`); bei den Mengen der Arbeitsprobe unkritisch, nicht gemessen.
 
 ### T32 Dashboard Oberfläche
 - Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: offen
