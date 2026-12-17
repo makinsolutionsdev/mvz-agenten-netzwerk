@@ -716,16 +716,15 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 
 ### T29 Generator Abrechnung, Fallrate
 - Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: in Prüfung
-  (2026-12-17, zweite Nacharbeit: Textprüfung der Notiz unabhängig vom Wortlaut der ICD-Bezeichnungen)
+  (2026-12-17, dritte Nacharbeit nach Prüfung B13: B13-3, B13-7, B13-12, `soll.pii`)
 - Akzeptanz: jede Fehlerart im Gold markiert; `CASES_PER_HOUR` wirkt; Drosselung bei Backpressure.
 - Dateien: `src/agents/fallstrom/gen_abrechnung.py`, `src/agents/prompts/gen-abrechnung.v1.md` (unverändert),
-  `tests/fallstrom/test_gen_abrechnung.py` (51 Tests), `tests/fallstrom/test_takt.py` (28 Tests). Kein eigenes
+  `tests/fallstrom/test_gen_abrechnung.py` (58 Tests), `tests/fallstrom/test_takt.py` (30 Tests). Kein eigenes
   `rate.py` (E16): Takt und Drosselung der Basis sind nur getestet, nicht geändert.
 - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
-  → `All checks passed!` · `90 files already formatted` · `755 passed, 1 skipped in 50.79s` (übersprungen:
-  `tests/nachpruefung/test_b02_nach_befunde.py:337`, braucht echtes Redis; nicht meine Datei).
-  Dieselbe Suite gegen echtes Redis 7: `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
-  → `755 passed, 1 xfailed in 58.88s` (der xfail liegt nicht in meinen Dateien; nur im Compose-Projekt des Worktrees, danach `down`).
+  → `All checks passed!` · `90 files already formatted` · `770 passed, 2 skipped in 56.83s` (welche zwei Tests
+  übersprungen sind, habe ich nicht nachgesehen; in meinen Dateien gibt es kein `skip` außer dem Grenztest, der läuft).
+  Gegen echtes Redis nach der dritten Nacharbeit nicht neu gelaufen (letzter Lauf davor: `755 passed, 1 xfailed`).
 - Verteilung der Fallnummern 1–600: `docker compose --profile test run --rm --no-deps -T test python -m src.agents.fallstrom.gen_abrechnung 600`
   → 367 fehlerfrei, 194 mit einem, 39 mit zwei Fehlern; ausschluss 55, doppelabrechnung 56, alter 24,
   geschlecht 30, diagnose_fehlt 52, unbekannte_ziffer 55 (nach der Neufassung der ICD-Bezeichnungen durch B03
@@ -750,6 +749,31 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     lesbar; Leistungsdaten im Quartal der simulierten Uhr; Modell bekommt nur Fakten, nie das Soll; ungeeigneter
     Text → Bausteintext und Marker `freitext:ersatz`; `LLMUnavailable` → kein Fall, kein Gold, später dieselbe Nummer.
   - Basis (Takt, Backpressure, Absturzfälle, Gold): alle Tests grün, siehe nächster Punkt.
+- Dritte Nacharbeit (2026-12-17) nach Prüfung B13:
+  - B13-3 und B13-7 lassen sich beide erfüllen. Abgerechnet wird das abgeschlossene **Vorquartal** der simulierten
+    Uhr (`vorquartal()`), also liegt jeder Leistungstag vor `eingang_sim`, auch im ersten Augenblick eines Quartals.
+    Die Tage liegen in einem festen Fenster der ersten 90 Tage des Quartals (`FENSTER_TAGE`, Länge des kürzesten
+    Quartals); damit geht die Quartalslänge nicht mehr in die Zufallsfolge ein. Folgen: `payload.quartal` und
+    `soll.quartal` nennen das Vorquartal, nicht das Quartal der Uhr; die letzten ein bis zwei Tage längerer Quartale
+    kommen in keinem Fall vor.
+  - Prüfertests (Kopie im Container, Befehl aus `docs/pruefung/phase2/b13/README.md` mit
+    `-k 'test_abrechnung_keine_leistung_nach_dem_eingang or test_abrechnung_fall_n_haengt_nicht_am_quartal'`)
+    → `2 passed, 73 deselected in 10.00s`. Eigene Tests dazu: drei Uhrstände (darunter Quartalsbeginn und
+    Schaltjahr) und Fall n über acht Quartale gleich bis auf Quartal, Geburtsjahr und Daten (auch der Abstand
+    jedes Leistungstags zum Quartalsbeginn).
+  - B13-12: Zwei Tests für das Sicherheitsnetz in `erzeuge_fakten` (gestellter `_baue` mit falschem Soll: wird
+    verworfen; nach allen Versuchen `RuntimeError`) und `test_nach_langer_pause_wird_nicht_nachgeholt` in
+    `test_takt.py`. Mutationsprobe des Prüfers auf einer Kopie, `mutationen.py B4 A5` → `2 von 2 Mutationen bemerkt`.
+  - Vertrag: `soll.pii` ist eine leere Liste. `korrekt_abrechenbar` rechnete schon wie im Nachtrag (alle Ziffern
+    minus alle beanstandeten: beide Ziffern eines Ausschlusspaars, die doppelte Ziffer ganz); jetzt mit eigenem Test
+    über 600 Fälle.
+  - Hinweis zum Engine-Rückstau geprüft: Ein Test bestand aus dem falschen Grund.
+    `test_mangel_takt_haelt_die_rate_…` erzeugt 199 Fälle bei Schwelle 200; die Obergrenze 200 hätte ein
+    Überschießen nicht mehr bemerkt, weil die Backpressure bei 200 ungelesenen `case.created` deckelt. Die Schwelle
+    liegt dort jetzt bei 100000 und der Test prüft, dass keine Backpressure meldet. Die übrigen Takt-Tests erzeugen
+    höchstens 10 Fälle bei Schwelle 200 oder setzen die Schwelle selbst; die 600er-Tests rufen `build` direkt.
+    Neu: `test_rueckstau_ungelesener_ereignisse_der_engine_pausiert_die_einspeisung` hält das neue Verhalten fest.
+  - Verteilung über 600 Fälle neu gelaufen: unverändert (2026-Q1 hat genau 90 Tage, das Fenster ändert dort nichts).
 - Zweite Nacharbeit (2026-12-17), Anlass: B03 hat alle 55 ICD-Bezeichnungen neu formuliert, jede beginnt mit
   „Beispiel: “. Ursache der zwei roten Fälle selbst nachgesehen: Das „erste Wort“ jeder Bezeichnung war dadurch
   „beispiel:“, und „Asthma“/„Akne“ stehen in keiner Bezeichnung mehr; die Prüfung konnte fremde Diagnosen nur noch
@@ -798,8 +822,8 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - Zusammenspiel mit den Abrechnungsagenten der Phase 3.
   - Lauf im Compose-Netz (`make mock`): nicht gestartet (nur der Lead).
 - Annahmen und Grenzen (stehen auch im Kopf von `gen_abrechnung.py`):
-  - Alter = Jahr des Quartals − Geburtsjahr. Das Alter ist je Fallnummer fest, das Geburtsjahr wandert mit dem
-    Jahr der simulierten Uhr (zählt zu den Zeitfeldern).
+  - Alter = Jahr des abgerechneten Quartals − Geburtsjahr. Das Alter ist je Fallnummer fest, das Geburtsjahr
+    wandert mit dem Jahr des abgerechneten Quartals (zählt wie `quartal` und die Leistungsdaten zu den Zeitfeldern).
   - Der Generator setzt ein Ausschlusspaar nur als Fehler (am selben Tag) ein. Ein Paar an zwei verschiedenen
     Tagen, das laut Nachtrag zulässig ist, kommt in seinen Fällen nicht vor; diese Gegenprobe fehlt im Fallstrom.
     `pruefe_fall` und die Tools behandeln sie richtig (Handbeispiel).

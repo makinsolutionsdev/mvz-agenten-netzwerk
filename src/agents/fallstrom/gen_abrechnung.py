@@ -1,4 +1,4 @@
-"""gen-abrechnung: erzeugt synthetische Abrechnungsfälle für das laufende Quartal (Auftrag T29).
+"""gen-abrechnung: erzeugt synthetische Abrechnungsfälle für das Vorquartal der simulierten Uhr (Auftrag T29).
 
 Ein Fall ist ein Behandlungsfall eines Pseudonym-Patienten in einem Quartal: Fachrichtung, Standort,
 Alter, Geschlecht, abgerechnete Leistungen (Ziffer, Datum, Anzahl), Diagnosen und eine kurze
@@ -16,6 +16,8 @@ Aufbau:
 
 Vereinfachungen (Annahme A05, kein Anspruch auf fachliche Richtigkeit):
 - Alter = Jahr des Quartals − Geburtsjahr.
+- Abgerechnet wird das abgeschlossene Vorquartal; Leistungstage liegen in dessen ersten 90 Tagen. So
+  liegt keine Leistung nach dem Eingang, und Fall n hängt nur in den Zeitfeldern am Quartal.
 - Ausschluss gilt je Behandlungstag (Vertrag, Nachtrag). Der Generator setzt ein Ausschlusspaar nur
   als Fehler ein; ein Paar an zwei verschiedenen Tagen (zulässig) kommt in seinen Fällen nicht vor.
 - Jede Ziffer eines Falls gehört zur Fachrichtung des Falls oder ist fachübergreifend, auch die
@@ -128,6 +130,19 @@ def quartal_tage(quartal: str) -> tuple[date, int]:
     start = date(jahr, 3 * (nummer - 1) + 1, 1)
     ende = date(jahr + 1, 1, 1) if nummer == 4 else date(jahr, 3 * nummer + 1, 1)
     return start, (ende - start).days
+
+
+# Leistungstage liegen in den ersten 90 Tagen des abgerechneten Quartals. 90 ist die Länge des kürzesten
+# Quartals; mit einem festen Fenster hängt Fall n nicht daran, wie lang das Quartal gerade ist (B13-7).
+# Die letzten ein bis zwei Tage längerer Quartale kommen deshalb in keinem Fall vor.
+FENSTER_TAGE = 90
+
+
+def vorquartal(quartal: str) -> str:
+    """'2026-Q1' → '2025-Q4'. Abgerechnet wird das abgeschlossene Quartal vor dem der Uhr: So liegt
+    kein Leistungstag nach dem Eingang des Falls (B13-3)."""
+    jahr, nummer = int(quartal[:4]), int(quartal[-1])
+    return f"{jahr - 1}-Q4" if nummer == 1 else f"{jahr}-Q{nummer - 1}"
 
 
 def pruefe_fall(payload: dict[str, Any], w: Wissen | None = None) -> list[dict[str, Any]]:
@@ -449,7 +464,7 @@ def _faecher(w: Wissen, alter: int, geschlecht: str, geplant: list[str]) -> list
 
 def _baue(rng: random.Random, quartal: str, w: Wissen) -> Fakten:
     """Ein Versuch: legt Fakten und Soll fest. Zufall nur aus `rng`."""
-    start, tage_im_quartal = quartal_tage(quartal)
+    start, tage_im_quartal = quartal_tage(quartal)[0], FENSTER_TAGE
     alter = rng.randint(3, 92)
     geschlecht = rng.choice(["w", "m"])
     wurf = rng.random()
@@ -488,7 +503,10 @@ def _baue(rng: random.Random, quartal: str, w: Wissen) -> Fakten:
         "falltyp": "abrechnung",
         "quartal": quartal,
         "fehler": fehler,
+        # Vertrag (Nachtrag nach Prüfung B13): Jede beanstandete Ziffer fehlt ganz, also beide Ziffern
+        # eines Ausschlusspaars und die doppelt abgerechnete Ziffer.
         "korrekt_abrechenbar": sorted(bau.ziffern() - beanstandet),
+        "pii": [],  # Abrechnungsfälle tragen nur ein Pseudonym
     }
     marker = [f"fehler:{eintrag['art']}" for eintrag in fehler] or ["ohne_besonderheit"]
     return Fakten(payload=payload, soll=soll, marker=marker)
@@ -665,7 +683,8 @@ class GenAbrechnung(Generator):
 
     async def build(self, index: int, rng: random.Random) -> Entwurf:
         w = wissen()
-        fakten = erzeuge_fakten(rng, self.ctx.clock.quarter(), w)  # Soll steht vor dem Modellaufruf fest
+        # Abgerechnet wird das Vorquartal der simulierten Uhr. Das Soll steht vor dem Modellaufruf fest.
+        fakten = erzeuge_fakten(rng, vorquartal(self.ctx.clock.quarter()), w)
         payload = {**fakten.payload, "pseudonym": f"SYN-P-ABR-{index:06d}"}
         text, ersetzt = await self._notiz(index, payload, w)
         payload["freitext"] = text
