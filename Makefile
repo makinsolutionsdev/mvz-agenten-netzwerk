@@ -1,6 +1,9 @@
 # Alle Läufe finden im Container statt (lokal wird nur Docker gebraucht).
 COMPOSE ?= docker compose
 RUN_TEST = $(COMPOSE) --profile test run --rm --no-deps test
+# Commit für Berichte; „-dirty“, wenn der Arbeitsbaum ungesicherte Änderungen hat (B47-1). Das laufend
+# fortgeschriebene Aktivitätsprotokoll zählt nicht, es ist kein gemessener Code.
+COMMIT_KENNUNG = $$(git rev-parse --short HEAD 2>/dev/null)$$(git diff --quiet HEAD -- . ':(exclude)docs/dev-activity.jsonl' 2>/dev/null || echo -dirty)
 
 .PHONY: setup test test-int lint mock up down logs ps chaos eval sessions
 
@@ -60,13 +63,13 @@ chaos: ## Chaos-Test gegen das Mock-Netz, Bericht in docs/chaos-report.md
 	$(COMPOSE) build engine
 	LLM_MODE=mock CASES_PER_HOUR=$${CHAOS_CASES_PER_HOUR:-1200} $(COMPOSE) up -d
 	$(DASHBOARD_PRUEFEN)
-	CHAOS_COMMIT=$$(git describe --always --dirty 2>/dev/null) LLM_MODE=mock $(COMPOSE) run --rm --no-deps -T \
+	CHAOS_COMMIT=$(COMMIT_KENNUNG) LLM_MODE=mock $(COMPOSE) run --rm --no-deps -T \
 		-e CHAOS_COMMIT -e CHAOS_MINUTES -e CHAOS_SEED -e CHAOS_SETTLE_S \
 		-e CHAOS_SABOTAGE -v "$(CURDIR)/docs:/app/docs" engine python -m src.chaos
 
 # Eval (T63): eigenes Netz im Prozess, eigener Speicher; berührt kein laufendes Netz.
 eval: ## Kennzahlen gegen den Goldstandard, Bericht in docs/eval-report.md
-	EVAL_COMMIT=$$(git describe --always --dirty 2>/dev/null) $(COMPOSE) --profile test run --rm --no-deps \
+	EVAL_COMMIT=$(COMMIT_KENNUNG) $(COMPOSE) --profile test run --rm --no-deps \
 		-e EVAL_COMMIT -e EVAL_FAELLE -e EVAL_WIEDERHOLUNGEN -e LLM_MODE test python -m src.eval
 
 sessions: ## Session-Logs geschwärzt nach docs/session-logs exportieren
