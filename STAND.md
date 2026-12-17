@@ -780,8 +780,29 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     `icd` ein Feld mit Stichwörtern je Code (selbst formuliert). Ohne das bleibt die oben genannte Grenze.
 
 ### T30 Prüfung Fallstrom
-- Besitzer: B13 · Abhängig von: T27–T29 · Status: offen
-- Befunde: –
+- Besitzer: B13 · Abhängig von: T27–T29 · Status: Prüfung erledigt (Zustimmung mit Auflagen); Nacharbeit durch Lead (Basis) erledigt, durch B10/B11/B12 läuft
+- Bericht, Tests und Mutationsprobe: `docs/pruefung/phase2/b13/`. Am Prüftag: `14 failed, 60 passed, 1 skipped` (Mock), gegen echtes Redis dieselben 14; Mutationsprobe 29 von 32 bemerkt.
+- Gehalten hat: Soll gegen Wissensbasis über die Lookup-Tools nachgerechnet (Termin 5000, Überweisung 3000, Diktat 3000, Abrechnung 5000 Fälle) ohne Abweichung; Vertragsform; PII wörtlich im Freitext; Determinismus über vier Neustarts; Takt von 30 bis 10800/h auf 1 % genau; kein Nachhol-Schwall; drei Prozesse hängen gleichzeitig ans Gold an; Prompt-Regeln.
+- Fälle ohne Playbook (bis Phase 3: Termin, Abrechnung, Diktat, rund fünf von sechs Fällen) enden sichtbar als `ohne_playbook` und werden später nicht wieder aufgenommen.
+- **Ungeprüft** (laut B13): Live-Modus, Lauf im Compose-Netz, echter Redis-Ausfall, Mutationsprobe nach dem Merge.
+- Nach der Behebung in der Basis (Lead): B13-Tests zu B13-2, -4, -5 grün. **Neu rot** sind 5 Takt-Tests des Prüfers, die ohne Engine laufen: Nach 200 ungelesenen `case.created` pausiert die Einspeisung jetzt (das ist die Behebung von B13-2); die Taktgenauigkeit ist damit durch diese Tests nicht mehr belegt, nur durch die Tests von B12. Nicht unabhängig nachgeprüft.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| B13-1 | mittel | Soll verlangt ICD-Codes, die im Fall nur als Bezeichnung stehen; kein Lookup nach Bezeichnung | **offen bis Phase 3** (E17): Soll bleibt, neuntes Tool `icd_suchen` kommt mit T43 |
+| B13-2 | mittel | Backpressure sah den Rückstau der Engine nicht | behoben (Lead): `max_backlog` zählt `stream:events` der Engine mit |
+| B13-3 | mittel | Abrechnung: Leistungen mit Datum nach dem Eingang | Auftrag an B12 |
+| B13-4 | niedrig | Gold: Zeile nach abgerissener Zeile unlesbar | behoben (Lead): Zeilenende vorweg, Anhängen unter Dateisperre |
+| B13-5 | niedrig | Zählerverlust kostete je vorhandenem Fall einen Takt | behoben (Lead): vorhandene Nummern werden in einem Zug übersprungen |
+| B13-6 | niedrig | Über 10800 Fälle je Stunde wird die Rate still unterschritten | **offen, dokumentiert** (höchstens ein Fall je Takt von 0,5 s und Generator) → README „Grenzen“ |
+| B13-7 | niedrig | Abrechnung: Fall n hängt am Quartal der Uhr | Auftrag an B12 |
+| B13-8 | niedrig | Pseudonyme doppelt (15 in 6000) | Auftrag an B11 |
+| B13-9 | niedrig | Ausgabemodell von B11 nimmt Zusatzfelder an | Auftrag an B11 |
+| B13-10 | niedrig | Fachrichtungsnamen als Literale im Generator | Auftrag an B11 |
+| B13-11 | niedrig | Vornamen des Termin-Generators sind gebräuchliche Vornamen | Auftrag an B10 |
+| B13-12 | niedrig | Lücken der Autoren-Tests (Nachholen nach Pause, Sicherheitsnetz) | Auftrag an B12 |
+
+Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert` wiederholt (offen, niedrig); zwei Prozesse desselben Generators erzeugen doppelte Gold-Zeilen und live doppelte Modellkosten (heute ein Replikat).
 
 ### T31 Dashboard API
 - Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, Nacharbeit zu B16 erledigt, wartet auf Nachprüfung)
@@ -1123,6 +1144,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 | E13 | 2026-12-17 | Implementierung eines Agenten per Konvention `src/agents/<gruppe>/<name>.py` mit `AGENT = Klasse`; fehlt das Modul, läuft ein gekennzeichneter Stub | Build-Agenten ergänzen Agenten, ohne die Registry (Lead-Besitz) zu ändern | umgesetzt |
 | E14 | 2026-12-17 | Unbekannte Modell-IDs werden mit dem teuersten Preissatz gerechnet; `CASES_PER_HOUR` zählt echte Stunden | Budget darf nie unterschätzt werden; Fallrate steuert echte Kosten | umgesetzt |
 | E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, Prüfung durch B13 |
+| E17 | 2026-12-17 | Das Soll für ICD-Codes bleibt, obwohl sie im Fall teils nur als Bezeichnung stehen; in Phase 3 kommt ein neuntes Lookup-Tool `icd_suchen(text)` | Befund B13-1: Ohne Suche nach Bezeichnung kann ein Agent nur raten. Das Soll zu kürzen hieße, die eigentliche Aufgabe (Kodieren aus dem Diktat) aus der Messung zu nehmen | entschieden, Umsetzung in T43 |
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
 
 ## Annahmen
