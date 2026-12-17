@@ -31,9 +31,19 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   Produktivcode). Suite danach: `make test` → `2362 passed, 3 skipped, 7 xfailed`; `make test-int` →
   `2362 passed, 2 skipped, 7 xfailed, 1 xpassed`; `runner --check` → `OK: 40 Agenten, 4 Playbooks`.
   Noch Stub: die sechs Kritiker, `orchestrator`, `eval-runner` (Phase 4).
-  **Als Nächstes:** Prüfer B25–B28 (T48–T51) in eigenen Worktrees, Befunde beheben lassen, Live-Nachweis im Mock,
-  CLAUDE.md „Konventionen“ auf Stand Phase 3, `make sessions` + Leak-Suche + Commit, Bericht zu Phase 3 **mit der Meldung
-  an den Auftraggeber, dass Phase 4 beginnt**. Wer neu einsteigt: zuerst `git worktree list` und Branches mit Commits nach
+  **Prüfung (2026-12-17), alle vier Berichte auf `main` unter `docs/pruefung/phase3/<prüfer>/bericht.md`:**
+  B25 Eingang/Datenschutz: Zustimmung mit Auflagen (2 hoch: Scanner verfehlt 34 von 70 PII in freien Texten, schwärzt Fachinhalt).
+  B26 Überweisung/Arztbrief: **Ablehnung** (5 hoch; Generator-Fälle je 400 ohne Abweichung). B27 Abrechnung: Zustimmung mit
+  Auflagen (2 hoch). B28 Regel-Audit: Zustimmung mit Auflagen (1 hoch; harte Regeln 1–6, 8, 10, 11 eingehalten).
+  Vom Lead im Kern behoben: B26-7, B26-8 (`fc3912c`), Hinweise B25 zu `render_case_data` und Stub (`9a7445f`);
+  Suite danach `make test` → `2366 passed, 3 skipped, 7 xfailed`, `make test-int` → `2366 passed, 2 skipped, 7 xfailed, 1 xpassed`.
+  **Nacharbeit läuft in vier Worktrees:** B29 Überweisung (B26), B30 Arztbrief (B26 + B28-1), B31 Eingang/Datenschutz
+  (B25 + B28-2 + B27-10), B32 Abrechnung (B27 + B28-3/-7/-8, Playbook `abrechnung_quartal` Version 2 mit Kritiker nach dem Bericht).
+  **Als Nächstes:** Nacharbeiten zusammenführen (Branches `worktree-agent-*` mit Commits nach `3bb571f`), rote fremde Tests
+  anpassen, Suite beidseitig, Prüfertests B25–B28 nachmessen, kurzer Live-Lauf, `make sessions` + Leak-Suche + Commit,
+  Bericht zu Phase 3 **mit der Meldung an den Auftraggeber, dass Phase 4 beginnt**. Die Nacharbeit ist dann noch nicht
+  unabhängig nachgeprüft. Offen für Phase 4: einheitliche Injection-Erkennung und einheitliche Form von `belege`/`verworfen`
+  (B28-4, B28-5), `alter_geschlecht_pruefen` in `brief-icd-vorschlag` (B28-6), Sättigung (L3-1). Wer neu einsteigt: zuerst `git worktree list` und Branches mit Commits nach
   `b878992` ansehen (Prüfberichte unter `docs/pruefung/phase3/<prüfer>/`).
   Live-Nachweis im Mock (2026-12-17, `CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten, danach
   `make down`): 11 Dienste healthy, 40 Agenten mit Lebenszeichen (8 Stubs), 302 neue Fälle in 352 s, 0 Dead Letter,
