@@ -529,7 +529,7 @@ def notiz_fakten(payload: dict[str, Any], w: Wissen | None = None) -> dict[str, 
         "geschlecht": payload["geschlecht"],
         "leistungen": payload["leistungen"],
         "diagnosen": [
-            {"code": code, "bezeichnung": w.icd[code]["bezeichnung"]} for code in payload["diagnosen"]
+            {"code": code, "bezeichnung": _kern(w.icd[code]["bezeichnung"])} for code in payload["diagnosen"]
         ],
     }
 
@@ -576,11 +576,51 @@ _ZIFFER = re.compile(r"(?<!\d)\d{5}(?!\d)")
 _ICD = re.compile(r"\b[A-Z]\d{2}(?:\.\d{1,2})?\b")
 
 
+def _kern(bezeichnung: str) -> str:
+    """Bezeichnung aus der Wissensbasis ohne die Kennzeichnung „Beispiel:“ am Anfang."""
+    return bezeichnung.strip().removeprefix("Beispiel:").strip()
+
+
+_WORT = re.compile(r"[a-zäöüß]+")
+_MIN_WORT = 6  # kürzere Wörter sind zu allgemein, um eine Diagnose daran zu erkennen
+_MIN_KURZ = 4  # Notbehelf für Bezeichnungen ganz ohne langes Wort („Stein in der Niere“)
+_ZU_HAEUFIG = 3  # ein Wort, das in so vielen Bezeichnungen steht, kennzeichnet keine einzelne
+
+
+def _woerter(text: str, ab: int = _MIN_WORT) -> set[str]:
+    return {wort for wort in _WORT.findall(text.lower()) if len(wort) >= ab}
+
+
+def _wie(wort: str, anderes: str) -> bool:
+    """Gleiches Wort bis auf eine kurze Endung („kopfschmerz“ und „kopfschmerzen“)."""
+    kurz, lang = sorted((wort, anderes), key=len)
+    return lang.startswith(kurz) and len(lang) - len(kurz) <= 2
+
+
+def kennwoerter(w: Wissen | None = None) -> dict[str, frozenset[str]]:
+    """Je ICD-Code die Wörter seiner Bezeichnung, an denen man ihn im Freitext erkennen kann: ab sechs
+    Buchstaben und nur, wenn sie in weniger als drei Bezeichnungen vorkommen. Bleibt so für einen Code
+    kein Wort übrig, gelten seine Wörter ab vier Buchstaben. Die Liste entsteht aus der Wissensbasis
+    und hängt nicht an deren Wortlaut."""
+    w = w or wissen()
+    je_code = {code: _woerter(_kern(zeile["bezeichnung"]), _MIN_KURZ) for code, zeile in w.icd.items()}
+    haeufigkeit = Counter(wort for woerter in je_code.values() for wort in woerter)
+    kenn = {}
+    for code, woerter in je_code.items():
+        selten = {wort for wort in woerter if haeufigkeit[wort] < _ZU_HAEUFIG}
+        lang = {wort for wort in selten if len(wort) >= _MIN_WORT}
+        kenn[code] = frozenset(lang or selten)
+    return kenn
+
+
 def notiz_geeignet(text: str, payload: dict[str, Any], w: Wissen | None = None) -> bool:
     """Prüft den Freitext gegen die Fakten: Er darf dem Soll nicht widersprechen (keine fremden
     Ziffern oder Diagnosen) und nichts über Fehler verraten. Die Prüfung ist bewusst grob und
-    streng; im Zweifel wird der Text ersetzt. Fremde Diagnosen erkennt sie am Code, an der ganzen
-    Bezeichnung oder an deren erstem Wort (ab sechs Buchstaben)."""
+    streng; im Zweifel wird der Text ersetzt.
+
+    Eine fremde Diagnose erkennt sie am ICD-Code, an der ganzen Bezeichnung aus der Wissensbasis oder
+    an einem kennzeichnenden Wort daraus (`kennwoerter`). Grenze: Nennt ein Text eine Krankheit mit
+    einem Wort, das in keiner Bezeichnung der Wissensbasis steht, fällt das hier nicht auf."""
     w = w or wissen()
     text = text.strip()
     if not 30 <= len(text) <= 700:
@@ -593,15 +633,20 @@ def notiz_geeignet(text: str, payload: dict[str, Any], w: Wissen | None = None) 
     eigene = set(payload["diagnosen"])
     if not set(_ICD.findall(text)) <= eigene | set(w.standort):
         return False
-    eigene_namen = [w.icd[code]["bezeichnung"].lower() for code in eigene if code in w.icd]
+    eigene_namen = [_kern(w.icd[code]["bezeichnung"]).lower() for code in eigene if code in w.icd]
+    eigene_woerter = {wort for name in eigene_namen for wort in _woerter(name, _MIN_KURZ)}
+    im_text = _woerter(klein, _MIN_KURZ)
+    kenn = kennwoerter(w)
     for code, zeile in w.icd.items():
         if code in eigene:
             continue
-        name = zeile["bezeichnung"].lower()
-        kernwort = re.split(r"[ ,]", name, maxsplit=1)[0]  # erstes Wort, z. B. "asthma"
-        for begriff in (name, kernwort):
-            fremd = len(begriff) >= 6 and not any(begriff in eigener for eigener in eigene_namen)
-            if fremd and begriff in klein:
+        name = _kern(zeile["bezeichnung"]).lower()
+        if name in klein and not any(name in eigener for eigener in eigene_namen):
+            return False
+        for kennwort in kenn[code]:
+            if any(_wie(kennwort, eigenes) for eigenes in eigene_woerter):
+                continue  # steht auch in einer Diagnose des Falls
+            if any(_wie(kennwort, wort) for wort in im_text):
                 return False
     return True
 

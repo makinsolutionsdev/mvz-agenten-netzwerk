@@ -514,8 +514,6 @@ async def test_modell_bekommt_fakten_als_datenblock_und_kein_soll(gen, monkeypat
         "Behandlungsfall mit Leistung 90010. Die Abrechnung enthält einen Fehler bei der Ziffer.",
         "Behandlungsfall dokumentiert, zusätzlich wurde die Ziffer 91010 am selben Tag erbracht.",
         "Behandlungsfall dokumentiert. Diagnose E11.9 wurde ergänzend in der Akte festgehalten.",
-        "Behandlungsfall dokumentiert. Bekannt ist außerdem Asthma seit der Kindheit laut Akte.",
-        "Behandlungsfall dokumentiert. Nebenbefundlich besteht eine Akne, gewöhnliche Form, laut Akte.",
         "Frau Beispiel stellte sich im Quartal mehrfach zur Kontrolle in der Praxis vor.",
         "Die Leistung ist für dieses Alter unzulässig und wurde trotzdem doppelt erfasst.",
         "Zu kurz.",
@@ -525,8 +523,57 @@ async def test_modell_bekommt_fakten_als_datenblock_und_kein_soll(gen, monkeypat
 def test_ungeeignete_notiz_wird_erkannt(text):
     fall = _fall([("90010", "2026-01-05", 1)], diagnosen=["I10.9"])
     assert notiz_geeignet("Behandlungsfall im Quartal dokumentiert, Ziffer 90010, Diagnose I10.9.", fall)
-    assert notiz_geeignet("Patient mit Bluthochdruck ohne nähere Angabe, Kontakt am 2026-01-05, 90010.", fall)
     assert not notiz_geeignet(text, fall)
+
+
+# Die folgenden Tests nennen keine Bezeichnung wörtlich: Sie lesen sie aus der Wissensbasis.
+RAHMEN = "Behandlungsfall im Quartal dokumentiert. In der Akte steht dazu: {}."
+
+
+def test_eigene_diagnose_darf_mit_ihrer_bezeichnung_im_freitext_stehen():
+    w = wissen()
+    for code, zeile in w.icd.items():
+        fall = _fall([("90010", "2026-01-05", 1)], diagnosen=[code])
+        kern = ga._kern(zeile["bezeichnung"])
+        assert not kern.startswith("Beispiel"), code  # die Kennzeichnung gehört nicht in den Freitext
+        assert notiz_geeignet(RAHMEN.format(f"{code}, {kern}"), fall), code
+        for wort in ga.kennwoerter()[code]:
+            assert notiz_geeignet(RAHMEN.format(wort), fall), (code, wort)
+
+
+def test_fremde_diagnose_wird_an_bezeichnung_oder_kennwort_erkannt():
+    """Für jedes Paar (Diagnose des Falls, fremde Diagnose): Die ganze fremde Bezeichnung und jedes
+    ihrer kennzeichnenden Wörter machen den Text ungeeignet, sofern das Wort nicht auch zur eigenen
+    Diagnose gehört. Die Vorsilbe „Beispiel:“ spielt keine Rolle."""
+    w, kenn = wissen(), ga.kennwoerter()
+    assert set(kenn) == set(w.icd)
+    assert all("beispiel" not in woerter for woerter in kenn.values())
+    geprueft = 0
+    for eigener in w.icd:
+        fall = _fall([("90010", "2026-01-05", 1)], diagnosen=[eigener])
+        eigene_woerter = ga._woerter(ga._kern(w.icd[eigener]["bezeichnung"]), ga._MIN_KURZ)
+        for fremder, zeile in w.icd.items():
+            if fremder == eigener:
+                continue
+            assert not notiz_geeignet(RAHMEN.format(ga._kern(zeile["bezeichnung"])), fall), (eigener, fremder)
+            assert not notiz_geeignet(RAHMEN.format(zeile["bezeichnung"]), fall), (eigener, fremder)
+            for wort in kenn[fremder]:
+                if not any(ga._wie(wort, eigenes) for eigenes in eigene_woerter):
+                    assert not notiz_geeignet(RAHMEN.format(wort.capitalize() + "en"), fall), (eigener, wort)
+                    geprueft += 1
+    assert geprueft > 1000
+    # Jede Diagnose der Wissensbasis hat mindestens ein kennzeichnendes Wort.
+    assert [code for code, woerter in kenn.items() if not woerter] == []
+
+
+def test_grenze_krankheitswort_ausserhalb_der_wissensbasis_wird_nicht_erkannt():
+    """Offene Grenze, hier festgehalten statt verschwiegen: Die Prüfung kennt nur die Wörter der
+    Wissensbasis. Ein geläufiger Krankheitsname, der in keiner Bezeichnung steht, fällt nicht auf."""
+    wort = "Heuschnupfen"
+    if any(wort.lower() in zeile["bezeichnung"].lower() for zeile in wissen().icd.values()):
+        pytest.skip("Das Wort steht inzwischen in der Wissensbasis")
+    fall = _fall([("90010", "2026-01-05", 1)], diagnosen=["I10.9"])
+    assert notiz_geeignet(RAHMEN.format(wort), fall)
 
 
 @pytest.mark.parametrize("stoerung", ["verraet_fehler", "fremde_ziffer", "ausgabe_ungueltig"])

@@ -673,18 +673,20 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 
 ### T29 Generator Abrechnung, Fallrate
 - Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: in Prüfung
-  (2026-12-17, Nacharbeit nach dem Zusammenführen: `wissen()` liest die echte Wissensbasis)
+  (2026-12-17, zweite Nacharbeit: Textprüfung der Notiz unabhängig vom Wortlaut der ICD-Bezeichnungen)
 - Akzeptanz: jede Fehlerart im Gold markiert; `CASES_PER_HOUR` wirkt; Drosselung bei Backpressure.
 - Dateien: `src/agents/fallstrom/gen_abrechnung.py`, `src/agents/prompts/gen-abrechnung.v1.md` (unverändert),
-  `tests/fallstrom/test_gen_abrechnung.py` (50 Tests), `tests/fallstrom/test_takt.py` (28 Tests). Kein eigenes
+  `tests/fallstrom/test_gen_abrechnung.py` (51 Tests), `tests/fallstrom/test_takt.py` (28 Tests). Kein eigenes
   `rate.py` (E16): Takt und Drosselung der Basis sind nur getestet, nicht geändert.
 - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
-  → `All checks passed!` · `89 files already formatted` · `638 passed in 21.04s` (Stand main: 631).
+  → `All checks passed!` · `90 files already formatted` · `755 passed, 1 skipped in 50.79s` (übersprungen:
+  `tests/nachpruefung/test_b02_nach_befunde.py:337`, braucht echtes Redis; nicht meine Datei).
   Dieselbe Suite gegen echtes Redis 7: `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
-  → `638 passed in 24.53s`.
+  → `755 passed, 1 xfailed in 58.88s` (der xfail liegt nicht in meinen Dateien; nur im Compose-Projekt des Worktrees, danach `down`).
 - Verteilung der Fallnummern 1–600: `docker compose --profile test run --rm --no-deps -T test python -m src.agents.fallstrom.gen_abrechnung 600`
   → 367 fehlerfrei, 194 mit einem, 39 mit zwei Fehlern; ausschluss 55, doppelabrechnung 56, alter 24,
-  geschlecht 30, diagnose_fehlt 52, unbekannte_ziffer 55. Der Test `test_600_faelle_fehlerarten_anteile_und_soll`
+  geschlecht 30, diagnose_fehlt 52, unbekannte_ziffer 55 (nach der Neufassung der ICD-Bezeichnungen durch B03
+  neu gelaufen: unverändert, die Bezeichnungen gehen nicht in die Fallbildung ein). Der Test `test_600_faelle_fehlerarten_anteile_und_soll`
   prüft, dass diese Auszählung dieselbe ist wie über `build`, und sichert die Bereiche (52–68 % fehlerfrei, je Art ≥ 10).
 - Läuft (per Test belegt, Mock-Modus):
   - Regeldaten: `VORLAEUFIG_WISSEN` ist entfernt. `wissen()` liest fachrichtung, standort, standort_fachrichtung,
@@ -705,6 +707,33 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     lesbar; Leistungsdaten im Quartal der simulierten Uhr; Modell bekommt nur Fakten, nie das Soll; ungeeigneter
     Text → Bausteintext und Marker `freitext:ersatz`; `LLMUnavailable` → kein Fall, kein Gold, später dieselbe Nummer.
   - Basis (Takt, Backpressure, Absturzfälle, Gold): alle Tests grün, siehe nächster Punkt.
+- Zweite Nacharbeit (2026-12-17), Anlass: B03 hat alle 55 ICD-Bezeichnungen neu formuliert, jede beginnt mit
+  „Beispiel: “. Ursache der zwei roten Fälle selbst nachgesehen: Das „erste Wort“ jeder Bezeichnung war dadurch
+  „beispiel:“, und „Asthma“/„Akne“ stehen in keiner Bezeichnung mehr; die Prüfung konnte fremde Diagnosen nur noch
+  am Code oder an der ganzen Bezeichnung erkennen.
+  - `notiz_geeignet` erkennt eine fremde Diagnose jetzt am ICD-Code, an der ganzen Bezeichnung (ohne „Beispiel:“)
+    oder an einem Kennwort: jedes Wort der Bezeichnung ab sechs Buchstaben, das in weniger als drei Bezeichnungen
+    vorkommt (`kennwoerter()`, aus der Wissensbasis berechnet; 172 Kennwörter für 55 Codes). Hat ein Code kein
+    solches Wort, gelten seine Wörter ab vier Buchstaben (heute nur N20.0: „stein“, „niere“). Wörter, die auch zur
+    Diagnose des Falls gehören, zählen nicht. Verglichen wird das ganze Wort bis auf eine Endung von zwei Buchstaben.
+    Das ist strenger als vorher (jedes Kennwort statt nur des ersten Worts), nicht schwächer.
+  - Tests ohne wörtliche Bezeichnungen: Für alle 55 × 54 Paare (Diagnose des Falls, fremde Diagnose) wird die fremde
+    Bezeichnung mit und ohne Vorsilbe und jedes ihrer Kennwörter erkannt; jede eigene Bezeichnung und ihre Kennwörter
+    sind erlaubt; jeder Code hat mindestens ein Kennwort. Die zwei festen Sätze mit „Asthma“ und „Akne“ sind
+    entfernt, weil diese Wörter in der Wissensbasis nicht mehr vorkommen (siehe Grenze unten).
+  - Eigene Bezeichnungstexte: Im Modul, im Mock-Handler und in der Prompt-Datei stehen keine (Suche nach
+    „Bluthochdruck“, „Asthma“, „Akne“, „Beispiel:“ ohne Treffer außer der Vorsilbe selbst). Der einzige feste Text
+    stand in meinem Test („Bluthochdruck ohne nähere Angabe“) und ist entfernt. Notiz und Mock lesen die Bezeichnung
+    aus `wissen().icd`; die Vorsilbe „Beispiel:“ wird für den Freitext abgeschnitten (`_kern`), damit sie nicht in
+    jeder Notiz steht. Über 600 Fälle: alle 600 Bausteintexte bestehen die Prüfung, keiner enthält „Beispiel:“
+    (einmaliges Skript im Container, kein Test im Repo außer den Ersatz- und Mock-Tests).
+  - **Grenze, offen gemeldet:** Die Prüfung kennt nur Wörter der Wissensbasis. Seit die Bezeichnungen umschrieben
+    sind („anfallsweise Atemnot durch verengte Bronchien“ statt eines Krankheitsnamens), erkennt sie eine fremde
+    Diagnose **nicht mehr**, wenn der Text den geläufigen Namen nennt („Asthma“, „Akne“, „Heuschnupfen“). Erkannt
+    wird nur, was die Umschreibung, ein Kennwort daraus oder den Code verwendet. Festgehalten in
+    `test_grenze_krankheitswort_ausserhalb_der_wissensbasis_wird_nicht_erkannt`. Abhilfe wäre eine Liste geläufiger
+    Namen je Code in der Wissensbasis (Sache von B03/Lead, siehe Wunsch B12-9); eine eigene Liste im Modul wäre
+    wieder ein eigener Bezeichnungstext.
 - Tests des Leads in `test_takt.py` nachgesehen (M1–M3 behoben, xfail entfernt, Absturztest auf `eval`):
   - Sie belegen weiter, was gemeint war. Der Absturztest zwischen Fallanlage und Zähler trifft mit `eval` genau
     die Stelle, an der der Zähler jetzt gesetzt wird.
@@ -719,9 +748,10 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 - Ungeprüft:
   - Live-Modus: kein API-Key, kein einziger echter Modellaufruf. Ob das Modell brauchbare Notizen liefert und wie
     oft `freitext:ersatz` greift, ist offen. Die Textprüfung ist grob (Wortliste, Muster für Ziffern/ICD/Anrede,
-    fremde Diagnosen über Code, ganze Bezeichnung oder deren erstes Wort ab sechs Buchstaben). Sie wird echte
-    Texte eher zu oft verwerfen (z. B. bei „Beschwerden“, „Schmerzen“) und erkennt einen frei erfundenen Befund
-    ohne Code oder einen Namen ohne Anrede nicht.
+    fremde Diagnosen über Code, ganze Bezeichnung oder Kennwörter daraus). Sie wird echte Texte eher zu oft
+    verwerfen, weil Kennwörter auch Alltagswörter sind (z. B. „Belastung“, „Verlauf“, „Auslöser“, sofern sie nicht
+    zur Diagnose des Falls gehören), und erkennt einen frei erfundenen Befund ohne Code, einen geläufigen
+    Krankheitsnamen außerhalb der Wissensbasis oder einen Namen ohne Anrede nicht.
   - Zusammenspiel mit den Abrechnungsagenten der Phase 3.
   - Lauf im Compose-Netz (`make mock`): nicht gestartet (nur der Lead).
 - Annahmen und Grenzen (stehen auch im Kopf von `gen_abrechnung.py`):
@@ -746,6 +776,8 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - 2026-12-17 · B12-8 · Wird die Wissensbasis geändert, bitte `python -m src.agents.fallstrom.gen_abrechnung 600`
     und die 600er-Tests neu laufen lassen: Die Handbeispiele in `test_gen_abrechnung.py` nennen echte Ziffern
     (z. B. 90010, 90020, 91011, 96000, 97010) und die Verteilung der Fehlerarten hängt an den Daten.
+  - 2026-12-17 · B12-9 · Wenn fremde Diagnosen im Freitext auch am geläufigen Namen erkannt werden sollen, bräuchte
+    `icd` ein Feld mit Stichwörtern je Code (selbst formuliert). Ohne das bleibt die oben genannte Grenze.
 
 ### T30 Prüfung Fallstrom
 - Besitzer: B13 · Abhängig von: T27–T29 · Status: offen
