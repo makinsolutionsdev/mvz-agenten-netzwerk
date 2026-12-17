@@ -444,6 +444,79 @@ async def test_gesenkte_rate_wirkt_im_bucket(welt):
     assert welt.pausen == pytest.approx([1 / 2.5])  # Wartezeit folgt der gesenkten Rate, nicht 1/5
 
 
+# -- Unsinn in Redis (B09-8, B09-4) ------------------------------------------------------------
+async def test_treffer_mit_zeitstempel_in_der_zukunft_macht_den_regler_nicht_blind(welt):
+    ctx, redis = welt.ctx, welt.redis
+    agent = regler(ctx)
+    await agent.tick()
+    await redis.set("rl:backoff_until", repr(T0 + 86400))  # Unsinn: Backoff bis morgen ...
+    await redis.lpush("rl:hits", json.dumps({"ts": T0 + 86400, "model": "x", "status": 429}))
+    for _ in range(3):
+        await agent.tick()
+    assert await rate(ctx) == 2.5 and len(await meldungen(ctx)) == 1  # zählt einmal, als Treffer von jetzt
+    state = json.loads(await redis.get(KEY_STATE))
+    assert state["letzter_treffer_ts"] <= T0 and state["episode_bis"] <= T0 + 1  # nichts aus der Zukunft
+
+    await redis.delete("rl:backoff_until")  # ... wird von Hand behoben
+    welt.uhr.vor(10)
+    await ctx.limits.report_rate_limit("m", 429, 20.0)  # echter neuer Treffer
+    for _ in range(3):
+        await regler(ctx).tick()
+    assert await rate(ctx) == 1.25
+    assert [a["rate_neu"] for a in await meldungen(ctx)] == [2.5, 1.25]
+
+    welt.uhr.t = T0 + 86400 + 1  # die Uhr erreicht den Zeitstempel: der alte Eintrag zählt nicht erneut
+    vorher = await rate(ctx)
+    await regler(ctx).tick()
+    assert await rate(ctx) >= vorher and len(await meldungen(ctx)) == 2
+
+
+async def test_gemerkter_stand_aus_der_zukunft_wird_nicht_geglaubt(welt):
+    """Ein Stand, den eine frühere Version oder eine zurückgestellte Uhr hinterlassen hat."""
+    ctx, redis = welt.ctx, welt.redis
+    await redis.set(
+        KEY_STATE,
+        json.dumps({"letzter_treffer_ts": T0 + 86400, "episode_bis": T0 + 86400, "letzte_aenderung_ts": T0}),
+    )
+    welt.uhr.vor(10)
+    await ctx.limits.report_rate_limit("m", 429, 20.0)
+    await regler(ctx).tick()
+    assert await rate(ctx) == 2.5 and len(await meldungen(ctx)) == 1
+
+
+@pytest.mark.parametrize("burst", ["100000", "inf", "1e308", "100.5"])
+async def test_unsinnig_grosser_burst_wird_auf_die_vorgabe_gesetzt(welt, burst):
+    ctx, redis = welt.ctx, welt.redis
+    await redis.hset("rl:config", mapping={"rate": "100000", "burst": burst})
+    await regler(ctx).tick()
+    assert await ctx.limits.rate_config() == (RATE_MAX, DEFAULT_BURST)
+    assert (await stand(redis))["burst"] == DEFAULT_BURST
+    durch = 0
+    for _ in range(300):  # alle im selben Augenblick
+        try:
+            durch += await ctx.limits.take_token() == 0
+        except RateLimited:
+            pass
+    assert durch <= DEFAULT_BURST
+    assert await meldungen(ctx) == []
+
+
+@pytest.mark.parametrize("burst", ["1", "7", "100", "0", "-3", "unsinn", "nan"])
+async def test_gueltiger_oder_zu_kleiner_burst_bleibt_unberuehrt(welt, burst):
+    """Gültige Werte gehören dem Betreiber. Zu kleine oder unlesbare wertet der Kern schon streng
+    (1 bzw. Vorgabe); sie anzuheben wäre Lockern."""
+    ctx, redis = welt.ctx, welt.redis
+    await redis.hset("rl:config", "burst", burst)
+    vorher = (await ctx.limits.rate_config())[1]
+    agent = regler(ctx)
+    await ctx.limits.report_rate_limit("m", 429, 1.0)
+    for _ in range(40):
+        welt.uhr.vor(1)
+        await agent.tick()
+    assert await redis.hget("rl:config", "burst") == burst
+    assert (await ctx.limits.rate_config())[1] == vorher
+
+
 # -- Der Agent in seiner echten Schleife -------------------------------------------------------
 async def test_agent_laeuft_in_der_schleife_und_meldet(settings, redis):
     uhr = Uhr(T0)

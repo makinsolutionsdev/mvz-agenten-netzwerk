@@ -381,49 +381,43 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
 Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.json` ab (Hinweis B03) → Auftrag an B13, das zu prüfen.
 
 ### T24 Kosten-Wächter und Rate-Limiter
-- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: in Prüfung (2026-12-17, wartet auf B09)
+- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: Nacharbeit nach B09 erledigt (2026-12-17), Nachprüfung offen
 - Akzeptanz: 80 % → Drosselung, 100 % → LLM-Stopp, beides per Test an der Grenze; Token-Bucket; Backoff bei 429/529.
-- Dateien: `src/agents/betrieb/kosten_waechter.py`, `src/agents/betrieb/rate_limiter.py`, `tests/betrieb/test_kosten_waechter.py` (25 Tests, davon 1 erwarteter Fehlschlag), `tests/betrieb/test_rate_limiter.py` (19), `tests/betrieb/test_breaker_konfigfehler.py` (12). Kern, Registry und `conftest.py` unverändert.
-- Nachweis (beide aus dem Worktree, 2026-12-17; Ausgangsstand 115 bestanden, dazu 55 neue plus 1 erwarteter Fehlschlag):
-  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"` → `All checks passed!` · `55 files already formatted` · `170 passed, 1 xfailed in 8.61s`
-  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q` → `170 passed, 1 xfailed in 7.73s`
-  - `tests/betrieb` zusätzlich 5-mal (fakeredis) und 3-mal (echtes Redis) hintereinander: jedes Mal `55 passed, 1 xfailed`.
-- **Läuft (per Test belegt):**
-  - Grenzen über `ctx.llm.call` im Mock: knapp unter 80 % normal ohne Pause; ab genau 80 % Drosselung, die angewandte Pause ist die vom Regler gesetzte `budget:delay`; knapp unter 100 % geht der Aufruf, wenn die Reservierung hineinpasst, sonst `BudgetStopped` ohne Handler-Aufruf; ab 100 % `BudgetStopped`, kein Aufruf, Kosteneintrag 0, Zähler nicht über Budget.
-  - kosten-waechter: `ops:budget` mit genau den sechs Vertragsfeldern; `budget:delay` steigt von 1 s (80 %) linear auf 5 s (100 %), nie unter `MIN_THROTTLE_S`, nie über ein Viertel des Schritt-Timeouts; `ops.alert` `budget-drossel`/`budget-stopp`/`budget-normal` genau einmal je Wechsel, auch über Neustarts (Stand in `ops:budget:gemeldet`, Meldung und Stand in einer Redis-Transaktion).
-  - Abgleich A07: beim Start (`setup`) und alle 60 s; Summe aus `llm_calls` nur für den echten UTC-Tag (Tagesgrenzen getestet); nur nach oben; Zähler über dem Log (laufende Reservierung) bleibt; unlesbarer oder negativer Zähler wird nicht angefasst und als `stopp` gemeldet. Gegenprobe im Test: ohne Abgleich drosselt der Kern nach Redis-Verlust nicht.
-  - Token-Bucket über `llm.call`: Burst, Wartezeit auf Vorschuss, Ablehnung über `MAX_WAIT_S` ohne Token-Abzug, Nachfüllen bis zum Burst.
-  - Backoff: nach 429 (Mock-Chaos-Schalter und Live-Pfad mit Attrappe) und 529 (Live-Pfad mit Attrappe) kein Aufruf bis `rl:backoff_until`, genau am Ende wieder; `retry-after` aus dem Header bzw. Vorgabe 20 s/30 s; Reservierung wird freigegeben.
-  - rate-limiter: halbiert `rl:config.rate` je neuem Backoff (nie unter 0,5), hebt nach je 30 s ohne Treffer und ohne laufendes Backoff um 0,5 (nie über 5), kappt vorgefundene Werte über 5 sofort; `ops.alert` `rate-backoff` genau einmal je Backoff, auch über Neustarts; Nachzügler im selben Fenster senken und melden nicht erneut; `ops:rate` mit genau den fünf Vertragsfeldern.
-  - Fail-closed ohne Agenten: Drosselung (Kern-Vorgabe 2 s, Nullwert wird zu 0,2 s), Stopp, Bucket und Backoff greifen, ohne dass je ein Regler lief, und gelten nach dessen Ausfall weiter.
-  - Beide Agenten in der echten Schleife (`run()`), ohne `tick`-Fehler; Registry lädt sie statt der Stubs.
-  - B02-15: 401, 403 und 404 werden vom Circuit Breaker gezählt (je einzeln, gemischt, Öffnen nach 5 in Folge, Zurücksetzen durch Erfolg, Halb-offen öffnet nach einem Fehler sofort wieder; 400 zählt nicht). **Der Kern verhält sich wie in STAND.md behauptet, B02-15 kann geschlossen werden.**
-- **Läuft nicht:** `test_kern_abrechnung_ueber_mitternacht_darf_den_neuen_tag_nicht_sperren` ist ein erwarteter Fehlschlag (`xfail`, strikt) und belegt Kern-Befund B07-K1 unten. Sonst nichts bekannt.
+- Dateien: `src/agents/betrieb/kosten_waechter.py`, `src/agents/betrieb/rate_limiter.py`, `tests/betrieb/test_kosten_waechter.py`, `tests/betrieb/test_rate_limiter.py`, `tests/betrieb/test_breaker_konfigfehler.py` (zusammen 81 Tests, kein erwarteter Fehlschlag mehr). Kern, Registry, `conftest.py` und die Prüfer-Dateien unverändert.
+- Nachweis (aus dem Worktree nach `git merge main`, 2026-12-17). Die Zahlen des ersten Stands („170 passed, 1 xfailed“, „55 passed“) gelten nicht mehr: Die Suite ist seit dem Zusammenführen größer, und der frühere `xfail` zu B07-K1 ist entfallen, weil der Lead den Kern behoben hat.
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"` → `All checks passed!` · `90 files already formatted` · `798 passed, 2 skipped in 57.02s`
+  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q` → `798 passed, 1 skipped, 1 xfailed in 66.90s` (der `xfail` ist `tests/nachpruefung/...::test_n6_...`, B02-N6, nicht T24; der Skip ist `tests/dashboard/test_api.py:1003`)
+  - Die drei eigenen Testdateien dreimal hintereinander gegen echtes Redis: jedes Mal `81 passed`.
+  - Prüfertests B09: `sh docs/pruefung/phase2/b09/lauf.sh fake --runxfail -k regler` → `10 failed, 39 passed, 95 deselected`. Die sechs im Auftrag genannten Tests einzeln (`lauf.sh real --runxfail -k ...`): `1 failed, 5 passed`. Aufschlüsselung unter „Läuft nicht“.
+  - Mutation M10: `sh docs/pruefung/phase2/b09/lauf.sh mutationen M10 M11` → `M10 bemerkt` durch `test_write_with_event_schreibt_nur_wenn_der_gelesene_stand_noch_gilt`; M11 ist nicht mehr anwendbar (die Stelle gibt es nicht mehr).
+- Nacharbeit nach B09 (was geändert wurde):
+  - **B09-3** Abgleich: ein Verfahren statt zwei. Ziel ist Log-Summe des UTC-Tages plus offene Reservierungen aus `budget:reserviert:<tag>`; liegt der Zähler darunter, wird er genau darauf angehoben. Nie addieren, nie senken; ein zweiter Abgleich ändert nichts. Unsinn im Reservierungsschlüssel zählt als 0.
+  - **B09-7** Stufe und Meldungen beruhen auf dem Verbrauch (Zähler minus offene Reservierungen). Der Kern drosselt und stoppt weiter nach dem vollen Zähler; diese Sicht steht in `ops:budget:kern` (`zaehler_usd`, `reserviert_usd`, `share`, `level`, `ts`). Weicht `level` dort von `ops:budget.level` ab, hält der Kern gerade strenger zurück, als der Verbrauch allein verlangt. `budget:delay` folgt dem vollen Zähler.
+  - **B09-6** `budget:delay` liegt nie unter 2,0 s (Vorgabe des Kerns ohne Regler): 2 s bis 80 %, linear bis 5 s bei 100 %. Das Viertel des Schritt-Timeouts gilt nur noch oberhalb von 2 s; die Vorgabe des Kerns geht vor.
+  - **B09-8** Treffer mit Zeitstempel in der Zukunft zählen einmal als Treffer von jetzt und werden am Abdruck ihres Inhalts wiedererkannt; ihr Zeitstempel geht nicht in den Stand ein. Das Fensterende rechnet der Regler aus den Treffern selbst (Zeit plus `retry_after`, wie der Kern). Ein gemerkter Stand, der nicht möglich ist (letzter Treffer nach der eigenen Uhr, Fensterende nach `rl:backoff_until`), wird verworfen.
+  - **B09-4** (Teil B07) Ein `burst` über 100 (auch `inf`) wird auf die Vorgabe 10 gesetzt. Gültige Werte (1 bis 100) bleiben; zu kleine oder unlesbare lässt der Regler stehen, weil der Kern sie schon streng wertet und Anheben Lockern wäre.
+  - **B09-18** Der Mitternachtstest läuft jetzt über `llm.call` (Uhr springt während des Aufrufs) und prüft den Zähler des alten Tages, den aufgelösten Reservierungsschlüssel und den unberührten neuen Tag.
+  - **M10** Drei Tests: `write_with_event` mit veraltetem Stand, zweite Instanz mit veraltet gelesenem Stand, vier gleichzeitige Instanzen.
+- **Läuft (per Test belegt, eigene Suite):** Grenzen 80 %/100 % über `ctx.llm.call` im Mock einschließlich Regel B02-N5; `ops:budget` mit genau den sechs Vertragsfeldern; genau eine Meldung je Stufenwechsel über Neustarts und bei gleichzeitigen Instanzen; Haltezeit 30 s für Entwarnungen; Abgleich beim Start und alle 60 s, nur UTC-Tag, nur nach oben; unlesbarer Zähler bleibt `stopp`; Token-Bucket; Backoff nach 429/529; Regler senkt und hebt (0,5 bis 5/s), eine Meldung je Backoff; Fail-closed ohne Agenten; beide Agenten in `run()`; Breaker zählt 401/403/404 (B02-15).
+- **Läuft nicht (Prüfertests, nicht von mir änderbar):**
+  - `test_b09_regler.py::test_erster_abgleich_des_tages_verdoppelt_einen_intakten_zaehler_nicht` scheitert nur an Zeile 323: `assert stand["verfahren"] == "log-plus-zaehler"`. Das Verfahren dieses Namens gibt es nicht mehr; das Feld heißt jetzt wahrheitsgemäß `log-plus-reserviert`. Die Eigenschaft selbst (3,01 statt 6,01, Stufe `normal`) hält und ist in `tests/betrieb/test_kosten_waechter.py::test_erster_abgleich_des_tages_addiert_nicht_auf_einen_intakten_zaehler` belegt. Ich habe den alten Namen nicht stehen lassen, nur damit der Test grün wird.
+  - `test_b09_regler.py::test_auf_log_verfahren_verliert_eine_laufende_reservierung_nur_vorübergehend` (bisher grün, beschreibend) hält die behobene Schwäche fest: Er erwartet 3,0, es sind jetzt 3,2, weil die laufende Reservierung im Zähler bleibt. Gegenstück: `test_abgleich_ziel_ist_log_plus_offene_reservierungen`.
+  - Die übrigen 8 roten Prüfertests (`budget:delay` ohne Obergrenze, `rl:config` zu groß) betreffen den Kern (B09-4, B09-5), nicht T24.
 - **Ungeprüft:**
-  - Kein Lauf im Compose-Netz (`make mock`/`make up` startet nur der Lead): Zusammenspiel mit 40 Agenten über Prozessgrenzen und der Abgleich nach einem echten Redis-Neustart sind nur im Test nachgestellt.
-  - Kein Aufruf gegen die echte API: 429/529/401/403/404 kommen von einer Attrappe, die die Fehlerklassen des SDK wirft (A03 bleibt offen).
-  - Mehrere Replikate desselben Betriebsagenten: Die Transaktion mit `WATCH` ist dafür ausgelegt, es gibt aber keinen Test mit zwei gleichzeitigen Instanzen.
-  - Die Regelwerte (Takt 1 s, Abgleich 60 s, Haltezeit 30 s, Verzögerung 1–5 s, Halbieren, +0,5 je 30 s) sind gesetzt, nicht gemessen.
-- Entscheidungen im eigenen Ordner (bitte prüfen, B09):
-  - Meldungen gehen per `XADD` in derselben Form wie `Bus.publish` auf `stream:events`, aber in einer Transaktion mit dem gemerkten Stand, nicht über `ctx.emit`. Nur so ist „genau eine Meldung je Wechsel“ auch bei einem Absturz zwischen Meldung und Merken haltbar.
-  - Entwarnung (`budget-normal` bzw. Rückstufung) wird erst gemeldet, wenn die niedrigere Stufe 30 s bestand; Verschärfung sofort. Grund: Reservierungen heben den Zähler an der Grenze kurz an und geben ihn wieder frei. `ops:budget.level` zeigt immer sofort die echte Stufe.
-  - Abgleich: Gab es für den Tag noch keinen Abgleich in Redis (erster des Tages oder Redis leer), wird die Log-Summe zum Zähler addiert (ein Rest im Zähler kann eine Reservierung nach dem Verlust sein); sonst wird genau auf die Log-Summe angehoben. Das erste kann um die seit dem Verlust schon abgerechneten Kosten zu hoch liegen, nie zu niedrig.
-  - Zusätzliche Schlüssel: `ops:budget:gemeldet`, `ops:budget:abgleich`, `ops:rate:stand`. `rate_limiter.py` importiert vier Hilfen aus `kosten_waechter.py` (kein dritter Dateiname im Auftrag).
-  - Tests holen die Fehlerklassen des SDK über `importlib` (nur für die Attrappe). Das Image bringt als HTTP-Bibliothek des SDK `httpx2` mit, nicht `httpx`.
+  - Kein Lauf im Compose-Netz, kein echter Redis-Neustart, keine Replikate über Prozessgrenzen (gleichzeitige Instanzen nur in einem Prozess), kein Aufruf gegen die echte API.
+  - Die Obergrenzen, die der Lead im Kern setzen will (rate ≤ 50/s, burst ≤ 100, `budget:delay` ≤ 60 s), lagen beim Bauen noch nicht im Kern vor. Die Regler bleiben darunter (rate ≤ 5, burst-Korrektur ab > 100, delay ≤ 5 s), geprüft ist das nur gegen meine eigenen Konstanten.
+  - Mutationsprobe nur für M10 wiederholt, nicht alle 25.
+  - Die Regelwerte (Takt 1 s, Abgleich 60 s, Haltezeit 30 s, Verzögerung 2–5 s, Halbieren, +0,5 je 30 s, Toleranz 5 s für Zeitstempel) sind gesetzt, nicht gemessen.
 - Annahmen (B07):
-  - A07 ist für die Fälle im Test geschlossen; offen bleibt das Fenster von bis zu 60 s zwischen einem Redis-Verlust im laufenden Betrieb und dem nächsten Abgleich. In diesem Fenster zählt der Kern von 0.
-  - Eine Zeile in `llm_calls` trägt den Zeitpunkt des Schreibens, nicht der Buchung. Ein Aufruf über Mitternacht UTC zählt im Log zum neuen Tag.
-  - Mock-Kosten sind simuliert, werden aber wie echte gebucht; der Abgleich summiert deshalb alle Zeilen unabhängig vom Modus.
-- Befunde am Kern (nicht geändert):
-  - **B07-K1** (per Test belegt): `Limits.settle` bucht die Differenz auf den Schlüssel des aktuellen Tages. Reserviert ein Aufruf vor Mitternacht UTC und rechnet danach ab, wird der Zähler des neuen Tages negativ; `spent()` wertet das als ausgeschöpft → LLM-Stopp ohne Kosten, bis jemand den Schlüssel korrigiert. Der Kosten-Wächter hebt diese Sperre bewusst nicht auf (er lockert nichts), meldet sie aber als `budget-stopp` mit `grund`.
-  - **B07-K2** (nur gelesen, kein Test): Im Zustand halb offen setzt `breaker_check` den Schlüssel `cb:<modell>:probe`. Scheitert der Aufruf danach an Budget, Rate oder 429/529, ruft niemand `breaker_success`/`breaker_failure`; der Probe-Platz bleibt bis zum Ablauf (30 s) belegt und verzögert die Erholung.
-  - Hinweis, kein Mangel: Drossel-Pause und Token-Wartezeit laufen innerhalb des Schritt-Timeouts des Agenten. Ein von Hand sehr hoch gesetztes `budget:delay` würde Schritte in die Zeitüberschreitung treiben; der Regler bleibt deshalb unter einem Viertel des Timeouts.
+  - `budget:reserviert:<tag>` enthält genau die offenen Reservierungen. Bleibt eine Reservierung nach einem harten Prozessende hängen (B02-N6, offen), steht sie im Zähler und bis zu 15 min im Reservierungsschlüssel; danach zählt sie als Verbrauch. Die Anzeige wird dadurch höher, nie niedriger.
+  - Solange der Reservierungsschlüssel von Hand zu hoch gesetzt ist, zeigt `ops:budget` eine zu niedrige Stufe; der Kern stoppt trotzdem nach dem vollen Zähler, und `ops:budget:kern` zeigt das.
+  - Eine Zeile in `llm_calls` trägt den Zeitpunkt des Schreibens. Ein Aufruf über Mitternacht UTC steht im Log im neuen Tag, gebucht ist er im alten; der Abgleich hebt den neuen Tag dann um diesen einen Aufruf an (zu hoch, nie zu niedrig).
+  - Fenster von bis zu 60 s zwischen einem Redis-Verlust im Betrieb und dem nächsten Abgleich (A07) bleibt.
 - Wünsche an den Lead (2026-12-17, B07):
-  - B07-K1 in `src/core/limits.py` beheben (z. B. Tagesschlüssel bei der Reservierung merken und beim Abrechnen denselben verwenden); danach schlägt der strikte `xfail`-Test an und die Markierung kann weg.
-  - Entscheiden, ob der Kosten-Wächter einen negativen Zähler aus `llm_calls` heilen darf. Bisher nein.
-  - Eigener `art`-Wert für eine Korrektur des Zählers (Vorschlag `budget-abgleich`)? Der Vertrag nennt nur drei Werte; die Korrektur steht deshalb bisher nur im Log und in `ops:budget:abgleich`.
-  - Vertrag Abschnitt 3 um die drei zusätzlichen Schlüssel ergänzen, falls das Dashboard sie zeigen soll.
-  - `httpx2` ist nur indirekt über das SDK im Image; wenn Tests die Fehlerklassen brauchen, wäre eine gemeinsame Attrappe in `tests/conftest.py` sinnvoll (liegt jetzt doppelt in zwei Testdateien).
+  - Prüfertest Zeile 323 und den beschreibenden „auf-log“-Test an das neue Verfahren anpassen oder streichen (Prüfer-Ordner, nicht meiner).
+  - Vertrag Abschnitt 3 um `ops:budget:kern` ergänzen, wenn das Dashboard beide Sichten zeigen soll (sonst wirkt „normal“ bei gleichzeitigem Stopp des Kerns widersprüchlich).
+  - Sobald die Obergrenzen im Kern als Konstanten stehen: `DELAY_KERN_S`, `DELAY_KERN_MAX_S` und `BURST_KERN_MAX` in den Reglern durch Importe ersetzen (stehen jetzt als eigene Konstanten mit Kommentar).
+  - Weiter offen aus dem ersten Stand: eigener `art`-Wert für eine Zählerkorrektur (`budget-abgleich`)? Gemeinsame API-Attrappe in `tests/conftest.py`?
 
 ### T25 Watchdog-Ausbau, Audit-Logger, Backpressure
 - Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: in Prüfung (2026-12-17)
