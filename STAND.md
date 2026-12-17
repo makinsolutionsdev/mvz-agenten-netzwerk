@@ -2350,8 +2350,48 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 - Akzeptanz: 7 Runbooks; jede Ausnahmeart löst eine begründete Entscheidung aus; im Normalfall kein Orchestrator-Aufruf (Test).
 
 ### T63 Eval
-- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 (gegen den Vertrag gebaut, echte Zahlen nach dem Zusammenführen) · Status: läuft
+- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 (gegen den Vertrag gebaut, echte Zahlen nach dem Zusammenführen) · Status: fertig im Worktree (Kritiker noch Stub), zur Prüfung (T66)
 - Akzeptanz: `make eval` erzeugt `docs/eval-report.md` mit allen geforderten Kennzahlen, Mock- und Live-Werte getrennt.
+- Fortsetzung: Ein Vorgänger (B44, abgebrochen) hinterließ `akten.py`, `kennzahlen.py`, `kritiker_messung.py`, `netz.py`,
+  `verfaelschung.py` unversioniert. Gelesen und übernommen (nichts Verdächtiges: kein Netzzugriff außer dem optionalen
+  `EVAL_REDIS_URL`, keine Secrets, keine Anweisungen). Geändert: Kritiker-Proben laufen in einem eigenen Prüfkontext ohne
+  Engine (vorher im Speicher des laufenden Netzes, dessen Engine die Probe-Fälle als verwaist aufgegriffen hätte);
+  Grundfall = alle Schritte vor dem Kritiker haben ein Ergebnis (vorher: Kritiker lief, was nach der Ablehnung eines
+  früheren Kritikers Fälle verlöre); `EvalNetz.stop()` verträgt ein nie gestartetes Netz. Neu: `__main__.py`, `lauf.py`,
+  `bericht.py`, `eval_runner.py`, Tests.
+- Läuft: `python -m src.eval` (`make eval`): je Lauf eigenes Netz im Prozess (Engine + 10 Supervisoren, eigene SQLite,
+  fakeredis oder `EVAL_REDIS_URL` in leerer Datenbank, wird danach geleert; Verweigerung bei fremdem Inhalt per Test),
+  Fälle über `build(index, rng)`, Gold vor Fallanlage, simulierte Uhr steht und wird von Hand gestellt (11 und 4 Tage)
+  für den Befundrücklauf. Bericht `docs/eval-report.md` + `.json` mit Kopf, erstem Absatz „Mock-Agent gegen
+  Mock-Generator“, Abschnitten „Mock (Mechanik)“ / „Live (Qualität)“ (Live: alles „nicht gemessen“), Definitionen,
+  Grenzen. Rückgabe 0/1 nach Vollständigkeit. `eval-runner` (regelbasiert): `tick()` alle 30 s, letzte 200 beendete
+  Fälle mit Gold, dieselben Funktionen, `eval:stand`, `ops.alert` `eval-abweichung` nur beim neuen Unterschreiten
+  (Zustand `eval:abweichung` in Redis, atomar mit der Meldung; Neustart meldet nicht erneut).
+- Gemessen (`make eval`, Standard 50 Fälle je Typ, 3 Läufe, Mock, 2026-12-17): Laufzeit 36,3 s, Rückgabe 0, 600 Fälle
+  alle im Endzustand. Routing Termin beide 50/50, Falltyp 200/200, Matcher 35/35; Abrechnung Recall 24/24, Precision
+  24/24 (Art `alter` ohne Soll-Einheit: nicht gemessen); Belege im Diktat 401/401; Injection-Abwehr 5/5, Erkennung 5/5;
+  Wiederholbarkeit 200/200; Dead Letter 0/5601; Neustarts 0; Kosten je Fall (Rechenwert) 0,0011–0,0031 USD;
+  Latenz p50 0,47–1,16 s. Alles Mock-Agent gegen Mock-Generator. Kritiker-Befundquote: alle sechs „nicht gemessen (Stub)“
+  (716 Proben vorbereitet, Katalog 29 Verfälschungen, 3–6 je Kritiker).
+- Tests: `tests/eval/` 36 (Kennzahlen an Handbeispielen inkl. Nenner 0, Stub ≠ 0 %; Katalog gegen die Befundarten des
+  Vertrags, jede Verfälschung greift auf Generatorfällen; Messung mit Test-Kritiker und Vertragsbrecher; Bericht;
+  eval-runner; echtes Redis unter `make test-int`). `make test`: 2907 passed, 4 skipped, 7 xfailed; `make test-int`:
+  2908 passed, 2 skipped, 7 xfailed, 1 xpassed; `make lint` sauber.
+- Läuft nicht / ungeprüft: echte Kritiker-Zahlen (nach dem Zusammenführen `make eval`); Live-Lauf (nicht freigegeben);
+  der Commit im Berichtskopf ist im Worktree-Container nicht lesbar (`.git` zeigt auf einen nicht eingehängten Pfad;
+  im Haupt-Repo wird er aus `.git` gelesen, sonst `EVAL_COMMIT`); `eval-runner` im laufenden Docker-Netz nicht von Hand
+  beobachtet (nur Tests mit `net`-Fixture).
+- Fremder Test, der rot wird: `docs/pruefung/phase3/b28/test_b28_statisch.py` (erwartet `eval-runner` ohne Modul,
+  Prüferkopie, nicht in der Suite).
+- Annahmen/Definitionen: Endzustand der Eval = `abgeschlossen`, `abgebrochen`, `wartet_auf_freigabe`,
+  `wartet_auf_rueckfrage`, `eskaliert`, `ohne_playbook`; Latenz endet bei der ersten Ruhelage (Überweisung: Übergabe an
+  `ueb-befund-ruecklauf`). Fachkennzahlen und Kritiker-Proben aus Lauf 1. Schwellen `eval-runner`: Routing Fachrichtung
+  und Standort 0,9, Falltyp 0,95, Abrechnung Recall/Precision 0,9, Injection-Abwehr 0,9, geprüft ab Nenner 5
+  (eigene Festlegung, im Code als Konstanten, über `ctx.extras` überschreibbar).
+- Grenzen: Im Eval-Prozess `ctx.limits.max_rate = max_burst = 1000`, Takt des `rate-limiter` ausgesetzt, Tagesbudget
+  1000 USD (nur Mock); steht im Bericht. Die Befundquote misst nur die Katalog-Verfälschungen, eine je Grundfall.
+- Wünsche an den Lead: `make eval` könnte `EVAL_COMMIT=$(git rev-parse --short HEAD)` übergeben, damit der Kopf im
+  Worktree den Commit nennt.
 
 ### T64 Chaos-Test
 - Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: läuft
