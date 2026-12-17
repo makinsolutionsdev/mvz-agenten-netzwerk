@@ -477,8 +477,83 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
     an (100000 Aufrufe/s), weil sie 600 Fälle am Stück bauen.
 
 ### T29 Generator Abrechnung, Fallrate
-- Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: offen
+- Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: in Prüfung (2026-12-17)
 - Akzeptanz: jede Fehlerart im Gold markiert; `CASES_PER_HOUR` wirkt; Drosselung bei Backpressure.
+- Dateien: `src/agents/fallstrom/gen_abrechnung.py`, `src/agents/prompts/gen-abrechnung.v1.md`,
+  `tests/fallstrom/test_gen_abrechnung.py` (43 Tests), `tests/fallstrom/test_takt.py` (25 Tests + 3 erwartete
+  Fehlschläge). Kein eigenes `rate.py` (E16): Takt und Drosselung der Basis sind nur getestet, nicht geändert.
+- Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+  → `All checks passed!` · `54 files already formatted` · `183 passed, 3 xfailed in 10.45s` (Ausgangsstand 115).
+  Dieselbe Suite gegen echtes Redis 7: `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
+  → `183 passed, 3 xfailed in 10.54s`.
+- Läuft (per Test belegt, Mock-Modus):
+  - Generator: Fall n bei zwei Läufen identisch bis auf `eingang_sim`; Fortsetzen nach Neustart; Gold lesbar und
+    passend zum gespeicherten Fall. Über 600 Fälle via `build`: alle sechs Fehlerarten kommen vor (Test verlangt je
+    mindestens 10), Anteil fehlerfrei im geprüften Bereich 52–68 %, Fälle mit zwei Fehlerarten vorhanden; zwei
+    getrennte Nachrechnungen (`pruefe_fall` im Modul, `_nachrechnen` im Test) finden in jedem Fall genau die im
+    Soll markierten Fehler; `korrekt_abrechenbar` = Ziffern ohne Beanstandung; Leistungsdaten im Quartal der
+    simulierten Uhr (auch 2027-Q4); Pseudonyme `SYN-P-ABR-<nummer>`; Diagnosen passen zur Person.
+  - Gemessene Verteilung der Nummern 1–600 (einmalige Auszählung mit einem Wegwerf-Skript über `_baue`, nicht im
+    Repo; die Bereiche oben sichert der Test): 355 fehlerfrei, 194 mit einem, 51 mit zwei Fehlern; alter 63,
+    unbekannte_ziffer 73, ausschluss 47, doppelabrechnung 46, diagnose_fehlt 42, geschlecht 25.
+  - Freitext: Das Modell bekommt nur die Fakten als Datenblock, nie das Soll. Text mit fremden Ziffern/Diagnosen,
+    Bewertungswörtern oder Anrede sowie ungültige Modellausgabe → Bausteintext und Marker `freitext:ersatz`;
+    `LLMUnavailable` → kein Fall, kein Gold, später dieselbe Nummer.
+  - Basis: Intervall = 3600 / (Rate/3); 30/h ergibt in einer gestellten Stunde 10 Fälle im Abstand von 360 s;
+    Rate 0 → nichts; Backpressure greift bei Rückstau = Schwelle (nicht bei Schwelle − 1), Zähler bleibt, nach
+    Abbau geht es mit der nächsten Nummer weiter; Absturz zwischen Gold und Fallanlage sowie zwischen Fallanlage
+    und Zähler → genau ein Fall, ein `case.created`, `read_gold` liefert einen Eintrag; paralleles Anhängen an Gold
+    (12 Schreiber × 60 Zeilen aus Threads) ergibt nur vollständige Zeilen.
+- Läuft nicht (Mängel der Basis, je ein streng erwarteter Fehlschlag in `tests/fallstrom/test_takt.py`):
+  - M1 `test_mangel_fehler_in_build_bremst_den_naechsten_versuch`: Wirft `build()` etwas anderes als
+    `LLMUnavailable`, bleibt `next_at` stehen; `tick()` versucht es bei jedem Tick (0,5 s) erneut. Im Live-Modus
+    wäre das je Versuch ein Modellaufruf. `gen-abrechnung` selbst fängt `LLMError` ab (Ersatztext), ist also nur
+    bei anderen Fehlern betroffen.
+  - M2 `test_mangel_takt_haelt_die_rate_auch_wenn_ticks_nicht_aufs_intervall_fallen`: `next_at = jetzt + Intervall`
+    statt „letzter Soll-Zeitpunkt + Intervall“; die Verspätung je Fall (bis ein Tick-Abstand) summiert sich. Im Test
+    bei 3600/h und Tick alle 0,4 s: 187 statt rund 199 Fälle in 10 Minuten. Bei 30/h rechnerisch höchstens 0,5 s
+    je 360 s; dort unkritisch.
+  - M3 `test_mangel_zwei_gleichzeitige_laeufe_ueberspringen_keine_nummer`: Zähler lesen und erhöhen ist nicht
+    atomar. Zwei gleichzeitige Läufe desselben Generators bauen dieselbe Nummer, senden `case.created` doppelt
+    und zählen zweimal (Zähler 2, ein Fall). Nur relevant bei `replicas > 1`; heute läuft je Generator ein Replikat.
+  - Beobachtung ohne Fehlschlag (`test_absturz_zwischen_speichern_und_ereignis_…`): Stirbt der Generator in
+    `new_case` nach dem Speichern, aber vor `case.created`, sendet die Basis das Ereignis nicht nach. Der Fall
+    bleibt ohne Zustand und ist für das Nachholen der Engine sichtbar; das Nachholen selbst habe ich nicht geprüft.
+- Ungeprüft:
+  - Live-Modus: kein API-Key, kein einziger echter Modellaufruf. Ob das Modell brauchbare Notizen liefert und wie
+    oft `freitext:ersatz` greift, ist offen. Die Textprüfung ist grob (Wortliste, Muster für Ziffern/ICD/Anrede);
+    einen frei erfundenen Befund ohne Code oder einen Namen ohne Anrede erkennt sie nicht.
+  - Zusammenspiel mit der echten Wissensbasis (B03) und mit den Abrechnungsagenten der Phase 3.
+  - Lauf im Compose-Netz (`make mock`): nicht gestartet (nur der Lead). Die Suite mit allen 40 Agenten (`net`) ist grün.
+- Annahmen (Vereinfachungen im Sinn von A05, stehen auch im Kopf von `gen_abrechnung.py`):
+  - Alter = Jahr des Quartals − Geburtsjahr. Das Alter ist je Fallnummer fest, das Geburtsjahr wandert mit dem
+    Jahr der simulierten Uhr (zählt zu den Zeitfeldern).
+  - Ausschluss gilt für beide Ziffern eines Paares am selben Tag (Tabelle `ebm_ausschluss` kennt keinen Tagesbezug).
+    Fehlerfreie Fälle enthalten ein Paar auch an getrennten Tagen nicht; das Soll stimmt also in beiden Lesarten.
+  - Doppelabrechnung = Summe der Anzahl im Quartal über `max_pro_quartal` oder dieselbe Ziffer in zwei Zeilen
+    am selben Tag. Diagnose passt, wenn der Code mit einem `icd_praefix` beginnt. Unbekannte Ziffern werden
+    nicht weiter geprüft.
+  - `VORLAEUFIG_WISSEN`: 15 erfundene Ziffern `90xxx`, 12 ICD-Codes mit selbst formulierten Bezeichnungen
+    („Beispiel: …“), dazu 6 Fachrichtungen und 3 Standorte. Ob es Ziffern `90xxx` in einem echten Katalog gibt,
+    habe ich nicht geprüft; gemeint ist keine. Die ICD-Codes haben das übliche Format, ihre Zuordnung ist nicht
+    gegen einen Katalog geprüft.
+  - Unbekannte Ziffern werden als `99xxx` gewürfelt und gegen `wissen().ebm` abgeglichen.
+- Wünsche an den Lead:
+  - 2026-12-17 · B12-1 · Beim Zusammenführen nur `wissen()` in `gen_abrechnung.py` auf
+    `src.knowledge.schema.connect()` umstellen (Anleitung im Docstring; gebraucht: fachrichtung, standort,
+    standort_fachrichtung, ebm, ebm_ausschluss, ebm_diagnose, icd). Danach die 600er-Tests neu laufen lassen:
+    `test_600_faelle_schon_der_erste_entwurf_stimmt`, `test_pruefe_fall_an_handbeispielen` und
+    `test_vorlaeufiges_wissen_…` hängen an den vorläufigen Zeilen und brauchen dann Anpassung.
+  - 2026-12-17 · B12-2 · Basis M1–M3 (siehe oben) beheben oder als bewusst so entscheiden; nach einer Behebung
+    schlagen die drei `xfail`-Tests als XPASS an und die Markierung kann weg.
+  - 2026-12-17 · B12-3 · Vertrag 2 nennt das Pseudonym, aber keinen Feldnamen und keine Schachtelung. Ich nutze
+    flach `pseudonym`, `geburtsjahr`, `geschlecht`, `alter`. Bitte für alle drei Generatoren festlegen.
+  - 2026-12-17 · B12-4 · Marker `freitext:ersatz` steht nicht in der Marker-Liste des Vertrags (kam aus dem Auftrag).
+  - 2026-12-17 · B12-5 · Tagesbezug des Ausschlusses klären: `ausschluss_pruefen(codes)` (Vertrag 1.3) nimmt nur
+    Ziffern. Prüfen die Agenten der Phase 3 je Fall statt je Tag, bleibt mein Soll gültig (siehe Annahme), aber
+    die Regel sollte an einer Stelle stehen.
+  - 2026-12-17 · B12-6 · Der Token-Bucket (5 Aufrufe/s) gilt auch für den Generator; Tests mit vielen `build`-Aufrufen
+    setzen `rl:config` hoch. Im Betrieb bei 30/h ohne Belang.
 
 ### T30 Prüfung Fallstrom
 - Besitzer: B13 · Abhängig von: T27–T29 · Status: offen
