@@ -47,7 +47,7 @@ Besetzung: [docs/build-agenten.md](docs/build-agenten.md)
   Zusätzliche Schwärzungsmuster liegen lokal in `.claude/redact.local` (ignoriert).
 
 ## Konventionen und Befehle
-Stand nach Phase 2. Hier steht nur, was läuft.
+Stand nach Phase 3. Hier steht nur, was läuft.
 
 Befehle (alles im Container, lokal wird nur Docker gebraucht):
 - `make setup` Image bauen · `make test` ruff + pytest im Mock (fakeredis) · `make test-int` dieselbe
@@ -84,6 +84,24 @@ Seit Phase 2:
   `ctx.limits.max_burst` im Code an.
 - Prüfertests liegen unter `docs/pruefung/<phase>/<prüfer>/` und laufen in einer Kopie im Container (Befehl
   im jeweiligen README). `tests/nachpruefung/` gehört zur Suite.
+
+Seit Phase 3:
+- Vier Playbooks: `termin_standard`, `ueberweisung_standard` (Version 2, neun Schritte), `arztbrief_standard`,
+  `abrechnung_quartal`. Arztbrief und Abrechnung enden immer in `wartet_auf_freigabe`. Vertrag mit den
+  Ergebnisfeldern je Agent: `docs/vertraege-phase3.md` (Abschnitt 5 ist der Nachtrag nach dem Zusammenführen).
+- Noch Stub: die sechs Kritiker, `orchestrator`, `eval-runner`. Tests, die einen hängenden oder getöteten
+  Agenten brauchen, nehmen einen Stub (`STUB_OPFER` in `tests/test_netzwerk.py`).
+- Fachagenten: Das Modell schlägt vor, der Code entscheidet. Jede Kennung (ICD, EBM, Fachrichtung, Standort) im
+  Ergebnis ist über ein Lookup-Tool bestätigt, jede Aussage hat einen wörtlichen Beleg im Fall; Abgelehntes steht
+  in `verworfen`. Diagnosetext → Code nur über `icd_suchen`. Injection-Verdacht wird gemeldet
+  (`injection_verdacht`) und ändert das Ergebnis nicht.
+- `ds-pii-scanner` ist in jedem Playbook der zweite Schritt. Agenten danach lesen den Freitext aus
+  `self.results(task)["ds-pii-scanner"]["freitext_geschwaerzt"]`, nicht aus dem Fall.
+- Eine Überweisung schließt im Netz nicht sofort ab: Nach dem (Mock-)Versand wartet `ueb-befund-ruecklauf`
+  simulierte Tage. Tests stellen die Uhr von Hand (`neue_ueberweisung`, `bis_abschluss` in `tests/test_netzwerk.py`).
+- Trefferquoten aus dem Mock messen Mock-Agent gegen Mock-Generator, nicht ein Modell. So benennen.
+- Viele Worktrees erschöpfen die Docker-Adresspools. Jeder Agent räumt nach seinen Läufen auf
+  (`docker compose --profile test down`).
 
 Tests: `tests/conftest.py` liefert `ctx` (fakeredis + SQLite in tmp) und `net` (alle 40 Agenten
 plus Engine in einem Prozess). Warten mit `wait_for(...)`, nie mit festem `sleep`.
