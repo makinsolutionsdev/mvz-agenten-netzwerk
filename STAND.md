@@ -6,9 +6,15 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **2 – Breite. Vom Auftraggeber am 2026-12-17 freigegeben („Beginne mit Phase 2“). Verträge: `docs/vertraege-phase2.md`. Build-Agenten B03–B15 laufen, Prüfer folgen je Strang** (2026-12-17)
+Aktuelle Phase: **2 – Breite, abgeschlossen bis auf die Nachprüfung der Nacharbeit. Alle vier Stränge gebaut, geprüft (B06, B09, B13, B16) und zusammengeführt; Phase 3 wartet auf die Freigabe des Auftraggebers** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
+
+**Endstand Phase 2 (2026-12-17):**
+- `make test` → `837 passed, 2 skipped`, ruff sauber · `make test-int` → `837 passed, 1 skipped, 1 xfailed` (xfail = B02-N6).
+- Live-Nachweis nach der letzten Kernänderung (`CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten): 11 Dienste healthy, 40/40 Agenten, 60 neue Fälle in 60 s, `kill` ueb-parser → `agent.stale`/`agent.restarted` nach 12 s, `crash` eingang → RestartCount 1, 200 abgeschlossene Überweisungen mit je genau 8 Schritten, 0 doppelte Schritte, 0 Dead Letter, 0 Tracebacks, Abgleich „ok“ (Verfahren `log-plus-reserviert`). Danach `make down`.
+- Offen: B02-N6/B09-2 (verwaiste Reservierung), B13-1 (bis `icd_suchen`, E17), B13-6 (Rate über 10800/h), B09-15 (Teilfälle), B16-7, T62. Nachprüfung der Nacharbeit aller vier Stränge steht aus. Live-Modus mit echtem Modell ist ungeprüft (kein API-Key verwendet).
+
 
 Wer hier neu einsteigt, liest zuerst `CLAUDE.md`, dann diesen Abschnitt.
 
@@ -558,8 +564,38 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     Lebenszeichen seltener als alle `stale_after_s / 2` schreibt.
 
 ### T26 Prüfung Betrieb
-- Besitzer: B09 · Abhängig von: T24, T25 · Status: offen
-- Befunde: –
+- Besitzer: B09 · Abhängig von: T24, T25 · Status: Prüfung erledigt (Zustimmung mit Auflagen); Nacharbeit durch Lead, B07 und B08 zusammengeführt; **Nachprüfung der Nacharbeit steht aus**
+- Bericht, Tests, Mutationsprobe: `docs/pruefung/phase2/b09/` (`sh docs/pruefung/phase2/b09/lauf.sh fake|real|mutationen`). Am Prüftag: `112 passed, 32 xfailed` in beiden Redis-Varianten; 25 Mutationen, 19 von der Suite bemerkt, 6 nicht (M01, M02, M05, M07, M10, M16).
+- Stand nach aller Nacharbeit (Lead, 2026-12-17): `sh docs/pruefung/phase2/b09/lauf.sh fake --runxfail` → `11 failed, 133 passed`. Die 11 roten:
+  - 2 zu B09-2 (verwaiste Reservierung): **offen**.
+  - 3 zu B09-5: Die Vorrichtung des Prüfers baut `Limits` ohne Schritt-Timeout; im echten Kontext gilt die Grenze (eigener Test `tests/test_kern_b09.py`).
+  - 1 `test_gleichzeitige_aufrufe_an_der_grenze…`: stellt `burst` auf 1000, das der Kern jetzt auf 10 kappt (Folge von B09-4).
+  - 5 beschreiben das alte Verhalten oder den alten Verfahrensnamen (B09-1 klein, „log-plus-zaehler“, „auf-log“, zweimal Kürzen ohne Engine-Gruppe). Die Tests des Prüfers wurden nicht angepasst.
+- Mutationsprobe nach der Nacharbeit nicht wiederholt (B07: nur M10, B08: eigene Gegenprobe 14 von 15).
+- **Ungeprüft** (laut B09): mehrere echte Prozesse, Redis-Verlust, Replikate > 1, echte 429/529, Startreihenfolge im Compose-Netz, `EVENTS_MAXLEN` in echter Größe.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| B09-1 | mittel | Abbruch während des Abrechnens gibt die Reservierung doppelt frei | behoben (Lead): erst austragen, Abrechnung abgeschirmt |
+| B09-2 | mittel | Verwaiste Reservierung bleibt stehen; `budget:reserviert` läuft unter Last nie ab und schaltet die Ein-Aufruf-Regel ab | **offen** (wie B02-N6); Folge: nach einem harten Prozessabbruch mitten im Aufruf ist der Zähler um eine Obergrenze zu hoch und der letzte Aufruf vor 100 % entfällt. Fällt zur sicheren Seite aus |
+| B09-3 | hoch | Abgleich verdoppelt einen intakten Zähler (grundloser LLM-Stopp) | behoben (B07): Ziel = Log-Summe + offene Reservierungen, nur anheben |
+| B09-4 | mittel | `rl:config` ohne Obergrenze | behoben (Lead): Vorgabe (5/s, Burst 10) ist Obergrenze; B07 kürzt zusätzlich `burst` |
+| B09-5 | mittel | `budget:delay` ohne Obergrenze | behoben (Lead): höchstens halber Schritt-Timeout, höchstens 60 s |
+| B09-6 | niedrig | Regler lockert unter die Vorgabe des Kerns | behoben (B07): nie unter 2,0 s |
+| B09-7 | mittel | Stufenmeldungen durch einen einzelnen laufenden Aufruf | behoben (B07): Stufe ohne offene Reservierungen; Sicht des Kerns in `ops:budget:kern` |
+| B09-8 | niedrig | Treffer mit Zeit in der Zukunft macht den Regler blind | behoben (B07) |
+| B09-9 | mittel | Neustart-Abstand wächst nicht bis zur Obergrenze | behoben (B08): Fenster 3600 s |
+| B09-10 | – | hängender Tick | schon vor der Prüfung behoben |
+| B09-11 | mittel | Aufgegebene Task läuft als zweiter Agent weiter | behoben (Lead): `stop()` vor dem Aufgeben. Kein eigener Test in der Suite; Prüfertest grün |
+| B09-12 | mittel | Abrechnung hebt den Stopp eines unlesbaren Zählers auf | behoben (Lead) |
+| B09-13 | niedrig | Gezählte Neustarts bei totem Gruppenprozess | behoben (B08) |
+| B09-14 | mittel | Kürzen schont später angelegte Gruppen nicht | behoben für die Engine (B08); für andere spätere Leser dokumentierte Grenze |
+| B09-15 | mittel | Lücke im Audit-Trail durch `MAXLEN` unsichtbar | teilweise (B08): Lücke wird als Audit-Eintrag und `ops.alert` sichtbar; vier Fälle werden nicht erkannt (Block T25) |
+| B09-16 | niedrig | Freie Zeichenketten im Audit | behoben (B08): Bezeichner-Muster; ein einzelnes kleingeschriebenes Wort bestünde es |
+| B09-17 | niedrig–mittel | Bestätigte Reste im Stream drosseln dauerhaft | behoben (Lead): Bestätigen und Löschen als Transaktion, Nachzählen bei unbekanntem `lag` |
+| B09-18 | mittel | Mitternachtstest entwertet | behoben (B07): Test über `llm.call` |
+
+Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur Obergrenze 10 des Kerns (wirkungslos, weil der Kern kappt).
 
 ### T27 Generator Termin
 - Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: in Prüfung

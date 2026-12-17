@@ -312,3 +312,12 @@ Leere Tabellen (z. B. noch keine Orchestrator-Entscheidungen) zeigen einen Hinwe
 - Ein Pseudonym steht für genau eine Person (B13-8). Ausgabemodelle der Generatoren lehnen Zusatzfelder ab.
 - Fälle ohne Playbook (bis Phase 3: Termin, Abrechnung, Diktat) enden sichtbar im Zustand `ohne_playbook`
   und werden später nicht automatisch wieder aufgenommen.
+
+## Nachtrag zu Abschnitt 3 nach Prüfung B09 (2026-12-17)
+
+- `rl:config`: Die Vorgabe des Kerns (5 Aufrufe/s, Burst 10) ist zugleich Obergrenze. Regler dürfen nur verschärfen.
+- `budget:delay`: mindestens 0,2 s, höchstens der halbe Schritt-Timeout und höchstens 60 s; der Regler stellt nie unter 2,0 s.
+- `ops:budget` zeigt den Verbrauch ohne offene Reservierungen; `ops:budget:kern` (`zaehler_usd`, `reserviert_usd`, `share`, `level`, `ts`) zeigt die Sicht des Kerns, nach der gestoppt wird.
+- Abgleich: ein Verfahren `log-plus-reserviert` (Log-Summe des UTC-Tages plus `budget:reserviert:<tag>`), nur anheben.
+- `Bus.ack(delete=True)` bestätigt und löscht in einer Transaktion.
+- Audit: `audit.luecke` und `ereignis.verloren` machen Verluste im Ereignisstrom sichtbar; Bezeichner im Audit folgen einem Muster, sonst `[ungueltig]`.

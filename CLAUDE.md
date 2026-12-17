@@ -47,7 +47,7 @@ Besetzung: [docs/build-agenten.md](docs/build-agenten.md)
   Zusätzliche Schwärzungsmuster liegen lokal in `.claude/redact.local` (ignoriert).
 
 ## Konventionen und Befehle
-Stand nach Phase 1. Hier steht nur, was läuft.
+Stand nach Phase 2. Hier steht nur, was läuft.
 
 Befehle (alles im Container, lokal wird nur Docker gebraucht):
 - `make setup` Image bauen · `make test` ruff + pytest im Mock (fakeredis) · `make test-int` dieselbe
@@ -71,6 +71,19 @@ Einen Agenten bauen:
   der dasselbe Pydantic-Modell füllt.
 - Warten auf simulierte Zeit: `raise Defer(due_sim)`. Periodische Arbeit: `tick_interval_s` + `tick()`.
 - Keine eigenen Threads, Prozesse oder Subagenten. Zeit für Fachliches nur über `self.ctx.clock`.
+
+Seit Phase 2:
+- Dashboard: `http://localhost:8080` nach `make mock`; ist der Port belegt: `DASHBOARD_PORT=8081 make mock`.
+  Vertrag der API in `docs/vertraege-phase2.md` (Abschnitt 4 mit Nachtrag).
+- Wissensbasis: `data/knowledge/*.json` (Beispielauszug), Zugriff nur über die Lookup-Tools in
+  `src/knowledge/`. „Nicht gefunden“ ist ein gültiges Ergebnis.
+- Generatoren erben von der Basis in `src/agents/fallstrom/basis.py` (Takt, Zähler, Gold). Höchstens ein
+  Fall je Takt; die Einspeisung pausiert bei Rückstau, auch dem der Engine.
+- Grenzen im Kern, die kein Regler lockern kann: `rl:config` höchstens 5/s und Burst 10, `budget:delay`
+  höchstens halber Schritt-Timeout. Tests mit vielen Mock-Aufrufen heben `ctx.limits.max_rate` und
+  `ctx.limits.max_burst` im Code an.
+- Prüfertests liegen unter `docs/pruefung/<phase>/<prüfer>/` und laufen in einer Kopie im Container (Befehl
+  im jeweiligen README). `tests/nachpruefung/` gehört zur Suite.
 
 Tests: `tests/conftest.py` liefert `ctx` (fakeredis + SQLite in tmp) und `net` (alle 40 Agenten
 plus Engine in einem Prozess). Warten mit `wait_for(...)`, nie mit festem `sleep`.

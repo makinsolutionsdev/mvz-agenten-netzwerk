@@ -29,3 +29,13 @@ Jeder Eintrag: Was war falsch, wie fiel es auf, was wurde geändert, was verhind
 | F21 | 2026-12-17 | 2 | Lead (B00) | `git stash` vor einem Merge: Das Zurückholen scheiterte, weil ein Hook das Aktivitätslog während des Merges weiterschrieb | Fehlermeldung von git | Log von Hand zusammengeführt, Stash verworfen | Nicht stashen; Merges laufen mit dem geänderten Log im Arbeitsverzeichnis |
 | F22 | 2026-12-17 | 2 | Lead (B00) | Verträge für Phase 2 waren an mehreren Stellen lückenhaft (Form der Patientenfelder, Präfixregel für Diagnosen, Schlüssel der Regler). Drei Generatoren bauten deshalb zuerst mit vorläufigen Stammdaten statt mit der Wissensbasis | Rückfragen und Annahmen der Build-Agenten, Prüfung B06 | Drei Vertragsnachträge, Nacharbeit aller betroffenen Agenten | Verträge vor dem Start von einem Prüfer gegenlesen lassen |
 | F23 | 2026-12-17 | 2 | Lead (B00) | Ein Test im Strang Betrieb schrieb das alte Reservierungsverhalten fest („knapp unter 100 % kein Aufruf“), das B02 als Mangel einstuft. Der Lead hat den Test eines anderen Agenten selbst an die neue Regel angepasst | Suite rot nach der Behebung von B02-N5 | Test umgeschrieben und im Test begründet | Prüfer B09 bekommt den Hinweis, die neue Regel und den Test zu prüfen |
+
+## F24 – Obergrenze der Aufrufrate bremste die Massentests (2026-12-17)
+- Was: Nach B09-4 kappte der Kern `rl:config` auf die Vorgabe (5/s). Vier Tests stellten die Rate über Redis hoch, um 600 Mock-Aufrufe schnell zu fahren; der Lauf wirkte 18 Minuten wie hängengeblieben.
+- Ursache: Die Behebung im Kern lief, ohne vorher nach Nutzern von `rl:config` in den Tests zu suchen.
+- Behebung: Obergrenzen sind Eigenschaften von `Limits` (`max_rate`, `max_burst`), nur im Code verstellbar; die vier Tests heben sie ausdrücklich an.
+- Lehre: Vor einer Grenze im Kern `grep` nach allen Stellen, die den Wert setzen.
+
+## F25 – Behebung in der Generator-Basis ließ Tests des Prüfers rot werden (2026-12-17)
+- Was: Nach B13-2 (Bremse sieht den Rückstau der Engine) sind fünf Takt-Tests von B13 rot, weil sie ohne Engine laufen; die erste Fassung des Zeilenschutzes im Gold (B13-4) vermischte außerdem Zeilen bei drei gleichzeitigen Schreibern.
+- Behebung: Gold-Anhängen unter Dateisperre. Die fünf Takt-Tests bleiben rot und sind in STAND (T30) ausgewiesen.
