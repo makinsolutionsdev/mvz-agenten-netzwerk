@@ -2346,8 +2346,85 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 - Akzeptanz: unbelegte Aussage wird mit Fundstelle gemeldet; Widerspruch zwischen Bereichen erkannt.
 
 ### T62 Orchestrator + Runbooks
-- Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: läuft
+- Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: fertig, wartet auf Prüfung (T65)
 - Akzeptanz: 7 Runbooks; jede Ausnahmeart löst eine begründete Entscheidung aus; im Normalfall kein Orchestrator-Aufruf (Test).
+- Dateien: `src/agents/betrieb/orchestrator.py`, `orchestrator_runbooks.py` (Laden/Prüfen, Katalog `Massnahme`, Auslöser-Tabelle),
+  `src/agents/prompts/orchestrator.v1.md`, `runbooks/*.md` (7), `tests/betrieb/test_orchestrator.py` (30 Tests, 34 mit
+  Parametern), `tests/betrieb/test_orchestrator_netz.py` (2). Fortsetzung eines abgebrochenen Vorgängers: dessen Code und
+  Runbooks geprüft und übernommen (nichts Verdächtiges darin), ergänzt um Zeitbudget je Takt, Hinweis bei Wiederholung
+  eines eskalierten Falls; Tests ganz neu.
+- Nachweis (2026-12-17, aus dem Worktree):
+  - `docker compose --profile test run --rm --no-deps test pytest -q tests/betrieb/test_orchestrator.py tests/betrieb/test_orchestrator_netz.py` → `36 passed`
+  - `make test` → `All checks passed!`, `222 files already formatted`, `2908 passed, 3 skipped, 7 xfailed in 216.03s`
+  - `make test-int` → `2908 passed, 2 skipped, 7 xfailed, 1 xpassed in 377.53s` (echtes Redis; ein früherer Lauf
+    hatte den reihenfolgeabhängigen fremden Test aus W-T62-4 rot, siehe dort)
+- Auslöser-Tabelle wie gebaut (Stream `stream:events`, Gruppe `g:orchestrator`, angelegt ab `$`):
+
+  | Runbook | Auslöser | Schlüssel der Abklingzeit | Standard | erlaubt | Abklingzeit / Modell je h |
+  |---|---|---|---|---|---|
+  | budget-knapp | `ops.alert` `budget-drossel`, `budget-stopp` | Art | Pause 300 s, Mensch immer | nichts_tun, mensch_informieren, einspeisung_pausieren (≤600 s) | 600 s / 0 (nie Modell) |
+  | api-stoerung | `ops.alert` `rate-backoff`; offener Breaker (`cb:*:open_until` alle 5 s gelesen) | Art bzw. `cb:<modell>` | Pause 60 s | nichts_tun, mensch_informieren, einspeisung_pausieren (≤300 s) | 120 s / 6 |
+  | rueckstau | `ops.alert` `backpressure-an`, `events-stau` | Art | Pause 30 s | nichts_tun, mensch_informieren, einspeisung_pausieren (≤300 s) | 120 s / 6 |
+  | agent-fehlerhaeufung | `ops.alert` `agent-fehlerhaeufung`, `prozess-ausgefallen`, `neustart-gescheitert` (je Agent/Gruppe); `step.timeout` ohne Behandler (Schritt mit `~` oder ohne `on_timeout`) | Art:Agent bzw. Fall | mensch_informieren | nichts_tun, mensch_informieren, fall_wiederholen | 300 s / 10 |
+  | kritiker-widerspruch | `case.escalated`, `anlass == on_reject`, `agent` beginnt mit `krit-` und steht in der Registry | Fall | mensch_informieren | nichts_tun, mensch_informieren | 3600 s / 10 |
+  | fall-ohne-playbook | `case.no_playbook` (Karenz 2 s, weil die Engine das Ereignis vor dem Zustand schreibt) | Fall | fall_eskalieren | nichts_tun, mensch_informieren, fall_eskalieren | 3600 s / 5 |
+  | dead-letter-voll | `step.dead_letter`, wenn `dead_letter` ≥ 5 Zeilen in 600 s hat | ein Schlüssel | mensch_informieren | nichts_tun, mensch_informieren, einspeisung_pausieren (≤600 s) | 600 s / 4 |
+
+- Läuft (per Test belegt):
+  - Runbooks werden beim Start geladen und geprüft; unbekannte Maßnahme, fehlender Abschnitt, Pause über 600 s,
+    falsche Auslöserliste, fehlende Datei → `RunbookError`, der Orchestrator startet nicht.
+  - Je Runbook: Auslöser → genau eine Entscheidung in `orchestrator_decisions` (Begründung nennt Auslöser, Runbook,
+    Maßnahme, Herkunft), ein Audit-Eintrag `orchestrator.entscheidung` (`dedup_key` je Stream-ID), ein Ereignis
+    `orchestrator.decision` mit `{runbook, massnahme, art}`. Wirkung belegt: Pause wirkt auf `ctx.overloaded()`;
+    `wiederholen` und `eskalieren` kommen bei der Engine an (Zustand und Schritt-Kennung `#1` geprüft); Hinweis
+    `ops.alert` `orchestrator-hinweis` mit `human_informed = 1`.
+  - Modell schlägt vor, Code entscheidet: unzulässige Maßnahme, Pause über der Grenze, zweite Wiederholung desselben
+    Schritts, Eskalation eines Falls beim Menschen → Standardmaßnahme (bzw. mensch_informieren, wenn auch sie nicht
+    ausführbar ist), Begründung nennt die Abweichung.
+  - Ohne Modell: Rate-Backoff (`LLMUnavailable`), ungültige Ausgabe, Zeitüberschreitung, Budgetstufe `drossel`/`stopp`,
+    Obergrenze erreicht → sofort Standardmaßnahme (Takt unter 1 s bzw. 2 s im Test).
+  - Abklingzeit (gezählt statt entschieden, Zahl in der nächsten Begründung), Obergrenze je Runbook und gesamt,
+    doppelte Zustellung → eine Entscheidung, erst speichern dann bestätigen (scheitert die Wirkung, bleibt das
+    Ereignis offen und wird ohne zweite Zeile nachgeholt).
+  - Injection: Freitext aus `data.grund`, `data.hinweis`, `data.reason` erreicht keinen Modellaufruf, keine Begründung,
+    kein Audit, keinen Hinweis; Freitext in Kennungsfeldern wird `[ungueltig]`.
+  - Normalfall im Netz: 20 Fälle (je 5 Termin, Überweisung, Arztbrief, Abrechnung) → 0 Zeilen `llm_calls` mit
+    `agent='orchestrator'`, 0 Entscheidungen, keine Pause. Gegenprobe im selben Aufbau: `budget-stopp` → Entscheidung.
+  - Nie: kein Befehl `abbrechen`, kein Neustart, keine Freigabe, kein Schreiben in Ergebnisse, Budget, Rate (AST-Test).
+- Grenzen und Konstanten: Takt 1 s (`TAKT_S`, erster Takt erst nach einem Abstand), `MODELLAUFRUFE_PRO_STUNDE = 30` (gesamt; Runbook nur niedriger), Modell-Timeout
+  `min(30 s, step_timeout/4)`, Modellzeit je Takt höchstens `step_timeout/2` (bleibt unter der Hängergrenze des Watchdogs),
+  Pause höchstens 600 s, `orch:wiederholt:<fall>:<schrittindex>` 7 Tage, `orch:erledigt:<stream-id>` 1 Tag,
+  Ereignis wird nach 5 gescheiterten Versuchen mit Audit-Eintrag `orchestrator.aufgegeben` aufgegeben.
+- Läuft nicht / offen:
+  - Wiederholt der Orchestrator einen von der Engine nach Fristablauf eskalierten Fall, bleibt der offene Eintrag in
+    `human_review` stehen (die Engine schließt ihn beim Wiederholen nicht). Der Orchestrator meldet das mit einem Hinweis,
+    entscheidet den Eintrag aber nicht (keine Freigaben). Siehe Wunsch W-T62-1.
+  - Zwischen den beiden Schreibvorgängen Entscheidung und Audit liegt kein `await`; nur ein harter Prozessabbruch genau
+    dort kann eine zweite Entscheidungszeile erzeugen.
+- Ungeprüft:
+  - Live-Modus: kein echter API-Aufruf. Ob ein echtes Modell sinnvolle Vorschläge macht und ob das Runbook als
+    `knowledge` den Cache trifft, ist ungemessen. Der Mock liefert feste Vorschläge je Runbook.
+  - Mehrprozess-Netz (`make mock`) nicht selbst gestartet; Zusammenspiel mit echten Kritikern (B41/B42) und
+    `make chaos` (B45: während des 429-Fensters wird der Orchestrator pausieren und Hinweise melden) ungeprüft.
+- Annahmen: Die Grenzwerte der Runbooks (Abklingzeiten, Pausen, Schwelle 5 Dead Letter in 600 s) sind gesetzt, nicht
+  gemessen. Der Mock-Handler ist kein Maß für die Qualität der Vorschläge.
+- Wünsche an den Lead:
+  - W-T62-1: `Engine._on_command("wiederholen")` aus `eskaliert`/`wartet_auf_rueckfrage` sollte den offenen
+    `human_review`-Eintrag schließen oder kennzeichnen (z. B. `status='zurueckgezogen'`), sonst steht ein erledigter
+    Anlass in der Queue, und ein späterer Freigabe-Eintrag desselben Falls wird vom eindeutigen Index verschluckt.
+  - W-T62-2: Die Engine meldet `case.no_playbook` vor dem Setzen des Zustands `ohne_playbook`; der Orchestrator
+    überbrückt das mit 2 s Karenz. Reihenfolge im Kern tauschen würde die Karenz überflüssig machen.
+  - W-T62-3: Fremde Tests, die den Orchestrator als Stub erwarten: keine gefunden (`make test` grün).
+  - W-T62-4 (roter fremder Test, nur gegen echtes Redis und reihenfolgeabhängig):
+    `tests/nachpruefung/test_b01_nach.py::test_b01_2_kontrolle_haenger_erkennung_greift_wenn_busy_since_gesetzt_ist`.
+    Grund: Der Test setzt `busy_since` des Watchdogs von außen, kurz nachdem die Gruppe betrieb startet. Läuft in
+    diesem Moment der erste Takt des Watchdogs, setzt `Agent.run` (`finally` nach `tick()`) `busy_since` wieder auf
+    `None`, und der Hänger wird nie erkannt (per Ablaufverfolgung im Container belegt). Ein Agent mehr in der Gruppe
+    betrieb verschiebt das Timing: Ohne `orchestrator.py` 8 von 8 grün, mit ihm nach vorausgehenden Netz-Tests
+    (z. B. `tests/betrieb/test_orchestrator_netz.py`) etwa jeder zweite Lauf rot; allein immer grün. Der
+    Orchestrator greift dabei nicht ein (kein Neustart, keine Steuerbefehle, keine Entscheidung). Vorschlag: Im Test
+    den ersten Takt des Watchdogs abwarten oder `busy_since` setzen, während der Takt ruht. Gemildert habe ich nur
+    auf meiner Seite (Takt 1 s statt 0,05 s, erster Takt verzögert).
 
 ### T63 Eval
 - Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 (gegen den Vertrag gebaut, echte Zahlen nach dem Zusammenführen) · Status: läuft
