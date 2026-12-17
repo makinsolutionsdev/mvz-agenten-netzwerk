@@ -509,6 +509,59 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     (`action='ops.alert'`), im Stream bleiben die neuesten 2000 Einträge plus alles Unverarbeitete.
   - Hinweis für `tests/test_netzwerk.py`: Der Kill-Test hängt an `StubAgent.handle`; sobald `ueb-parser` ein
     echter Agent ist, greift der Patch nicht mehr (mein Hänger-Test patcht die Klasse des laufenden Agenten).
+- **Nacharbeit nach der Prüfung durch B09 (2026-12-17, nach `git merge main`)** – die Angaben oben sind der
+  Stand vor der Prüfung; wo sie abweichen, gilt dieser Abschnitt.
+  - B09-9 behoben: `WINDOW_S` ist jetzt 3600 s (Obergrenze des Abstands weiter 300 s). Bei dauerhaft defektem
+    Agenten 16, 32, 64, 128, 256, 300, 300 … s; der Abstand fällt nicht mehr. Der Verlauf speichert höchstens
+    so viele Zeitpunkte, wie bis zur Obergrenze nötig sind (`history_cap`, bei 8 s Frist 6). Fenster- und
+    Längenkürzung haben eigene Tests (Mutation M16 des Prüfers wird jetzt rot). Nach einer Stunde ohne
+    Neustart beginnt der Abstand neu; dann kann auch „agent-fehlerhaeufung“ erneut kommen.
+  - B09-13 behoben: Neustart-Befehle, `agent.stale` und gezählte Neustarts gibt es nur, wenn das
+    Lebenszeichen des Gruppenprozesses höchstens `stale_after_s / 2` alt ist. Die Meldung „prozess-ausgefallen“
+    kommt unverändert nach `max(20 s, 3·stale_after_s)`. Voraussetzung (Annahme): Supervisor und Agenten
+    melden sich öfter als alle `stale_after_s / 2`; im Betrieb 1 s bzw. 2 s bei 8 s Frist. Ist der
+    Supervisor länger beschäftigt, verzögert das nur Befehle.
+  - B09-14 behoben für die Engine: Solange `g:engine` fehlt, wird `stream:events` nicht gekürzt (bei großer
+    Länge Meldung „events-stau“ mit `g:engine (fehlt)`). Grenze, offen dokumentiert in `audit_logger.py`:
+    Jede andere später angelegte Gruppe sieht nur die neuesten 2000 Einträge plus Unbestätigtes; der ganze
+    Verlauf steht in der Tabelle `audit`.
+  - B09-15 behoben, soweit erkennbar: (a) Wurde der Stream vorn über die Leseposition des Audit-Loggers hinaus
+    gekürzt, entsteht ein Audit-Eintrag `audit.luecke` mit Anzahl (`entries-added − length − entries-read`)
+    und Grenzen sowie `ops.alert` „audit-luecke“. (b) Zugestellte, vor dem Schreiben gelöschte Ereignisse
+    (eigene und von einem verschwundenen Consumer übernommene) bekommen je einen Eintrag `ereignis.verloren`
+    und zusammen `ops.alert` „events-verloren“. **Nicht erkannt:** was zwischen Prüfung und unmittelbar
+    folgendem Lesen gekürzt wird; Lücken, wenn Redis `entries-read` der Gruppe nicht kennt (nach Löschen
+    einzelner Einträge mitten im Stream); einzeln gelöschte, noch nicht zugestellte Einträge; ein geleertes
+    Redis. Bei mehreren gleichzeitig lesenden Replikaten kann die Anzahl ungenau sein (ungeprüft). Die Meldung
+    „audit-luecke“ kann bei einem Absturz zwischen Eintrag und Taktende verloren gehen oder nach Neustart
+    doppelt kommen; der Audit-Eintrag entsteht genau einmal.
+  - B09-16 behoben: Typ, Agent, Schritt, Playbook und `art` nur, wenn sie dem Muster für Bezeichner
+    entsprechen (Kleinbuchstaben, Ziffern, `_ . : # ~ -`, höchstens 64 Zeichen); `betrifft` nur Namen aus der
+    Registry (plus `engine`, `supervisor`), `gruppe` nur bekannte Gruppen; sonst `[ungueltig]`, auch in den
+    Spalten `actor` und `action`. **Grenze:** Ein einzelnes kleingeschriebenes Wort bestünde das Muster.
+    `case_id` und `trace_id` werden unverändert übernommen.
+  - Zusätzlich angepasst wegen der Kernänderung: `ops:backpressure` zählt wie `ctx.max_backlog()` auch den
+    Rückstau der Engine an `stream:events` (`engster_agent` dann `engine`).
+  - Nachweis (2026-12-17):
+    - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+      → `797 passed, 2 skipped in 57.26s` (fakeredis; ruff ohne Befund)
+    - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q`
+      → `797 passed, 1 skipped, 1 xfailed in 69.13s` (echtes Redis; übersprungen und xfail liegen nicht in `tests/betrieb`)
+    - Prüfertests: `sh docs/pruefung/phase2/b09/lauf.sh fake -rfX` und `… real -rfX` → je
+      `12 failed, 110 passed, 22 xfailed`. Von den 12 sind 10 die genannten Befundtests, jetzt `XPASS(strict)`
+      (B09-9, B09-13, B09-14, 2× B09-15, 5× B09-16) – die xfail-Marken können weg. Die übrigen 2 siehe unten.
+    - `tests/betrieb` je 5-mal gegen beide Varianten: jedes Mal `104 passed` (48 davon aus meinen vier Dateien).
+    - Gegenprobe mit 15 gezielten Fehlern zur Nacharbeit (Kopie im Container): 14 machten mindestens einen
+      meiner Tests rot. Nicht bemerkt: Weglassen der Bedingung „Leseposition liegt noch im Stream“ in der
+      Lückenprüfung – nach meiner Rechnung gleichwertig, weil dann die Anzahl ≤ 0 ist; nicht anders belegt.
+  - Läuft nicht: zwei bisher grüne Prüfertests schlagen jetzt fehl, beide als Folge der Auflage B09-14
+    (kein Kürzen ohne `g:engine`): `test_zwei_instanzen_mit_abstuerzen_jedes_ereignis_genau_einmal` (nur die
+    letzte Zeile „gekürzt wurde trotzdem“; genau ein Eintrag je Ereignis gilt weiter) und
+    `test_b09_14_einordnung_case_created_wird_von_der_engine_nachgeholt` (setzt voraus, dass ohne Engine-Gruppe
+    gekürzt wird). `docs/pruefung` gehört nicht mir → Wunsch an den Lead: beide Tests anpassen (lassen).
+  - Ungeprüft bleibt: echtes Mehrprozess-Netz; echte Größenordnung von `EVENTS_MAXLEN` (Tests mit 50);
+    Audit-Logger mit mehreren Replikaten bei gleichzeitiger Lücke; Verhalten, wenn der Supervisor sein
+    Lebenszeichen seltener als alle `stale_after_s / 2` schreibt.
 
 ### T26 Prüfung Betrieb
 - Besitzer: B09 · Abhängig von: T24, T25 · Status: offen

@@ -7,7 +7,17 @@ import json
 
 import pytest
 
-from src.agents.betrieb.audit_logger import GROUP, INVALID, AuditLogger
+import src.core.bus as bus_mod
+from src.agents.betrieb.audit_logger import (
+    ENGINE_GROUP,
+    GAP,
+    GROUP,
+    INVALID,
+    LOST,
+    PLACEHOLDER,
+    AuditLogger,
+    ident,
+)
 from src.core import messages as m
 from src.core.bus import EVENTS
 from src.core.messages import Event
@@ -52,6 +62,13 @@ async def _read(ctx, group: str, count: int) -> list[str]:
     return [
         stream_id for stream_id, _f in await ctx.bus.read_new(EVENTS, group, "leser", count=count, block_ms=1)
     ]
+
+
+async def _engine_fertig(ctx) -> None:
+    """Die Gruppe der Engine gibt es, und sie hat alles bisher Veröffentlichte gelesen und bestätigt."""
+    await ctx.bus.ensure_group(EVENTS, ENGINE_GROUP)
+    for stream_id in await _read(ctx, ENGINE_GROUP, 10_000):
+        await ctx.bus.ack(EVENTS, ENGINE_GROUP, stream_id)
 
 
 # ================================ Audit-Trail =================================================
@@ -205,9 +222,7 @@ def kurz(ctx):
 async def test_kuerzen_laesst_die_neuesten_eintraege_stehen(kurz):
     ctx = kurz
     ids = await _publish(ctx, 20)
-    await ctx.bus.ensure_group(EVENTS, "g:engine")
-    for stream_id in await _read(ctx, "g:engine", 100):
-        await ctx.bus.ack(EVENTS, "g:engine", stream_id)
+    await _engine_fertig(ctx)
     logger = _logger(ctx)
     await logger.tick()
     assert await _ids(ctx) == ids[-5:]  # alle Gruppen fertig: bis auf die neuesten 5 gekürzt
@@ -219,6 +234,7 @@ async def test_kuerzen_laesst_die_neuesten_eintraege_stehen(kurz):
 async def test_kuerzen_wartet_auf_eine_langsame_zweite_gruppe(kurz):
     ctx = kurz
     ids = await _publish(ctx, 20)
+    await _engine_fertig(ctx)
     await ctx.bus.ensure_group(EVENTS, FREMD)
     logger = _logger(ctx)
     await logger.tick()
@@ -248,6 +264,7 @@ async def test_kuerzen_wartet_auf_eine_langsame_zweite_gruppe(kurz):
 async def test_kuerzen_entfernt_nichts_was_der_audit_logger_selbst_nicht_bestaetigt_hat(kurz):
     ctx = kurz
     ids = await _publish(ctx, 12)
+    await _engine_fertig(ctx)
     logger = _logger(ctx)
     await ctx.bus.ensure_group(EVENTS, GROUP)
     assert len(await ctx.bus.read_new(EVENTS, GROUP, "audit-logger-7", count=4, block_ms=1)) == 4
@@ -258,6 +275,7 @@ async def test_stau_durch_eine_blockierende_gruppe_wird_gemeldet(kurz):
     ctx = kurz
     ctx.extras["audit_alert_len"] = 10
     await _publish(ctx, 12)
+    await _engine_fertig(ctx)
     await ctx.bus.ensure_group(EVENTS, FREMD)
     logger = _logger(ctx)
     await logger.tick()
@@ -265,3 +283,179 @@ async def test_stau_durch_eine_blockierende_gruppe_wird_gemeldet(kurz):
     alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT]
     assert len(alerts) == 1 and alerts[0].data["art"] == "events-stau"
     assert alerts[0].data["gruppe"] == FREMD and alerts[0].data["laenge"] == 12
+
+
+async def test_b09_14_ohne_gruppe_der_engine_wird_nicht_gekuerzt(kurz):
+    ctx = kurz
+    ctx.extras["audit_alert_len"] = 10
+    ids = await _publish(ctx, 20)
+    logger = _logger(ctx)
+    await logger.tick()
+    await logger.tick()
+    assert (await _ids(ctx))[:20] == ids  # der Audit-Logger lief vor der Engine: nichts entfernt
+    alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT]
+    assert [(a.data["art"], a.data["gruppe"]) for a in alerts] == [("events-stau", f"{ENGINE_GROUP} (fehlt)")]
+
+    await ctx.bus.ensure_group(EVENTS, ENGINE_GROUP)  # die Engine startet später
+    assert (await _read(ctx, ENGINE_GROUP, 100))[:20] == ids  # und bekommt alle Ereignisse
+    await logger.tick()
+    assert (await _ids(ctx))[:20] == ids  # gelesen, aber noch nicht bestätigt
+    await _engine_fertig(ctx)
+    for stream_id in ids:
+        await ctx.bus.ack(EVENTS, ENGINE_GROUP, stream_id)
+    await logger.tick()
+    await logger.tick()
+    assert len(await _ids(ctx)) == 5  # jetzt wird gekürzt
+
+
+# ================================ Lücken sichtbar (B09-15) ====================================
+async def test_b09_15_luecke_durch_maxlen_wird_mit_anzahl_protokolliert_und_gemeldet(ctx, monkeypatch):
+    monkeypatch.setattr(bus_mod, "EVENTS_MAXLEN", 50)
+    logger = _logger(ctx)
+    erste = await _publish(ctx, 3)
+    await logger.tick()  # Leseposition liegt nach den ersten 3
+    ids = erste + await _publish(ctx, 600)  # der Logger steht, MAXLEN kürzt Ungelesenes weg
+    da = await _ids(ctx)
+    fehlen = len(ids) - len(erste) - len(da)  # die ersten 3 sind protokolliert, nicht verloren
+    assert fehlen > 0 and da == ids[-len(da) :] and erste[-1] not in da
+    await logger.tick()
+
+    rows = _audit(ctx)
+    luecken = [r for r in rows if r["action"] == GAP]
+    assert len(luecken) == 1 and luecken[0]["case_id"] == "" and luecken[0]["actor"] == "audit-logger"
+    assert json.loads(luecken[0]["detail"]) == {"typ": GAP, "anzahl": fehlen, "nach": erste[-1], "vor": da[0]}
+    # Protokolliert ist alles, was noch da war; zusammen mit der Lücke geht die Rechnung auf.
+    ereignisse = [r for r in rows if r["action"] == m.STEP_COMPLETED]
+    assert [r["dedup_key"] for r in ereignisse] == erste + da
+    assert len(ereignisse) + fehlen == len(ids)
+    alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT and e.data.get("art") == "audit-luecke"]
+    assert len(alerts) == 1 and alerts[0].data["anzahl"] == fehlen
+
+    await logger.tick()  # keine zweite Meldung für dieselbe Lücke
+    await _publish(ctx, 5)
+    await logger.tick()
+    assert len([r for r in _audit(ctx) if r["action"] == GAP]) == 1
+
+
+async def test_b09_15_luecke_vor_dem_allerersten_lesen(ctx, monkeypatch):
+    monkeypatch.setattr(bus_mod, "EVENTS_MAXLEN", 50)
+    ids = await _publish(ctx, 400)
+    da = await _ids(ctx)
+    await _logger(ctx).tick()
+    luecken = [json.loads(r["detail"]) for r in _audit(ctx) if r["action"] == GAP]
+    assert luecken == [{"typ": GAP, "anzahl": len(ids) - len(da), "nach": "0-0", "vor": da[0]}]
+
+
+async def test_b09_15_luecke_wird_nach_absturz_nicht_doppelt_protokolliert(ctx, monkeypatch):
+    monkeypatch.setattr(bus_mod, "EVENTS_MAXLEN", 50)
+    await _publish(ctx, 400)
+    logger = _logger(ctx)
+    await ctx.bus.ensure_group(EVENTS, GROUP)
+    assert await logger._check_gap() > 0  # protokolliert, dann Absturz vor dem Weiterlesen
+    await _logger(ctx).tick()
+    assert len([r for r in _audit(ctx) if r["action"] == GAP]) == 1
+    alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT and e.data.get("art") == "audit-luecke"]
+    assert len(alerts) == 1
+
+
+async def test_b09_15_ohne_verlust_keine_luecke(kurz):
+    """Kürzt der Audit-Logger selbst (nur Bestätigtes), ist das keine Lücke."""
+    ctx = kurz
+    logger = _logger(ctx)
+    for _ in range(4):
+        await _publish(ctx, 30)
+        await _engine_fertig(ctx)
+        await logger.tick()
+    rows = _audit(ctx)
+    assert len(rows) == 120 and all(r["action"] == m.STEP_COMPLETED for r in rows)
+    assert [e for e in await _events(ctx) if e.type == m.OPS_ALERT] == []
+
+
+async def test_b09_15_zugestelltes_geloeschtes_ereignis_bekommt_einen_eintrag(ctx):
+    ids = await _publish(ctx, 3)
+    await ctx.bus.ensure_group(EVENTS, GROUP)
+    await ctx.bus.read_new(EVENTS, GROUP, "audit-logger-0", count=3, block_ms=1)  # Absturz danach
+    await ctx.redis.xdel(EVENTS, ids[1])  # wie durch MAXLEN gekürzt
+    logger = _logger(ctx)
+    await logger.tick()
+    rows = _audit(ctx)
+    assert [(r["dedup_key"], r["action"]) for r in rows[:3]] == [
+        (ids[0], m.STEP_COMPLETED),
+        (ids[1], LOST),
+        (ids[2], m.STEP_COMPLETED),
+    ]
+    alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT]
+    assert [(a.data["art"], a.data["anzahl"]) for a in alerts] == [("events-verloren", 1)]
+    assert await ctx.bus.pending_count(EVENTS, GROUP) == 0
+    await logger.tick()
+    assert len([e for e in await _events(ctx) if e.type == m.OPS_ALERT]) == 1
+
+
+async def test_b09_15_geloeschtes_ereignis_eines_verschwundenen_consumers_bekommt_einen_eintrag(ctx):
+    ids = await _publish(ctx, 2)
+    await ctx.bus.ensure_group(EVENTS, GROUP)
+    await ctx.bus.read_new(EVENTS, GROUP, "audit-logger-7", count=2, block_ms=1)
+    await ctx.redis.xdel(EVENTS, ids[0])
+    logger = _logger(ctx)
+
+    async def beide():
+        await logger.tick()
+        rows = {r["dedup_key"]: r["action"] for r in _audit(ctx)}
+        # Echtes Redis meldet den gelöschten Eintrag sofort, fakeredis erst nach der Leerlaufzeit.
+        return (rows.get(ids[0]), rows.get(ids[1])) == (LOST, m.STEP_COMPLETED)
+
+    await wait_for(beide)
+    await logger.tick()
+    alerts = [e for e in await _events(ctx) if e.type == m.OPS_ALERT]
+    assert [(a.data["art"], a.data["anzahl"]) for a in alerts] == [("events-verloren", 1)]
+    assert await ctx.bus.pending_count(EVENTS, GROUP) == 0
+
+
+# ================================ Nur Bezeichner (B09-16) =====================================
+def test_b09_16_ident_laesst_nur_bezeichner_durch():
+    for gut in (
+        "case.created",
+        "ueb-parser",
+        "7:ueb-befund-ruecklauf~ueb-fristen-waechter",
+        "2:ueb-parser#2",
+        "",
+    ):
+        assert ident(gut) == gut
+    for schlecht in ("Erika Beispiel", "husten und fieber", "GEHEIM", "a" * 65, "x\ny", {"a": 1}, None, 7):
+        assert ident(schlecht) == PLACEHOLDER
+    assert ident("ueb-parser", {"ueb-parser"}) == "ueb-parser"
+    assert ident("anderer-agent", {"ueb-parser"}) == PLACEHOLDER
+
+
+@pytest.mark.parametrize(
+    "felder",
+    [
+        {"type": m.OPS_ALERT, "data": {"art": "Frau Beispiel hat Husten"}},
+        {"type": m.OPS_ALERT, "data": {"art": "GEHEIM-4711"}},
+        {"type": m.AGENT_STALE, "data": {"agent": "geheim-4711"}},  # Bezeichner, aber kein Agent
+        {"type": m.OPS_ALERT, "data": {"gruppe": "geheim-4711"}},
+        {"type": m.STEP_COMPLETED, "agent": "geheim-4711 " * 20},
+        {"type": m.STEP_COMPLETED, "step": "0:geheim-4711 und mehr"},
+        {"type": m.STEP_COMPLETED, "playbook": "Geheim-4711"},
+        {"type": "geheim-4711 " * 20},
+    ],
+)
+async def test_b09_16_freie_zeichenketten_werden_zum_platzhalter(ctx, felder):
+    werte = {"case_id": "c1", "trace_id": "t1", "playbook": "pb", "step": "0:x", "agent": "a", **felder}
+    await ctx.bus.publish(Event(**werte))
+    await _logger(ctx).tick()
+    rows = _audit(ctx)
+    assert (
+        len(rows) == 1 and "4711" not in json.dumps(rows).lower() and "husten" not in json.dumps(rows).lower()
+    )
+    assert PLACEHOLDER in json.dumps(rows)
+
+
+async def test_b09_16_echte_kennungen_bleiben_lesbar(ctx):
+    await ctx.emit(m.AGENT_RESTARTED, "supervisor", {"agent": "ueb-parser", "grund": "x", "neustarts": 1})
+    await ctx.emit(m.OPS_ALERT, "watchdog", {"art": "prozess-ausgefallen", "gruppe": "ueberweisung"})
+    await _logger(ctx).tick()
+    rows = _audit(ctx)
+    assert PLACEHOLDER not in json.dumps(rows)
+    assert json.loads(rows[0]["detail"])["betrifft"] == "ueb-parser"
+    assert json.loads(rows[1]["detail"])["gruppe"] == "ueberweisung"

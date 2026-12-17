@@ -11,8 +11,8 @@ import pytest
 
 from src.agents.betrieb.watchdog import OPS_BACKPRESSURE, Watchdog
 from src.core import messages as m
-from src.core.bus import agent_stream, group_name
-from src.core.messages import Task
+from src.core.bus import EVENTS, agent_stream, group_name
+from src.core.messages import Event, Task
 from tests.conftest import make_ctx
 from tests.test_netzwerk import _events
 
@@ -127,3 +127,18 @@ async def test_ohne_auftraege_kein_rueckstau_und_keine_meldung(eng):
     stand = await _stand(eng)
     assert (stand["max_backlog"], stand["aktiv"], stand["engster_agent"]) == (0, False, "")
     assert await _alerts(eng) == []
+
+
+async def test_rueckstau_der_engine_an_den_ereignissen_zaehlt_wie_bei_ctx_overloaded(eng):
+    """Seit der Kernänderung zählt `ctx.max_backlog()` auch die Ereignisse, die die Engine noch
+    nicht gelesen hat. Die Anzeige des Watchdogs misst dasselbe."""
+    await eng.bus.ensure_group(EVENTS, group_name("engine"))
+    for i in range(SCHWELLE):
+        await eng.bus.publish(Event(case_id=f"c{i}", trace_id="t", playbook="", step="", type=m.CASE_CREATED))
+    assert await eng.overloaded() is True
+    wd = _wd(eng)
+    await wd.tick()
+    stand = await _stand(eng)
+    assert (stand["engster_agent"], stand["aktiv"]) == ("engine", True)
+    assert stand["max_backlog"] == await eng.max_backlog() - 1  # die eigene Meldung kam danach dazu
+    assert await _alerts(eng) == ["backpressure-an"]

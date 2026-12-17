@@ -20,6 +20,11 @@ Zustand in Redis (überlebt einen Neustart des Watchdogs):
   „agent-fehlerhaeufung“. Läge er nur im Speicher, würde ein Watchdog, der selbst neu startet
   (Supervisor, Docker), bei einem dauerhaft defekten Agenten wieder mit dem kleinsten Abstand
   beginnen und die Häufung nie melden.
+  Das Fenster (`WINDOW_S`, eine Stunde) ist deutlich länger als der größte Abstand
+  (`MAX_COOLDOWN_S`): Solange ein Agent immer wieder ausfällt, fällt kein Neustart aus dem Fenster
+  und der Abstand sinkt nie wieder (B09-9). Erst nach einer Stunde ohne Neustart beginnt er neu.
+  Der Verlauf bleibt trotzdem klein: Gespeichert werden höchstens so viele Zeitpunkte, wie zum
+  Erreichen der Obergrenze nötig sind (`history_cap`).
 - `ops:backpressure`: JSON mit `max_backlog`, `schwelle`, `aktiv`, `engster_agent`, `ts`.
   Beginn und Ende des Rückstaus werden je einmal als `ops.alert` gemeldet; maßgeblich ist das
   gespeicherte `aktiv`, deshalb meldet auch ein neu gestarteter Watchdog nicht doppelt.
@@ -27,6 +32,14 @@ Zustand in Redis (überlebt einen Neustart des Watchdogs):
 Reihenfolge beim Neustart: erst Zustand speichern, dann melden und den Befehl senden. Stirbt der
 Watchdog dazwischen, kommt der Neustart um einen Abstand verspätet, aber nie doppelt.
 Beim Rückstau umgekehrt: erst melden, dann speichern (lieber eine Meldung doppelt als keine).
+
+Gruppenprozess (B09-13): Einen Neustart ordnet der Watchdog nur an, wenn der Prozess der Gruppe
+selbst ein frisches Lebenszeichen hat (höchstens `stale_after_s / 2` alt). Stirbt ein ganzer
+Prozess, verstummen Agenten und Prozess fast gleichzeitig; das Lebenszeichen des Prozesses ist
+dann schon älter als die halbe Frist, bevor der erste Agent als ausgefallen gilt. So entstehen
+weder Befehle noch gezählte Neustarts, die nie stattfinden. Voraussetzung: Supervisor und Agenten
+melden sich öfter als alle `stale_after_s / 2` (im Betrieb 1 s bzw. 2 s bei 8 s Frist).
+Die Meldung „prozess-ausgefallen“ kommt weiterhin erst nach der längeren Frist.
 
 Grenzen, die er nicht selbst heilen kann, meldet er als `ops.alert`:
 - Ein Agent fällt immer wieder aus (Neustarts werden dann mit wachsendem Abstand versucht).
@@ -40,13 +53,13 @@ import time
 
 from src.core import messages as m
 from src.core.agent import Agent, hb_key
-from src.core.bus import agent_stream, group_name
+from src.core.bus import EVENTS, agent_stream, group_name
 from src.core.messages import StepResult, Task
 from src.core.runner import control_key, proc_key
 
 ALERT_AFTER = 3  # Neustarts im Fenster, ab denen gemeldet wird
-WINDOW_S = 300.0
 MAX_COOLDOWN_S = 300.0
+WINDOW_S = 3600.0  # deutlich länger als MAX_COOLDOWN_S, sonst fällt der Abstand wieder (B09-9)
 PROC_STALE_S = 20.0
 HANG_GRACE_S = 30.0  # Zuschlag auf den Schritt-Timeout, bevor ein Schritt als Hänger gilt
 FRESH_S = 60.0  # so lange heißt ein wieder gesunder Agent nach dem Neustart „neu gestartet“
@@ -66,6 +79,15 @@ def field(agent: str, replica: int = 0) -> str:
 def cooldown_s(restarts_in_window: int, stale_after_s: float) -> float:
     """Mindestabstand zum letzten Neustart: verdoppelt sich mit jedem Neustart im Fenster."""
     return min(MAX_COOLDOWN_S, 2 * stale_after_s * 2 ** max(0, restarts_in_window - 1))
+
+
+def history_cap(stale_after_s: float) -> int:
+    """So viele Zeitpunkte genügen im Verlauf: Mit ihnen ist die Obergrenze des Abstands erreicht
+    (und die Häufungsmeldung möglich). Mehr zu speichern änderte nichts."""
+    n = 1
+    while n < 64 and cooldown_s(n, stale_after_s) < MAX_COOLDOWN_S:
+        n += 1
+    return max(n, ALERT_AFTER)
 
 
 def _json(raw, default):
@@ -97,7 +119,10 @@ class Watchdog(Agent):
         """Größten Rückstau messen (dasselbe Maß wie `ctx.overloaded()`), Stand schreiben,
         Wechsel melden."""
         ctx = self.ctx
-        worst, engster = 0, ""
+        # Wie `ctx.max_backlog()`: auch der Rückstau der Engine an den Ereignissen zählt.
+        worst, engster = await ctx.bus.backlog(EVENTS, group_name("engine")), "engine"
+        if worst == 0:
+            engster = ""
         for spec in ctx.registry.agents:
             backlog = await ctx.bus.backlog(agent_stream(spec.name), group_name(spec.name))
             if backlog > worst:
@@ -126,11 +151,16 @@ class Watchdog(Agent):
         await ctx.redis.set(OPS_BACKPRESSURE, json.dumps(stand, ensure_ascii=False))
 
     # -- Ausfälle ------------------------------------------------------------------------------
-    async def _group_down(self, group: str, now: float) -> bool:
+    async def _group_fresh(self, group: str, now: float) -> bool:
+        """True, wenn der Prozess der Gruppe ein frisches Lebenszeichen hat. Nur dann sind
+        Neustart-Befehle sinnvoll. Nach der längeren Frist wird der Ausfall gemeldet."""
+        stale = self.ctx.settings.stale_after_s
         raw = await self.ctx.redis.get(proc_key(group))
         age = now - json.loads(raw)["ts"] if raw else None
-        if age is not None and age <= max(PROC_STALE_S, 3 * self.ctx.settings.stale_after_s):
-            return False
+        if age is not None and age <= stale / 2:
+            return True
+        if age is not None and age <= max(PROC_STALE_S, 3 * stale):
+            return False  # still, aber noch nicht als ausgefallen gemeldet
         if now - self.proc_alert.get(group, 0.0) > 60.0:
             self.proc_alert[group] = now
             await self.ctx.emit(
@@ -138,7 +168,7 @@ class Watchdog(Agent):
                 self.name,
                 {"art": "prozess-ausgefallen", "gruppe": group, "hinweis": "Neustart ist Sache von Docker"},
             )
-        return True
+        return False
 
     async def tick(self) -> None:
         ctx = self.ctx
@@ -151,7 +181,8 @@ class Watchdog(Agent):
         histories = await ctx.redis.hgetall(OPS_WATCHDOG_HISTORY)
         hang_limit = settings.step_timeout_s + ctx.extras.get("hang_grace_s", HANG_GRACE_S)
         fresh_s = ctx.extras.get("watchdog_fresh_s", FRESH_S)
-        down: dict[str, bool] = {}
+        cap = history_cap(settings.stale_after_s)
+        fresh: dict[str, bool] = {}
         for spec in ctx.registry.agents:
             if spec.name == self.name:
                 continue
@@ -178,10 +209,11 @@ class Watchdog(Agent):
                     entry["zustand"] = NEU if last is not None and now - last < fresh_s else OK
                 else:
                     entry["zustand"] = HAENGT if hung else AUSGEFALLEN
-                    if spec.group not in down:
-                        down[spec.group] = await self._group_down(spec.group, now)
-                    # Ganzer Prozess weg: keine Befehle stapeln, nur den Zustand zeigen.
-                    if not down[spec.group]:
+                    if spec.group not in fresh:
+                        fresh[spec.group] = await self._group_fresh(spec.group, now)
+                    # Prozess der Gruppe selbst still: keine Befehle stapeln, nichts zählen,
+                    # nur den Zustand zeigen.
+                    if fresh[spec.group]:
                         recent = [t for t in _json(histories.get(key), []) if now - t < WINDOW_S]
                         wait = cooldown_s(len(recent), settings.stale_after_s)
                         # Sonst: Neustart läuft bereits oder Abstand wächst nach wiederholtem Ausfall.
@@ -197,7 +229,7 @@ class Watchdog(Agent):
                             entry["letzter_neustart_ts"] = now
                             entry["letzter_grund"] = grund
                             order = (grund, len(recent))
-                            await ctx.redis.hset(OPS_WATCHDOG_HISTORY, key, json.dumps(recent))
+                            await ctx.redis.hset(OPS_WATCHDOG_HISTORY, key, json.dumps(recent[-cap:]))
                 after = json.dumps(entry, ensure_ascii=False)
                 if after != before:
                     await ctx.redis.hset(OPS_WATCHDOG, key, after)
