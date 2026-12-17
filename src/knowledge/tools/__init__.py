@@ -86,7 +86,7 @@ _DEFINITIONEN: dict[
         "Prüft, ob sich EBM-Ziffern einer Liste gegenseitig ausschließen. Liefert konflikte (Paare mit Grund) "
         "und unbekannt (Ziffern, die nicht hinterlegt sind und deshalb nicht geprüft wurden). Die Reihenfolge "
         "ist egal; eine doppelt genannte Ziffer ist kein Ausschluss." + _EXAKT,
-        {"codes": {**_TEXTLISTE, "description": "EBM-Ziffern, mindestens eine"}},
+        {"codes": {**_TEXTLISTE, "description": "EBM-Ziffern, mindestens eine, höchstens 100 verschiedene"}},
         frozenset(),
     ),
     "alter_geschlecht_pruefen": (
@@ -103,20 +103,26 @@ _DEFINITIONEN: dict[
     ),
     "diagnose_pruefen": (
         diagnose_pruefen,
-        "Prüft, ob zu einer EBM-Ziffer mit Diagnosepflicht eine passende Diagnose vorliegt. Ein ICD-Code passt, "
-        "wenn er mit einem hinterlegten Präfix beginnt. Liefert pflicht, erfuellt, passende und unbekannt "
-        "(übergebene ICD-Codes, die nicht hinterlegt sind). Ohne Diagnosepflicht: pflicht=false, erfuellt=true. "
+        "Prüft, ob zu einer EBM-Ziffer mit Diagnosepflicht eine passende Diagnose vorliegt. Ein ICD-Code passt "
+        "nur, wenn er selbst hinterlegt ist und gleich einem hinterlegten Präfix ist oder mit Präfix und Punkt "
+        "beginnt. Liefert pflicht, erfuellt, passende (nur hinterlegte Codes) und unbekannt (übergebene "
+        "ICD-Codes, die nicht hinterlegt sind; sie begründen nichts). Ohne Diagnosepflicht: pflicht=false, "
+        "erfuellt=true. "
         "Unbekannte Ziffer: gefunden=false." + _EXAKT,
         {
             "ebm_code": {**_TEXT, "description": "EBM-Ziffer"},
-            "icd_codes": {**_TEXTLISTE, "description": "ICD-Codes des Falls, darf leer sein"},
+            "icd_codes": {
+                **_TEXTLISTE,
+                "description": "ICD-Codes des Falls, darf leer sein, höchstens 100 verschiedene",
+            },
         },
         frozenset(),
     ),
     "fachrichtung_suchen": (
         fachrichtung_suchen,
         "Sucht eine Fachrichtung über ihren Code oder ihren vollständigen Namen (Name ohne Unterscheidung von "
-        "Groß- und Kleinschreibung) und liefert Beschreibung und Standorte. Keine Teilwortsuche. Unbekannt: "
+        "Groß- und Kleinschreibung, sonst Zeichen für Zeichen gleich; ähnlich aussehende Sonderzeichen gelten "
+        "nicht) und liefert Beschreibung und Standorte. Keine Teilwortsuche. Unbekannt: "
         "gefunden=false." + _EXAKT,
         {"name_oder_code": {**_TEXT, "description": "Code oder vollständiger Name der Fachrichtung"}},
         frozenset(),

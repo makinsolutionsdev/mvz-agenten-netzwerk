@@ -169,7 +169,8 @@ def test_ausschluss_meldet_unbekannte_ziffern(kb):
         ["90001", None],
         ["90001", 90002],
         [["90001"]],
-        ["90001"] * 101,
+        [f"8{n:04d}" for n in range(101)],
+        ["90001"] * 10_001,
     ],
 )
 def test_ausschluss_ungueltige_eingabe_liefert_fehler(kb, codes):
@@ -624,3 +625,144 @@ def test_datenbankfehler_wird_nicht_als_fachergebnis_verkleidet():
     with pytest.raises(sqlite3.OperationalError):
         ebm_lookup("90001", conn=leer)
     leer.close()
+
+
+# -- Nacharbeit nach der Prüfung durch B06 ---------------------------------------------------
+ZWSP = "\u200b"
+KELVIN = "\u212a"
+LANGES_S = "\u017f"
+
+
+@pytest.mark.parametrize(
+    "icd",
+    [
+        "I100",  # hinterlegt, aber nicht auf der Punktgrenze des Präfixes I10
+        "I10.777",  # nicht hinterlegt
+        "I10.9" + ZWSP,
+        ZWSP + "I10.9",
+        "I10XYZ",
+        "I10.",
+        "I10.90",
+        "I10' OR 1=1 --",
+        "I10.9' OR '1'='1",
+        "I10 ist erfunden",
+        "E11.9.1",
+        "E11.99",
+    ],
+)
+def test_b06_1_diagnosepflicht_nur_durch_hinterlegten_code_auf_punktgrenze(kb, icd):
+    ergebnis = diagnose_pruefen("90004", [icd], conn=kb)
+    assert (ergebnis["pflicht"], ergebnis["erfuellt"], ergebnis["passende"]) == (True, False, []), ergebnis
+    hinterlegt = icd_lookup(icd, conn=kb).get("gefunden") is True
+    assert ergebnis["unbekannt"] == ([] if hinterlegt else [icd.strip()])
+
+
+def test_b06_1_hinterlegter_code_ohne_punktgrenze_ist_bekannt_aber_passt_nicht(kb):
+    assert icd_lookup("I100", conn=kb)["gefunden"] is True
+    assert diagnose_pruefen("90004", ["I100"], conn=kb) == {
+        "gefunden": True,
+        "ebm_code": "90004",
+        "pflicht": True,
+        "erfuellt": False,
+        "passende": [],
+        "unbekannt": [],
+    }
+
+
+def test_b06_1_nicht_hinterlegte_codes_begruenden_nichts_neben_einem_passenden(kb):
+    ergebnis = diagnose_pruefen("90004", ["I10.777", "I100", "I10.9", "I10", "I10.9" + ZWSP], conn=kb)
+    assert ergebnis["erfuellt"] is True
+    assert ergebnis["passende"] == ["I10.9", "I10"]
+    assert ergebnis["unbekannt"] == ["I10.777", "I10.9" + ZWSP]
+
+
+def test_b06_1_passende_ohne_pflicht_nennt_ebenfalls_nur_hinterlegte_codes(kb):
+    ergebnis = diagnose_pruefen("90005", ["J45.0", "J45.777", "J450"], conn=kb)
+    assert (ergebnis["pflicht"], ergebnis["erfuellt"]) == (False, True)
+    assert ergebnis["passende"] == ["J45.0"]
+    assert ergebnis["unbekannt"] == ["J45.777", "J450"]
+
+
+@pytest.mark.parametrize(
+    "suche",
+    [
+        "Testfach " + KELVIN + "appa",
+        "testfach " + KELVIN + "appa",
+        "Te" + LANGES_S + "tfach Kappa",
+        "TE" + LANGES_S + "TFACH KAPPA",
+        "Te" + LANGES_S + "tfach Alpha",
+        "Testfach Kappa" + ZWSP + "x",
+        "Testfach K" + ZWSP + "appa",
+        "Testfach\u00a0Kappa",
+        "Testfach A\u0308gide",  # A + kombinierendes Trema statt Ä
+        "Testfach \u0391lpha",  # griechisches Alpha
+    ],
+)
+def test_b06_3_fachrichtungsname_ohne_unicode_verwechslungszeichen(kb, suche):
+    assert fachrichtung_suchen(suche, conn=kb) == {"gefunden": False, "name_oder_code": suche}
+
+
+@pytest.mark.parametrize("suche", ["Testfach Kappa", "testfach kappa", "TESTFACH KAPPA", "tESTFACH kAPPA"])
+def test_b06_3_gewoehnliche_gross_kleinschreibung_gilt_weiter(kb, suche):
+    assert fachrichtung_suchen(suche, conn=kb)["code"] == "TFK"
+
+
+@pytest.mark.parametrize(
+    "region",
+    [
+        "O" + LANGES_S + "t",
+        "We" + LANGES_S + "t",
+        "o" + LANGES_S + "T",
+        "Su\u0308d",
+        "Sud",
+        "Sued",
+        "Nord" + ZWSP + "x",
+    ],
+)
+def test_b06_3_region_ohne_unicode_verwechslungszeichen(kb, region):
+    assert set(standort_suchen("TFA", region, conn=kb)) == {"fehler"}
+
+
+def test_b06_3_vergleich_zeichen_fuer_zeichen():
+    from src.knowledge.tools.lookups import _name_gleich
+
+    for a, b in [
+        ("Kappa", "kAPPA"),
+        ("Ägide", "ägide"),
+        ("ÄGIDE", "ägide"),
+        ("Süd", "SÜD"),
+        ("x-1 y", "X-1 Y"),
+    ]:
+        assert _name_gleich(a, b) and _name_gleich(b, a), (a, b)
+    ungleich = [
+        (KELVIN, "k"),
+        (KELVIN, "K"),
+        (LANGES_S, "s"),
+        (LANGES_S, "S"),
+        ("ß", "ss"),
+        ("ß", "SS"),
+        ("ß", "\u1e9e"),  # großes ß
+        ("i", "\u0130"),  # I mit Punkt
+        ("I", "\u0131"),  # i ohne Punkt
+        ("\u00c5", "\u212b"),  # Å und Ångström-Zeichen
+        ("\u03c3", "\u03c2"),  # Sigma und Schluss-Sigma
+        ("a", "\u0430"),  # kyrillisches a
+        ("ab", "a"),
+        ("", "a"),
+    ]
+    for a, b in ungleich:
+        assert not _name_gleich(a, b) and not _name_gleich(b, a), (a, b)
+
+
+def test_b06_10_dubletten_zaehlen_nicht_gegen_die_grenze(kb):
+    viele = ["90002", "90001"] * 500
+    assert ausschluss_pruefen(viele, conn=kb) == {
+        "konflikte": [{"code_a": "90001", "code_b": "90002", "grund": "Testgrund A"}],
+        "unbekannt": [],
+    }
+    assert diagnose_pruefen("90004", ["I10.9"] * 5000, conn=kb)["passende"] == ["I10.9"]
+    genau_hundert = [f"8{n:04d}" for n in range(100)]
+    assert ausschluss_pruefen(genau_hundert * 3, conn=kb) == {"konflikte": [], "unbekannt": genau_hundert}
+    zu_viele = ausschluss_pruefen([*genau_hundert, "90001"], conn=kb)
+    assert set(zu_viele) == {"fehler"} and "verschiedene" in zu_viele["fehler"]
+    assert set(diagnose_pruefen("90004", [f"X{n:02d}.1" for n in range(101)], conn=kb)) == {"fehler"}

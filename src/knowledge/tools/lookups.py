@@ -6,7 +6,12 @@ Grundsätze, die für alle acht Funktionen gelten:
 - Eingaben werden nur getrimmt (Leerraum am Rand). **Codes** (EBM, ICD, Fachrichtung, Standort) werden
   danach zeichengenau verglichen, also MIT Unterscheidung von Groß- und Kleinschreibung: `i10.9` ist
   nicht `I10.9`, `kard` ist nicht `KARD`. **Namen** (Fachrichtungsname, Region) werden ohne
-  Unterscheidung von Groß- und Kleinschreibung verglichen (`str.casefold`), sonst ebenfalls exakt.
+  Unterscheidung von Groß- und Kleinschreibung verglichen, sonst ebenfalls exakt. Gleich gilt dabei nur
+  ein gewöhnliches Paar aus Groß- und Kleinbuchstabe (`K`/`k`, `Ä`/`ä`), Zeichen für Zeichen. Zeichen,
+  die nur durch Unicode-Faltung gleich würden, gelten nicht: Kelvin-Zeichen (U+212A) ist kein `k`,
+  langes s (U+017F) kein `s`, `ß` nicht `ss` (Befund B06-3; deshalb kein `str.casefold`).
+- Listen: erst trimmen und Dubletten entfernen, dann gilt die Grenze von 100 verschiedenen Einträgen
+  (B06-10). Zum Schutz werden höchstens 10 000 rohe Einträge angenommen.
 - Ungültige Eingaben (leer, falscher Typ, negatives Alter, Geschlecht außer w/m) liefern
   `{"fehler": "<Text>"}` und keine Exception, weil das Ergebnis als Tool-Ergebnis ans Modell geht.
   Fehler der Datenbank selbst (z. B. fehlende Tabelle) sind kein Eingabefehler und werden nicht verdeckt.
@@ -25,7 +30,8 @@ from typing import Any
 
 MAX_CODE_LAENGE = 64
 MAX_NAME_LAENGE = 200
-MAX_LISTE = 100
+MAX_LISTE = 100  # verschiedene Einträge nach dem Entfernen von Dubletten
+MAX_LISTE_ROH = 10_000  # rohe Einträge, reiner Schutz vor übergroßen Eingaben
 REGIONEN = ("Nord", "Süd", "Ost", "West", "Mitte")
 GESCHLECHTER = ("w", "m")
 
@@ -75,16 +81,33 @@ def _textliste(wert: Any, feld: str, leer_erlaubt: bool) -> tuple[list[str], str
         return [], f"{feld} muss eine Liste von Texten sein, erhalten: {type(wert).__name__}"
     if not wert and not leer_erlaubt:
         return [], f"{feld} darf nicht leer sein"
-    if len(wert) > MAX_LISTE:
-        return [], f"{feld} hat zu viele Einträge (höchstens {MAX_LISTE})"
+    if len(wert) > MAX_LISTE_ROH:
+        return [], f"{feld} hat zu viele Einträge (höchstens {MAX_LISTE_ROH})"
     eindeutig: list[str] = []
+    gesehen: set[str] = set()
     for index, eintrag in enumerate(wert):
         text, fehler = _text(eintrag, f"{feld}[{index}]")
         if fehler:
             return [], fehler
-        if text not in eindeutig:
+        if text not in gesehen:
+            gesehen.add(text)
             eindeutig.append(text)
+    if len(eindeutig) > MAX_LISTE:  # erst nach dem Entfernen der Dubletten (B06-10)
+        return [], f"{feld} hat zu viele verschiedene Einträge (höchstens {MAX_LISTE})"
     return eindeutig, None
+
+
+def _gleiches_zeichen(a: str, b: str) -> bool:
+    """Gleich oder ein gewöhnliches Paar aus Groß- und Kleinbuchstabe, das in beide Richtungen aufgeht.
+
+    Das Kelvin-Zeichen wird zwar zu `k` verkleinert, aber `k` wird nicht zum Kelvin-Zeichen vergrößert;
+    solche einseitigen Abbildungen zählen nicht."""
+    return a == b or (a.lower() == b and b.upper() == a) or (b.lower() == a and a.upper() == b)
+
+
+def _name_gleich(a: str, b: str) -> bool:
+    """Namensvergleich ohne Groß-/Kleinschreibung, ohne Unicode-Verwechslungszeichen (B06-3)."""
+    return len(a) == len(b) and all(_gleiches_zeichen(x, y) for x, y in zip(a, b, strict=True))
 
 
 def _platzhalter(anzahl: int) -> str:
@@ -214,11 +237,12 @@ def alter_geschlecht_pruefen(
 def diagnose_pruefen(ebm_code: Any, icd_codes: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
     """Prüft, ob zu einer EBM-Ziffer eine passende Diagnose vorliegt.
 
-    Vergleich laut Vertrag: Ein ICD-Code passt, wenn er mit einem hinterlegten Präfix beginnt
-    (`I10` passt auf `I10` und `I10.9`, aber nicht auf `I1`). Ohne Diagnosepflicht gilt
-    `pflicht: false, erfuellt: true`. Eine leere Diagnoseliste ist eine gültige Eingabe.
-    `unbekannt` nennt übergebene ICD-Codes, die nicht in der Wissensbasis stehen (nur Hinweis,
-    ändert `erfuellt` nicht)."""
+    Vertrag 1.3 mit Nachtrag nach B06-1: Ein ICD-Code passt nur, wenn er in `icd` hinterlegt ist UND
+    gleich einem hinterlegten Präfix ist oder mit Präfix + `.` beginnt. Präfix `I10` passt also auf die
+    hinterlegten Codes `I10` und `I10.9`, nicht auf `I1`, `I100` oder ein nicht hinterlegtes `I10.777`.
+    `passende` enthält nur hinterlegte Codes. Nicht hinterlegte Codes stehen in `unbekannt` und
+    begründen nichts. Ohne Diagnosepflicht gilt `pflicht: false, erfuellt: true`. Eine leere
+    Diagnoseliste ist eine gültige Eingabe."""
     ebm_code, fehler = _text(ebm_code, "ebm_code")
     if fehler:
         return _fehler(fehler)
@@ -234,8 +258,10 @@ def diagnose_pruefen(ebm_code: Any, icd_codes: Any, conn: sqlite3.Connection | N
         p["icd_praefix"]
         for p in _zeilen(conn, "SELECT icd_praefix FROM ebm_diagnose WHERE ebm_code = ?", (ebm_code,))
     ]
-    passende = [c for c in eindeutig if any(c.startswith(p) for p in praefixe)]
     bekannt = _vorhandene(conn, "SELECT code FROM icd WHERE code IN ({liste})", eindeutig)
+    passende = [
+        c for c in eindeutig if c in bekannt and any(c == p or c.startswith(p + ".") for p in praefixe)
+    ]
     return {
         "gefunden": True,
         "ebm_code": ebm_code,
@@ -259,7 +285,7 @@ def fachrichtung_suchen(name_oder_code: Any, conn: sqlite3.Connection | None = N
     if zeile is None:
         # Namensvergleich in Python: SQLite vergleicht ohne Zusatz nur ASCII ohne Groß-/Kleinschreibung.
         alle = _zeilen(conn, "SELECT code, name, beschreibung FROM fachrichtung ORDER BY code")
-        treffer = [z for z in alle if z["name"].strip().casefold() == suche.casefold()]
+        treffer = [z for z in alle if _name_gleich(z["name"].strip(), suche)]
         if len(treffer) > 1:
             return _fehler(
                 "name ist nicht eindeutig, bitte den Code verwenden: " + ", ".join(z["code"] for z in treffer)
@@ -291,7 +317,7 @@ def standort_suchen(
         region, fehler = _text(region, "region")
         if fehler:
             return _fehler(fehler)
-        passend = [r for r in REGIONEN if r.casefold() == region.casefold()]
+        passend = [r for r in REGIONEN if _name_gleich(r, region)]
         if not passend:
             return _fehler("region muss eine von " + ", ".join(REGIONEN) + " sein")
         region = passend[0]
