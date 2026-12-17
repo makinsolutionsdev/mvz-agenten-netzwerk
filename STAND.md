@@ -27,7 +27,7 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   ist zeitabhängig und besteht gegen echtes Redis).
 - Phase 3, Stand (2026-12-17): Vertrag `docs/vertraege-phase3.md` steht (`cdfbbab`). Gestartet sind sechs Bau-Agenten in eigenen
   Worktrees: B17 (T40), B19 (T42), B21 (T44), B22 (T45), B23 (T46), B24 (T47), dazu ein Bau-Agent für das Tool `icd_suchen`.
-  B18 (T41) und B20 (T43) starten, sobald `icd_suchen` zusammengeführt ist. Danach: zusammenführen, Suite beidseitig,
+  `icd_suchen` ist zusammengeführt (`f065841`); B18 (T41) und B20 (T43) sind danach gestartet. Alle acht Bau-Agenten laufen. Danach: zusammenführen, Suite beidseitig,
   Prüfer B25–B28 (T48–T51), Nacharbeit, Live-Nachweis, Export, Bericht, Meldung vor Phase 4.
   Vorgaben aus der Nachprüfung: `icd_suchen` nach T30 (Wortmengen), Alter aus `quartal` (NP13-8).
   Entscheidung des Leads (E19): `abrechnung_quartal` und `arztbrief_standard` enden mit `human_review: true`.
