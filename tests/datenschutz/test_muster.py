@@ -31,7 +31,7 @@ EIGENE_FORMULIERUNGEN = [
         "Mustolf von Beispielstein",
         True,
     ),
-    ("Patientin Musterfeld berichtet über Schwindel.", "name", "Musterfeld", False),
+    ("Patientin Musterfeld berichtet über Schwindel.", "name", "Musterfeld", True),
     ("Name: Fiktoria Erdacht-Beispiel", "name", "Fiktoria Erdacht-Beispiel", True),
     ("Patient: Platzhalter, Probolf", "name", "Platzhalter, Probolf", True),
     (
@@ -53,8 +53,8 @@ EIGENE_FORMULIERUNGEN = [
     ("Frau Musterfeld (12.05.1949) stellt sich vor.", "geburtsdatum", "12.05.1949", True),
     ("geboren am 4. Juli 1980 in Musterstadt", "geburtsdatum", "4. Juli 1980", True),
     ("Geb.-Datum 1955-02-17", "geburtsdatum", "1955-02-17", True),
-    ("Der Patient, Jahrgang 1948, ist rüstig.", "geburtsdatum", "1948", False),
-    ("Ich bin am 02.02.1990 zur Welt gekommen.", "geburtsdatum", "02.02.1990", False),
+    ("Der Patient, Jahrgang 1948, ist rüstig.", "geburtsdatum", "1948", True),
+    ("Ich bin am 02.02.1990 zur Welt gekommen.", "geburtsdatum", "02.02.1990", True),
     ("Tel.: 0000/123456", "telefon", "0000/123456", True),
     ("Sie erreichen mich mobil unter 0000 12 34 56 78.", "telefon", "0000 12 34 56 78", True),
     ("Rückruf bitte an +00 000 5550123", "telefon", "+00 000 5550123", True),
@@ -62,7 +62,7 @@ EIGENE_FORMULIERUNGEN = [
     ("Meine Nummer: 0000-5550142", "telefon", "0000-5550142", True),
     ("Tel 555 0123", "telefon", "555 0123", True),
     ("Durchwahl 5550177 bei Rückfragen", "telefon", "5550177", True),
-    ("Anruf unter 0000.555.0123 möglich", "telefon", "0000.555.0123", False),
+    ("Anruf unter 0000.555.0123 möglich", "telefon", "0000.555.0123", True),
     ("Versichertennummer: X000123456", "versichertennummer", "X000123456", True),
     ("KVNR X000654321 liegt vor", "versichertennummer", "X000654321", True),
     ("Vers.-Nr. X000111222", "versichertennummer", "X000111222", True),
@@ -83,7 +83,7 @@ EIGENE_FORMULIERUNGEN = [
     ("Adresse Beispiel-Allee 77", "adresse", "Beispiel-Allee 77", True),
     ("Sie wohnt Lange Straße 5 in Testdorf.", "adresse", "Lange Straße 5", True),
     ("wohnhaft 00000 Fiktivingen", "adresse", "00000 Fiktivingen", True),
-    ("Hausbesuch: Platzhalterhof 9", "adresse", "Platzhalterhof 9", False),
+    ("Hausbesuch: Platzhalterhof 9", "adresse", "Platzhalterhof 9", True),
     ("Die Patientin wohnt im Musterweg, Hausnummer unbekannt.", "adresse", "Musterweg", False),
     ("Postfach 1234, 00000 Testdorf", "adresse", "Postfach 1234, 00000 Testdorf", False),
     ("Wohnt in Beispielhausen, Erfundene Chaussee 101b.", "adresse", "Erfundene Chaussee 101b", True),
@@ -130,13 +130,14 @@ def test_eigene_formulierungen(text, art, wert, gefunden):
 
 
 def test_eigene_formulierungen_bilanz():
-    """Die Zahlen aus dem STAND-Block: 34 von 44 gefunden, 10 bekannte Lücken; im ersten Lauf vor zwei
-    Nachbesserungen waren es 30 von 44."""
+    """Die Zahlen aus dem STAND-Block: nach der Nacharbeit B25 sind 39 von 44 gefunden (vorher 34), es
+    bleiben 5 bekannte Lücken: Name ohne jeden Zusammenhang, kleingeschriebener Name, Name nach „Es
+    schreibt Ihnen“, Straßenname ohne Hausnummer."""
     gefunden = sum(1 for *_rest, ok in EIGENE_FORMULIERUNGEN if ok)
-    assert (gefunden, len(EIGENE_FORMULIERUNGEN)) == (34, 44)
+    assert (gefunden, len(EIGENE_FORMULIERUNGEN)) == (39, 44)
     # Von den Lücken wird auch nichts unter einer anderen Art geschwärzt (der Wert bleibt lesbar).
     lesbar = [wert for text, _art, wert, ok in EIGENE_FORMULIERUNGEN if not ok and wert in mu.schwaerze(text)]
-    assert len(lesbar) == 10
+    assert len(lesbar) == 4  # die fünfte Lücke wird unter einer anderen Art geschwärzt
 
 
 @pytest.mark.parametrize("text", GEGENBEISPIELE)

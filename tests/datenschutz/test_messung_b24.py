@@ -16,9 +16,12 @@ from src.agents.datenschutz import muster
 from tests.datenschutz.messung_b24 import messe
 
 N = 500
+# Arten, die die Generatoren im Soll führen. `email` kennt der Scanner seit der Nacharbeit B25, die
+# Generatoren schreiben keine Mailadressen.
+SOLL_ARTEN = tuple(art for art in muster.ARTEN if art != "email")
 ERWARTETE_ARTEN = {
     "gen-termin": {"name", "telefon"},
-    "gen-ueberweisung-diktat": set(muster.ARTEN),
+    "gen-ueberweisung-diktat": set(SOLL_ARTEN),
     "gen-abrechnung": set(),
 }
 
@@ -67,6 +70,6 @@ def test_policy_pruefer_mit_nachgebildeten_ergebnissen(bericht, typ):
     assert z["sauber_ok"] == z["faelle"] and z["sauber_reject"] == 0
     assert z["sauber_mit_restlicher_pii_durchgelassen"] == 0
     assert z["leck_text_reject"] == z["leck_text_faelle"] >= 150
-    for art in muster.ARTEN:
+    for art in SOLL_ARTEN:
         assert z[f"leck_wert_{art}_reject"] == z[f"leck_wert_{art}"] >= 50, art
     assert z["mit_injection_ok"] == z["mit_injection"] == z["mit_injection_verdacht_gemeldet"] >= 5

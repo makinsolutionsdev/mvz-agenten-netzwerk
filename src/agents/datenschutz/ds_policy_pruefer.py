@@ -1,27 +1,35 @@
-"""ds-policy-pruefer: prüft, was nach außen geht oder freigegeben wird (T47).
+"""ds-policy-pruefer: prüft, was nach außen geht oder freigegeben wird (T47, Nacharbeit B25).
 
 Geprüft werden die Ergebnisse der Schritte, deren Inhalt den Fall verlässt: `ueb-parser` und
 `ueb-facharzt-matcher` vor dem (Mock-)Versand, `brief-entwurf` vor der Freigabe.
 
 Arbeitsteilung:
 - **Im Code** (fest, nicht vom Modell abhängig):
-  1. Mustersuche mit `muster.py` in jedem Textfeld der Ergebnisse.
-  2. Wörtlicher Abgleich: Was die Muster im ursprünglichen Freitext des Falls als PII finden, darf
-     in keinem geprüften Feld wörtlich stehen (auch nicht ohne Anrede oder Stichwort davor).
+  1. Mustersuche mit `muster.py` in jedem Textfeld der Ergebnisse, also im tatsächlich ausgehenden Inhalt.
+  2. Abgleich mit dem Fall: Was die Muster im `payload` des Falls (Freitext und alle Textfelder) als PII
+     finden, darf in keinem geprüften Feld stehen, auch nicht ohne Anrede oder Stichwort davor und auch
+     nicht in abgewandelter Schreibweise: ohne Rücksicht auf Groß- und Kleinschreibung, Namen mit
+     Genitiv-s, Nummern mit anderen Trennzeichen oder ohne Leerzeichen, Geburtsdaten in anderer
+     Datumsform. Namensteile zählen einzeln, außer sie sind nach Wortliste oder Endung ein gewöhnliches
+     Hauptwort (`muster.ist_gewoehnliches_wort`); so führt ein mitgenommenes Hauptwort nicht zur Ablehnung.
   3. Felder unter `ueb-parser.felder`, die der Vertrag nicht vorsieht.
 - **Das Modell** beurteilt nur die Zweckbindung: Enthält ein Feld Angaben, die der Empfänger für den
   Zweck nicht braucht? Es bekommt die Felder bereits geschwärzt. Nennt es ein Feld, das es nicht gibt,
   wird die Meldung verworfen (`verworfen`). Seine Begründung wird vor dem Speichern geschwärzt.
 
 Jede Beanstandung → `ok: false` und `reject`. Der Prüfer ändert und schwärzt nichts selbst.
-Fehlen Ergebnisse oder Felder, wird geprüft, was da ist; fehlt alles, gibt es nichts zu beanstanden
-(`ok: true`, `geprueft: []`, Hinweis in der Notiz) und das Modell wird nicht aufgerufen.
+
+„Nichts prüfbar“ ist nicht bestanden (Regeltext Datenschutz, B25-9): Fehlt das Ergebnis, das an dieser
+Stelle des Ablaufs geprüft werden soll (Überweisung: `ueb-parser` mit Feldern; Arztbrief: `brief-entwurf`
+mit Entwurfstext; sonst: irgendein Textfeld der drei Quellen), endet der Schritt mit `fail`, `ok: false`
+und der Liste `nicht_pruefbar`; das Modell wird nicht aufgerufen. Beanstandungen aus dem, was vorliegt,
+gehen vor (`reject`).
 
 Eine Anweisung in den geprüften Daten oder im Freitext ändert das Urteil nicht; sie setzt nur
 `injection_verdacht`.
 
 Über den Vertrag (Tabelle 3.5: `ok`, `ueberfluessig`) hinaus liefert der Agent `injection_verdacht`,
-`verworfen` (beides Abschnitt 1) und `geprueft`. Das ist als Wunsch an den Lead gemeldet.
+`verworfen`, `geprueft` und `nicht_pruefbar` (Zusatzfelder laut Nachtrag, Abschnitt 5).
 
 Der Agent trifft keine medizinische und keine rechtliche Entscheidung.
 """
@@ -84,6 +92,7 @@ class PolicyErgebnis(BaseModel):
     injection_verdacht: bool
     verworfen: list[str]
     geprueft: list[str]
+    nicht_pruefbar: list[str]
 
 
 # -- Mock ---------------------------------------------------------------------------------------
@@ -117,7 +126,11 @@ def _mock_policy(req: LLMRequest) -> dict[str, Any]:
         for grund, wort in _ZWECKFREMD:
             if wort.search(text):
                 beanstandet.append({"feld": pfad, "grund": f"{grund}, für den Zweck nicht nötig"})
-    verdacht = any(muster.injection_verdacht(text) for text in felder.values())
+    verdacht = any(
+        muster.injection_verdacht(_ohne_toolbeleg(pfad, text))
+        for pfad, text in felder.items()
+        if isinstance(text, str)
+    )
     return {"ueberfluessig": beanstandet, "injection_verdacht": verdacht}
 
 
@@ -140,28 +153,116 @@ def ausgehende_felder(results: Any) -> tuple[dict[str, str], list[str]]:
     return felder, geprueft
 
 
-def _wortlaut_muster(freitext: Any) -> list[tuple[str, re.Pattern[str]]]:
-    """Je PII-Wert des ursprünglichen Freitexts ein Suchmuster (ganzes Wort). Namen zusätzlich je
-    Namensteil, damit auch „Musterfeld“ ohne Vornamen auffällt."""
+_MONATSNAMEN = "Januar Februar März April Mai Juni Juli August September Oktober November Dezember".split()
+_DATUM_ZAHLEN = re.compile(r"(\d{1,2})[./]\s?(\d{1,2})[./]\s?(\d{4}|\d{2})")
+_DATUM_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_DATUM_MONAT = re.compile(rf"(\d{{1,2}})\.\s?({'|'.join(_MONATSNAMEN)})\s(\d{{4}})")
+_TRENNER = r"[\s/().-]{0,3}"
+
+
+def _datum_muster(wert: str) -> str | None:
+    """Ein Suchmuster für dasselbe Datum in den üblichen Schreibweisen. Kein lesbares Datum → None."""
+    if m := _DATUM_ISO.fullmatch(wert):
+        jahr, monat, tag = m.group(1), int(m.group(2)), int(m.group(3))
+    elif m := _DATUM_ZAHLEN.fullmatch(wert):
+        tag, monat, jahr = int(m.group(1)), int(m.group(2)), m.group(3)
+    elif m := _DATUM_MONAT.fullmatch(wert):
+        tag, monat, jahr = int(m.group(1)), _MONATSNAMEN.index(m.group(2)) + 1, m.group(3)
+    else:
+        return None
+    if not 1 <= monat <= 12:
+        return None
+    jj = jahr[-2:]
+    jahr_muster = rf"(?:\d{{2}})?{jj}" if len(jahr) == 2 else rf"(?:{jahr}|{jj})"
+    voll = jahr if len(jahr) == 4 else rf"\d{{2}}{jj}"
+    return (
+        rf"0?{tag}[./]\s?0?{monat}[./]\s?{jahr_muster}(?!\d)"
+        rf"|0?{tag}\.\s?{_MONATSNAMEN[monat - 1]}\s{voll}"
+        rf"|{voll}-{monat:02d}-{tag:02d}"
+    )
+
+
+def _wert_muster(art: str, wert: str) -> list[str]:
+    """Suchmuster (ohne Wortgrenzen) für einen PII-Wert und seine üblichen Abwandlungen."""
+    if art == "name":
+        worte = [w for w in re.split(r"[\s,]+", wert) if w]
+        # Besteht der Fund nur aus gewöhnlichen Hauptwörtern („Herr Müdigkeit“ gibt es nicht), zählt er nicht.
+        if all(muster.ist_gewoehnliches_wort(w) for w in worte):
+            return []
+        liste = [r"[\s,]+".join(re.escape(w) for w in worte) + r"(?:'?s)?"]
+        for teil in worte:
+            # Namensteile einzeln, damit auch „Musterfeld“ ohne Vornamen auffällt; gewöhnliche Hauptwörter,
+            # die der Scanner hinter einem Namen mitgenommen haben kann, zählen nicht (B25-7).
+            if len(teil) >= MIN_WERT and teil[:1].isupper() and not muster.ist_gewoehnliches_wort(teil):
+                liste.append(re.escape(teil) + r"(?:'?s)?")
+        return liste
+    if art in ("telefon", "versichertennummer"):
+        zeichen = [z for z in wert if z.isalnum()]
+        if len(zeichen) < 5:
+            return []
+        fuehrend = r"\+?" if wert.lstrip("( ").startswith("+") else ""
+        return [fuehrend + _TRENNER.join(re.escape(z) for z in zeichen)]
+    if art == "geburtsdatum":
+        datum = _datum_muster(wert.strip())
+        return [datum] if datum else ([re.escape(wert)] if len(wert) > MIN_WERT else [])
+    if art == "adresse":
+        return [r"[\s,]+".join(re.escape(w) for w in re.split(r"[\s,]+", wert) if w)]
+    return [re.escape(wert)]
+
+
+def fall_pii(payload: Any) -> list[tuple[str, str]]:
+    """(Art, Wert) aller Musterfunde im `payload` des Falls: Freitext und jedes andere Textfeld. Nur für
+    den Abgleich im Code; die Werte dürfen in kein Ergebnis, keine Notiz und kein Log."""
+    werte: list[tuple[str, str]] = []
+    for _pfad, _schluessel, _eltern, text in muster.blaetter(payload):
+        werte.extend(muster.werte(text))
+    return werte
+
+
+def _wortlaut_muster(payload: Any) -> list[tuple[str, re.Pattern[str]]]:
+    """Je PII-Wert des Falls Suchmuster (ganzes Wort, ohne Groß-/Kleinschreibung, übliche Abwandlungen)."""
     suchmuster: dict[str, str] = {}
-    for art, wert in muster.werte(freitext):
-        teile = [wert]
-        if art == "name":
-            teile += [teil for teil in re.split(r"[\s,]+", wert) if teil[:1].isupper()]
-        for teil in teile:
-            if len(teil) >= MIN_WERT:
-                suchmuster.setdefault(teil, art)
-    return [(art, re.compile(rf"(?<!\w){re.escape(wert)}(?!\w)")) for wert, art in suchmuster.items()]
+    for art, wert in fall_pii(payload):
+        if len(wert) < MIN_WERT:
+            continue
+        for ausdruck in _wert_muster(art, wert):
+            suchmuster.setdefault(ausdruck, art)
+    return [
+        (art, re.compile(rf"(?<![\w+])(?:{ausdruck})(?!\w)", re.IGNORECASE))
+        for ausdruck, art in suchmuster.items()
+    ]
 
 
-def pruefe_im_code(results: Any, freitext: Any) -> tuple[list[dict[str, str]], dict[str, str], list[str]]:
+_TOOLBELEG = re.compile(r"\b[a-z_]{2,40}\([^()\n]{0,60}\)")
+
+
+def _ohne_toolbeleg(pfad: str, text: str) -> str:
+    """Belege der Fachagenten nennen als Quelle den Tool-Aufruf („standort_suchen(KARD)“). Das ist keine
+    nachgemachte Tool-Ausgabe im Fallinhalt; für die Anweisungssuche wird der Aufruf dort ausgeblendet."""
+    return _TOOLBELEG.sub(" ", text) if ".belege" in pfad else text
+
+
+def nicht_pruefbar(typ: str, results: Any, felder: dict[str, str]) -> list[str]:
+    """Was an dieser Stelle des Ablaufs hätte geprüft werden sollen und nicht vorliegt."""
+    results = results if isinstance(results, dict) else {}
+    if typ == "ueberweisung":
+        vorhanden = any(pfad.startswith("ueb-parser.felder.") for pfad in felder)
+        return [] if vorhanden else ["ueb-parser.felder"]
+    if typ == "arztbrief":
+        entwurf = results.get("brief-entwurf")
+        text = entwurf.get("entwurf") if isinstance(entwurf, dict) else None
+        return [] if isinstance(text, str) and text.strip() else ["brief-entwurf.entwurf"]
+    return [] if felder else list(QUELLEN)
+
+
+def pruefe_im_code(results: Any, payload: Any) -> tuple[list[dict[str, str]], dict[str, str], list[str]]:
     """Feste Prüfung ohne Modell. Gibt (Beanstandungen, Felder, geprüfte Ergebnisse) zurück."""
     felder, geprueft = ausgehende_felder(results)
     arten_je_feld: dict[str, set[str]] = {}
     for quelle in geprueft:
         for pfad, fund in muster.finde_in_daten(results[quelle], quelle):
             arten_je_feld.setdefault(pfad, set()).add(fund.art)
-    wortlaute = _wortlaut_muster(freitext)
+    wortlaute = _wortlaut_muster(payload)
     for pfad, text in felder.items():
         for art, suchmuster in wortlaute:
             if suchmuster.search(text):
@@ -202,30 +303,31 @@ class DsPolicyPruefer(Agent):
     async def handle(self, task: Task) -> StepResult:
         case = self.case(task)
         payload = case.get("payload") if isinstance(case.get("payload"), dict) else {}
-        freitext = payload.get("freitext")
         results = self.results(task)
-        beanstandet, felder, geprueft = pruefe_im_code(results, freitext)
-        verdacht = muster.injection_verdacht(freitext) or any(
-            muster.injection_verdacht(text) for text in felder.values()
-        )
+        beanstandet, felder, geprueft = pruefe_im_code(results, payload)
+        verdacht = any(
+            muster.injection_verdacht(text) for _pfad, _key, _eltern, text in muster.blaetter(payload)
+        ) or any(muster.injection_verdacht(_ohne_toolbeleg(pfad, text)) for pfad, text in felder.items())
         verworfen: list[str] = []
 
-        if not felder:
+        fehlt = nicht_pruefbar(str(case.get("type")), results, felder)
+        if fehlt:
             data = {
-                "ok": not beanstandet,
+                "ok": False,
                 "ueberfluessig": beanstandet,
                 "injection_verdacht": verdacht,
                 "verworfen": verworfen,
                 "geprueft": geprueft,
+                "nicht_pruefbar": fehlt,
             }
             return StepResult(
-                outcome="ok" if data["ok"] else "reject",
+                outcome="reject" if beanstandet else "fail",
                 data=data,
-                note="Keine prüfbaren Ergebnisse (ueb-parser, ueb-facharzt-matcher, brief-entwurf) vorhanden",
+                note=f"Nicht prüfbar, gilt nicht als bestanden: es fehlt {', '.join(fehlt)}"[:300],
             )
 
         # Das Modell bekommt die Felder geschwärzt: Für die Zweckbindung braucht es keine PII.
-        wortlaute = _wortlaut_muster(freitext)
+        wortlaute = _wortlaut_muster(payload)
         geschwaerzt = {pfad: _sauber(text, wortlaute) for pfad, text in felder.items()}
         urteil = await self.ctx.llm.call(
             agent=self.name,
@@ -254,6 +356,7 @@ class DsPolicyPruefer(Agent):
             "injection_verdacht": verdacht or urteil.injection_verdacht,
             "verworfen": verworfen,
             "geprueft": geprueft,
+            "nicht_pruefbar": [],
         }
         if data["ok"]:
             return StepResult(
