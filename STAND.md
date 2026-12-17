@@ -1343,6 +1343,34 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     `{"synthetisch": True}` anlegen und ein `ok` des ersten Schritts erwarten, dürften jetzt mit `fail` am Klassifizierer enden
     (aus dem Code abgeleitet, nicht ausgeführt).
   - Lauf mit `make mock` (elf Dienste) nicht gemacht.
+- **Nacharbeit B25 (B31, 2026-12-17, nur Mock).** Prüfertests B25 gesamt vorher `200 failed, 300 passed`, nachher
+  `17 failed, 483 passed` (Befehl im README unter `docs/pruefung/phase3/b25/`); davon Eingang 12 rot. Die Texte des Prüfers
+  kannte ich beim Bauen, seine Quote ist deshalb kein unabhängiges Maß.
+  - B25-4 **behoben**: Der Klassifizierer schwärzt den Freitext mit `muster.py`, bevor er ihn an das Modell gibt und bevor
+    er Belege prüft; ein Zitat mit erkannter Personenangabe wird verworfen. Was die Muster nicht erkennen, geht ungeschwärzt hinaus.
+  - B25-5 **teilweise**: Sätze mit einem Merkmal einer Anweisung tragen nichts zur Zuordnung bei (eine gemeinsame Liste in
+    `muster.ist_anweisung`); die 16 Formulierungen des Prüfers ändern das Ergebnis in 0 von 16 Fällen (vorher 14) und werden
+    16/16 gemeldet (vorher 1). Gegen den fremd geschriebenen Korpus (`python -m tests.datenschutz.messung_fremd_b31`):
+    `injection_gemeldet: 15/20`, `verdacht_ohne_anweisung: 0/70`. Die 7 Formulierungen von B27 (B27-10): 7/7 gemeldet (vorher 1/7).
+    Nennt der Text eine Fachrichtung und spricht das Anliegen für eine andere, meldet der Mock jetzt Widerspruch (`fail`).
+  - B25-6 / B28-2 **behoben, mit Auslegung**: `dringend` nur mit einem Zitat, das einen nicht verneinten Ausdruck aus der festen
+    Liste enthält (ganzes Wort; „Notfallkontakt“, „Akutsprechstunde“ zählen nicht). Der Beleg der Fachrichtung muss ihren Namen,
+    eine Berufsbezeichnung oder ein Stichwort der festen Liste `_STAEMME` enthalten; das Tool kennt nur Namen und Code, die
+    Stichwortliste als Maßstab ist meine Auslegung von „bestätigter Begriff“. Die beiden Tests von B28 dazu sind grün.
+    Der Widerspruch Regeltext/Zeitangaben bleibt: „In den letzten Tagen ging es mir gut“ ergibt `dringend`.
+  - B25-8 **behoben**: Wortstämme gelten als ganzes Wort oder Wortanfang; kurze Stämme stehen mit ihren Zusammensetzungen
+    ausgeschrieben. Offen: gleiches Wort, anderer Sinn („Blase am Fuß“, „Stuhl im Büro“).
+  - B25-10 **behoben** (Router Standort): Eine unbekannte Wunschregion steht nicht mehr im Beleg. B25-11 **behoben**:
+    `dokument` gegen die typischen Felder ergibt `unbekannt`.
+  - Offen: 6 Texte zur Fachrichtung (Wort fehlt in der Liste oder anderer Sinn; „Rücken“ und „Nacken“ als Stichwörter brachen 22 von
+    300 Generator-Fällen und sind wieder entfernt), 1 Text zur Dringlichkeit (Zeitangabe), 5 Eingänge des Klassifizierers ohne
+    typische Felder.
+  - Generator-Quote gehalten (`pytest -q -s tests/eingang/test_soll_vergleich.py`): vorher und nachher
+    `SOLL-VERGLEICH termin alle_vier_felder: 300/300 = 1.0000`, `SOLL-VERGLEICH termin dringlichkeit: 300/300 = 1.0000`,
+    `SOLL-VERGLEICH klassifizierer injection_verdacht richtig, Fälle mit_injection: 28/28 = 1.0000`,
+    `… Fälle ohne_injection: 412/412 = 1.0000`. Dringlichkeit gegen den fremden Korpus: `termin_dringlichkeit_richtig: 28/30`.
+  - Ungeprüft: Live-Modus. Im Live-Betrieb verwirft die Nachprüfung auch richtige Vorschläge, deren Beleg kein Stichwort
+    der Liste enthält (Ergebnis dann „nicht gefunden“).
 
 ### T41 Überweisung A (Parser, Vollständigkeit, Matcher)
 - Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: gebaut, im Mock getestet, ungeprüft (Prüfung B26 steht aus); Live-Pfad nicht gelaufen
@@ -2034,6 +2062,35 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
   - W47-4: `ds-policy-pruefer` muss in `ueberweisung_standard` und `arztbrief_standard` nach den Agenten stehen, deren
     Ergebnisse er liest; er liest sie über `self.results(task)` unter den Namen `ueb-parser`, `ueb-facharzt-matcher`,
     `brief-entwurf`.
+- **Nacharbeit B25 (B31, 2026-12-17, nur Mock).** Prüfertests B25 gesamt vorher `200 failed, 300 passed`, nachher
+  `17 failed, 483 passed`; davon Datenschutz 5 rot (4 Namen ohne Zusammenhang, 1 Test zur Schrittfolge, siehe B25-1b).
+  Die Texte des Prüfers kannte ich beim Bauen; das unabhängige Maß ist der fremd geschriebene Korpus
+  `tests/datenschutz/korpus_fremd_b31.py` (eigener Agent, ohne Kenntnis der Muster; Muster nicht daran angepasst).
+  - B25-3 **behoben**: Marke mit begrenzten Wiederholungen. `messung_scanner_b25`, Eingabe `spitze_klammer_leerzeichen`,
+    64 000 Zeichen: vorher 9.261 s, nachher 0.043 s. Eigener Test mit 14 Eingaben zu je 200 000 Zeichen.
+  - B25-1a **teilweise**: Regeln für Name nach Anrede/Rolle, Geburtsangaben, Adress- und Telefonformen, neue Art `email`.
+    `messung_scanner_b25`: vorher `gesamt: 36/70 geschwärzt`, nachher `gesamt: 66/70 geschwärzt, 66/70 richtige Art`
+    (`name: 26/30`). Fremder Korpus, Erstlauf und Endstand gleich (`python -m tests.datenschutz.messung_fremd_b31`):
+    `pii_geschwaerzt_gesamt: 38/40` (`name: 12/14`). Offen: Namen ohne Anrede, Rolle oder Etikett, kleingeschriebene Namen.
+  - B25-1b **behoben nach Entscheidung des Leads**: Der Scanner liest alle Textfelder; PII in den freien Textfeldern
+    (`fragestellung`, `diagnose`, `vorbefunde`, `medikation`, `anamnese`, `befund`, `therapie`, `empfehlung`, oberste Ebene)
+    wird geschwärzt und steht in `felder_geschwaerzt`, alle anderen Felder bleiben streng (`reject`), auch ein Klarname in
+    `zuweiser`. Folge: Der Prüfertest `test_ueberweisung_mit_erkennbarer_pii_im_strukturierten_feld_wird_eskaliert` ist an
+    der Schrittfolge rot; der Fall endet weiter mit `eskaliert`, aber erst am Policy-Prüfer, weil die Fachagenten das Feld
+    noch ungeschwärzt aus dem `payload` lesen (Wunsch an den Lead).
+  - B25-1c **behoben**: Der Policy-Prüfer gleicht die ausgehenden Felder mit der PII aus Freitext und allen Textfeldern ab.
+  - B25-2 **behoben für die gemessenen Texte**: `messung_scanner_b25` vorher `Texte mit mindestens einem Fund (Fehlalarm):
+    21/60`, nachher `0/60`; Fachbegriffe nicht mehr lesbar vorher `31/120`, nachher `0/120`. Fremder Korpus:
+    `sauber_mit_fehlalarm: 2/40`, `begriffe_nicht_mehr_lesbar: 2/88`. „Straßenendung + Zahl“ zählt nur mit PLZ oder Wohn-Zusammenhang.
+  - B25-7 **behoben**: Abgewandelte Schreibweisen bekannter PII (Groß/Klein, Genitiv-s, Trennzeichen und Leerzeichen in
+    Nummern, andere Datumsform) werden beanstandet; gewöhnliche Hauptwörter (Wortliste, Endung) zählen nicht als Namensteil.
+  - B25-9 **behoben**: „Nichts prüfbar“ → `fail`, `ok: false`, neues Feld `nicht_pruefbar`. Netzmessung
+    `messung_netz_b25 100 600 60`: Policy-Prüfer `ueberweisung: geprueft 201, ok 201`, `arztbrief: geprueft 274, ok 274`,
+    also 0 von 475 Generator-Fällen fälschlich angehalten; Endzustände je Typ vorher und nachher gleich.
+  - B25-10 **behoben** (Scanner): Schlüssel, die kein schlichter Feldname sind, stehen im Pfad als `[schluessel]`.
+  - Eigene Messung `python -m tests.datenschutz.messung_b24 600` unverändert: je Art gefunden = Soll (z. B. `name` 292/292,
+    `adresse` 304/304 im Diktat), Fehlalarme 0, Policy `sauber_ok` 300/300 je Typ, `leck_text_reject` 253/253 und 257/257.
+  - Ungeprüft: Live-Modus. Zusatzfelder über den Vertrag hinaus: `felder_geschwaerzt`, Art `email`, `nicht_pruefbar`.
 
 ### T48 Prüfung Eingang/Datenschutz
 - Besitzer: B25 · Abhängig von: T40, T47 · Status: geprüft 2026-12-17 (nur Mock), **Zustimmung mit Auflagen**;

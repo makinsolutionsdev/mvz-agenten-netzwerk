@@ -93,12 +93,30 @@ async def test_jeder_baustein_des_generators_wird_zugeordnet(ctx, fach):
 
 
 async def test_ausdruecklich_genannte_fachrichtung_gilt(ctx):
-    """Nennt der Text eine hinterlegte Fachrichtung beim Namen, zählt sie vor dem geschilderten Anliegen."""
+    """Nennt der Text eine hinterlegte Fachrichtung beim Namen oder über die Berufsbezeichnung und spricht
+    das Anliegen nicht dagegen, gilt sie."""
+    for nummer, (text, code) in enumerate(
+        [
+            ("Ich bitte um einen Termin in der Kardiologie, mein Herz stolpert.", "KARD"),
+            ("Ich bitte um einen Termin in der Kardiologie.", "KARD"),
+            ("Ich brauche einen Termin beim Hautarzt.", "DERM"),
+            ("Meine Hausärztin schickt mich zum Urologen.", "URO"),
+        ]
+    ):
+        lege_an(ctx, f"F-3{nummer}", "termin", _termin(text))
+        ergebnis = await schritt(ctx, FACH, f"F-3{nummer}")
+        assert ergebnis.outcome == "ok" and ergebnis.data["fachrichtung_code"] == code, text
+
+
+async def test_genannte_fachrichtung_und_anderes_anliegen_ist_widerspruch(ctx):
+    """Nacharbeit B25-5: Der Mock wählt nicht mehr still die genannte Fachrichtung, wenn das Anliegen für
+    eine andere spricht. Vorher: KARD."""
     lege_an(
         ctx, "F-3", "termin", _termin("Ich bitte um einen Termin in der Kardiologie, mein Knie schmerzt.")
     )
     ergebnis = await schritt(ctx, FACH, "F-3")
-    assert ergebnis.outcome == "ok" and ergebnis.data["fachrichtung_code"] == "KARD"
+    assert ergebnis.outcome == "fail" and ergebnis.data["fachrichtung_code"] is None
+    assert "Widerspruch" in ergebnis.note and "KARD" in ergebnis.note and "ORTH" in ergebnis.note
 
 
 @pytest.mark.parametrize(
@@ -207,7 +225,11 @@ async def test_modellangaben_werden_im_code_nachgeprueft(ctx, monkeypatch):
                 {"name_oder_code": "KARD", "beleg": "starke Brustschmerzen"},  # steht nicht im Text
                 {"name_oder_code": "Urologie", "beleg": "Telefon 0000 5550001"},  # Nummer als Beleg
                 {"name_oder_code": "Orthopädie", "beleg": "Knie"},
-                {"name_oder_code": "ORTH", "beleg": "Joggen"},  # dieselbe Fachrichtung, kein Widerspruch
+                {"name_oder_code": "ORTH", "beleg": "Joggen"},  # Beleg ohne Bezug zur Fachrichtung
+                {
+                    "name_oder_code": "ORTH",
+                    "beleg": "rechtes Knie",
+                },  # dieselbe Fachrichtung, kein Widerspruch
             ],
             "dringlichkeit": "dringend",
             "dringlichkeit_beleg": "es eilt sehr",
@@ -226,6 +248,7 @@ async def test_modellangaben_werden_im_code_nachgeprueft(ctx, monkeypatch):
         "kard",
         "KARD",
         "Urologie",
+        "ORTH",
         "dringend",
     ]
     assert "5550001" not in json.dumps(ergebnis.data)

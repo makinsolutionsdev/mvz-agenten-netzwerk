@@ -69,9 +69,14 @@ def standort_regel(fach: Any, region: Any) -> tuple[str | None, bool, list[Beleg
 
     if isinstance(region, str) and region.strip():
         region = region.strip()
-        aufruf = f"tool:standort_suchen({fach}, {kurz(region, 20)})"
         in_region = standort_suchen(fach, region)
-        if "fehler" in in_region:
+        # Der Wortlaut des Felds kommt nur in den Beleg, wenn das Tool ihn als Region kennt. Sonst stünde
+        # beliebiger Fallinhalt (auch eine Personenangabe) im Ergebnis (B25-10).
+        bekannt = "fehler" not in in_region
+        aufruf = (
+            f"tool:standort_suchen({kurz(fach, 20)}, {kurz(region, 20) if bekannt else 'unbekannte Region'})"
+        )
+        if not bekannt:
             belege.append(Beleg(aussage="Wunschregion ist keine bekannte Region", quelle=aufruf))
         elif not in_region.get("fachrichtung_gefunden"):
             belege.append(Beleg(aussage="Fachrichtung ist nicht hinterlegt", quelle=aufruf))
@@ -87,7 +92,7 @@ def standort_regel(fach: Any, region: Any) -> tuple[str | None, bool, list[Beleg
     else:
         belege.append(Beleg(aussage="keine Wunschregion angegeben", quelle="feld:wunschregion"))
 
-    aufruf = f"tool:standort_suchen({fach}, null)"
+    aufruf = f"tool:standort_suchen({kurz(fach, 20)}, null)"
     ueberall = standort_suchen(fach)
     if "fehler" in ueberall:
         belege.append(Beleg(aussage="Fachrichtung ist keine gültige Eingabe", quelle=aufruf))

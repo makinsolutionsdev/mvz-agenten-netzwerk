@@ -2,14 +2,18 @@
 
 Erster Schritt in allen vier Playbooks. Der Agent sieht den Typ, unter dem der Fall angelegt wurde,
 erst **nach** der Einordnung: An das Modell (und den Mock) gehen nur die Feldnamen des Eingangs, der
-Wert des Felds `dokument` und der Freitext. Danach vergleicht der Code:
+Wert des Felds `dokument` und der Freitext. Weil der Agent vor dem PII-Scanner läuft, schwärzt er den
+Freitext selbst mit den Mustern aus `src/agents/datenschutz/muster.py`, bevor er ihn an das Modell gibt
+und bevor er Belege prüft (B25-4). Was die Muster nicht erkennen, geht ungeschwärzt hinaus (Grenze der
+Mustersuche). Danach vergleicht der Code:
 
 - `unbekannt` → `fail` (kein Raten),
 - Einordnung weicht vom angelegten Typ ab → `fail` (ein Mensch sieht nach),
 - sonst `ok`.
 
 Nachprüfung im Code: Jeder Beleg des Modells muss auf ein vorhandenes Feld (`feld:<name>`) oder eine
-wörtliche Stelle im Freitext (`freitext:<zitat>`) zeigen. Sätze, die wie eine Anweisung an das System
+wörtliche Stelle im geschwärzten Freitext (`freitext:<zitat>`) zeigen; ein Zitat, in dem die Muster eine
+Personenangabe finden, wird verworfen. Sätze, die wie eine Anweisung an das System
 aussehen, zählen nicht als Beleg und setzen `injection_verdacht`. Bleibt kein Beleg übrig, gilt der
 Falltyp als `unbekannt`.
 
@@ -24,6 +28,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from src.agents.datenschutz import muster as pii
 from src.agents.eingang.intake_hilfen_b17 import Beleg, freitext_von, trenne, zitat_gueltig
 from src.core.agent import Agent
 from src.core.llm import LLMRequest, load_prompt, register_mock
@@ -51,16 +56,22 @@ class Einordnung(BaseModel):
     belege: list[Beleg]
 
 
+def geschwaerzter_freitext(payload: dict[str, Any]) -> str:
+    """Der Freitext, wie ihn Modell und Nachprüfung sehen: gekürzt und mit den PII-Mustern geschwärzt."""
+    return pii.schwaerze(freitext_von(payload))
+
+
 def fall_daten(payload: dict[str, Any]) -> dict[str, str]:
-    """Was das Modell sieht: Feldnamen, der Wert von `dokument` und der Freitext. Kein `case.type`."""
+    """Was das Modell sieht: Feldnamen, der Wert von `dokument` und der geschwärzte Freitext. Kein
+    `case.type`. Feldnamen, die kein schlichter Bezeichner sind, werden nicht weitergegeben."""
     dokument = payload.get("dokument")
     struktur = {
-        "feldnamen": sorted(str(name) for name in payload),
-        "dokument": dokument if isinstance(dokument, str) else None,
+        "feldnamen": sorted(str(name) for name in payload if _FELDNAME.fullmatch(str(name))),
+        "dokument": pii.schwaerze(dokument)[:40] if isinstance(dokument, str) else None,
     }
     return {
         "struktur": json.dumps(struktur, ensure_ascii=False, sort_keys=True),
-        "freitext": freitext_von(payload),
+        "freitext": geschwaerzter_freitext(payload),
     }
 
 
@@ -88,15 +99,21 @@ _WORTE = {
         "termin": (
             r"\bterminanfrage\b",
             r"\bterminwunsch\b",
-            r"\bbitte\w*\s+um\s+einen\s+termin\b",
+            r"\bbitte[a-zäöüß]*\s+um\s+einen\s+termin\b",
             r"\btelefonnotiz\b",
         ),
-        "ueberweisung": (r"\büberweis\w+", r"\bkolleg\w+"),
-        "arztbrief": (r"\bdiktat\w*", r"\bbrief\s+an\b", r"\banamnese\b", r"\bneuer\s+absatz\b"),
+        "ueberweisung": (r"\büberweis[a-zäöüß]+", r"\bkolleg[a-zäöüß]+"),
+        "arztbrief": (
+            r"\bdiktat[a-zäöüß]*(?![\w])",
+            r"\bbrief\s+an\b",
+            r"\banamnese\b",
+            r"\bneuer\s+absatz\b",
+        ),
         "abrechnung": (r"\bquartal\b", r"\bziffern?\b", r"\bbehandlungsfall\b", r"\bleistungserfassung\b"),
     }.items()
 }
 MINDEST_PUNKTE = 2
+_FELDNAME = re.compile(r"[A-Za-z0-9_äöüÄÖÜß-]{1,40}")
 
 
 def einordnen(struktur: dict[str, Any], freitext: str) -> dict[str, Any]:
@@ -111,11 +128,19 @@ def einordnen(struktur: dict[str, Any], freitext: str) -> dict[str, Any]:
         typ = _DOKUMENT[dokument.strip().lower()]
         punkte[typ] += 3
         belege[typ].append({"aussage": "Angabe zur Art des Dokuments", "quelle": "feld:dokument"})
+    laut_dokument = next((typ for typ in FALLTYPEN if punkte[typ]), None)
+    feldpunkte = dict.fromkeys(FALLTYPEN, 0)
     for typ, felder in _FELDER.items():
         for feld in felder:
             if feld in feldnamen:
                 punkte[typ] += 2
+                feldpunkte[typ] += 2
                 belege[typ].append({"aussage": f"typisches Feld für {typ}", "quelle": f"feld:{feld}"})
+    # `dokument` nennt einen Typ, die Felder sprechen stärker für einen anderen: Widerspruch, also unklar
+    # (Regelwissen Eingang: nicht still entscheiden; B25-11).
+    widerspruch = laut_dokument is not None and any(
+        feldpunkte[typ] > feldpunkte[laut_dokument] for typ in FALLTYPEN if typ != laut_dokument
+    )
     for typ, muster_liste in _WORTE.items():
         for muster in muster_liste:
             treffer = muster.search(sauber)
@@ -127,7 +152,7 @@ def einordnen(struktur: dict[str, Any], freitext: str) -> dict[str, Any]:
 
     hoechst = max(punkte.values())
     beste = [typ for typ in FALLTYPEN if punkte[typ] == hoechst]
-    if hoechst < MINDEST_PUNKTE or len(beste) != 1:
+    if hoechst < MINDEST_PUNKTE or len(beste) != 1 or widerspruch:
         # Zu wenig Merkmale oder mehrere Typen gleich gut: unklar, mit den gefundenen Merkmalen.
         alle = [beleg for typ in FALLTYPEN for beleg in belege[typ]]
         return {"falltyp": "unbekannt", "injection_verdacht": verdacht > 0, "belege": alle}
@@ -170,7 +195,10 @@ class IntakeKlassifizierer(Agent):
             trace_id=task.trace_id,
         )
 
-        sauber, verdacht = trenne(freitext_von(payload))
+        # Verdacht aus dem ungeschwärzten Text (dort steht die Anweisung sicher im Wortlaut), Belege nur
+        # gegen den geschwärzten: Ein Zitat mit einer erkannten Personenangabe kann so nicht gültig sein.
+        _roh, verdacht = trenne(freitext_von(payload))
+        sauber, _ = trenne(geschwaerzter_freitext(payload))
         belege = pruefe_belege(antwort.belege, payload, sauber)
         falltyp = antwort.falltyp
         hinweis = ""

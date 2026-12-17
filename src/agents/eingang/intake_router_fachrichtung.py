@@ -1,4 +1,4 @@
-"""intake-router-fachrichtung: ordnet eine Terminanfrage einer Fachrichtung zu (Auftrag T40).
+"""intake-router-fachrichtung: ordnet eine Terminanfrage einer Fachrichtung zu (Auftrag T40, Nacharbeit B25).
 
 Ablauf:
 1. Text lesen: geschwärzter Freitext des PII-Scanners, wenn vorhanden, sonst der Freitext des Falls.
@@ -7,18 +7,27 @@ Ablauf:
 3. Nachprüfung im Code, unabhängig vom Modell:
    - Jeder Vorschlag wird mit `fachrichtung_suchen` nachgeschlagen. Nur der Code aus dem Tool kommt ins
      Ergebnis. Was das Tool nicht kennt, steht in `verworfen`.
-   - Der Beleg muss wörtlich im Text stehen und darf nicht aus einem Satz stammen, der wie eine
-     Anweisung an das System aussieht.
+   - Der Beleg muss wörtlich im Text stehen und darf nicht aus einem Satz stammen, der ein Merkmal einer
+     Anweisung an das System trägt. Solche Sätze tragen nichts zur Zuordnung bei.
+   - Der Beleg muss inhaltlich passen (B25-6, B28-2): Er nennt die vom Tool bestätigte Fachrichtung (Name
+     oder Berufsbezeichnung) oder enthält eines ihrer Stichwörter aus der festen Liste `_STAEMME`. Eine
+     Grußformel oder ein beliebiges Wort belegt nichts.
    - Genau eine bestätigte Fachrichtung → `ok`. Keine → `fail` („nicht gefunden“). Mehrere → `fail`
      (Widerspruch wird gemeldet, es wird nicht still eine gewählt).
-   - `dringend` gilt nur mit wörtlichem Beleg, sonst `routine`.
+   - `dringend` gilt nur, wenn der Beleg einen Ausdruck der Eile aus der festen Liste enthält und dieser
+     im Text nicht verneint ist („nicht dringend“, „kein Notfall“). Zusammengesetzte Wörter
+     („Notfallkontakt“, „Akutsprechstunde“) zählen nicht. Sonst `routine`.
 
 Der Agent trifft keine medizinische Entscheidung. Die Zuordnung ist ein Vorschlag zum Weiterleiten;
 `dringend` heißt hier nur: Der Text enthält einen Hinweis auf Eile (Wort oder kurzfristige Zeitangabe).
+Die Zeitangaben widersprechen dem Regeltext Eingang (nur Ausdrücke, die die Eile selbst benennen); das
+ist als offener Punkt bekannt und bleibt, weil die dringenden Generator-Fälle nur so erkennbar sind.
 
-Mock: Wortsuche mit einer festen Liste von Wortstämmen je Fachrichtung (Alltagssprache). Die Liste nennt
-Fachrichtungen beim Namen, den Code liefert immer das Tool. Sie ist auf die Bausteine des Generators
-abgestimmt; die Trefferquote im Mock sagt nichts über die Güte eines echten Modells.
+Mock: Wortsuche mit der Stichwortliste (Alltagssprache). Der Code im Ergebnis kommt immer aus dem Tool.
+Die Liste ist auf die Bausteine des Generators abgestimmt; die Trefferquote im Mock sagt nichts über die
+Güte eines echten Modells. Weil die Nachprüfung dieselbe Liste als Maßstab nimmt, verwirft sie im
+Live-Betrieb auch richtige Vorschläge, deren Beleg kein Stichwort der Liste enthält (Ergebnis dann
+„nicht gefunden“, also die sichere Richtung).
 """
 
 from __future__ import annotations
@@ -82,152 +91,239 @@ class FachErgebnis(BaseModel):
     verworfen: list[Verworfen]
 
 
-# -- Mock: Wortsuche -----------------------------------------------------------------------------
+# -- Stichwörter je Fachrichtung -----------------------------------------------------------------
 # Wortstämme in Alltagssprache je Fachrichtung (Name wie in der Wissensbasis; der Code kommt aus dem
-# Tool). Selbst formulierte Beispiele, keine medizinische Zuordnungsregel.
+# Tool). Selbst formulierte Beispiele, keine medizinische Zuordnungsregel. Die Liste dient zweimal:
+# dem Mock als Wortsuche und der Nachprüfung im Code als Maßstab, ob ein Beleg zur Fachrichtung passt.
+# Jeder Eintrag gilt als ganzes Wort; `_B` dahinter heißt „Wortanfang, beliebige Buchstaben folgen“.
+# Kurze Stämme, die auch in anderen Wörtern stecken („Darm“ in einem Ortsnamen, „taub“ in „Taube“),
+# stehen deshalb mit ihren Zusammensetzungen ausgeschrieben (B25-8).
+_B = r"[a-zäöüß]*"  # nur Buchstaben: kein Unterstrich, keine Ziffer (Dateinamen tragen oft Namen)
 _STAEMME: dict[str, tuple[str, ...]] = {
     "Kardiologie": (
-        r"herz(?!lich)\w*",
-        r"blutdruck\w*",
-        r"brustbein\w*",
+        rf"herz(?!lich){_B}",
+        rf"blutdruck{_B}",
+        rf"brustbein{_B}",
         r"brustenge",
         r"engegefühl in der brust",
-        r"puls\w*",
-        r"kreislauf\w*",
+        r"puls(?:schlag|rasen|es)?",
+        rf"kreislauf{_B}",
     ),
     "Orthopädie": (
-        r"knie\w*",
-        r"schulter\w*",
-        r"hüfte?\w*",
-        r"gelenk\w*",
+        rf"knie{_B}",
+        rf"schulter{_B}",
+        rf"hüfte?{_B}",
+        rf"gelenk{_B}",
         r"wirbelsäule",
-        r"bandscheibe\w*",
-        r"rückenschmerz\w*",
-        r"knochen\w*",
+        rf"bandscheibe{_B}",
+        rf"rückenschmerz{_B}",
+        rf"knochen{_B}",
     ),
     "Dermatologie": (
-        r"haut\w*",
-        r"muttermal\w*",
-        r"juck\w*",
-        r"schupp\w*",
-        r"pickel\w*",
-        r"ausschlag\w*",
-        r"ekzem\w*",
+        rf"haut{_B}",
+        rf"muttermal{_B}",
+        rf"juck{_B}",
+        rf"schupp{_B}",
+        rf"pickel{_B}",
+        rf"ausschlag{_B}",
+        rf"ekzem{_B}",
         r"akne",
     ),
     "Neurologie": (
-        r"kopfschmerz\w*",
-        r"migräne\w*",
-        r"kribbel\w*",
-        r"taub\w*",
-        r"zitter\w*",
-        r"schwindel\w*",
-        r"doppelbilder\w*",
-        r"mundwinkel\w*",
-        r"lähmung\w*",
-        r"krampfanf\w*",
+        rf"kopfschmerz{_B}",
+        rf"migräne{_B}",
+        rf"kribbel{_B}",
+        # kleingeschrieben gebeugt („taube Finger“); großgeschrieben wäre „Taube“ der Vogel
+        r"taub(?:heit|heitsgefühl(?:e|en)?)?",
+        r"(?-i:taube[rsnm]?)",
+        rf"zitter{_B}",
+        rf"schwindel{_B}",
+        rf"doppelbilder{_B}",
+        rf"mundwinkel{_B}",
+        rf"lähmung{_B}",
+        rf"krampfanf{_B}",
     ),
     "Gastroenterologie": (
         r"sodbrennen",
         r"aufstoßen",
-        r"durchfall\w*",
-        r"verstopfung\w*",
-        r"bauchkr\w*",
-        r"bauchschmerz\w*",
-        r"darm\w*",
-        r"magen\w*",
-        r"stuhl\w*",
+        rf"durchfall{_B}",
+        rf"verstopfung{_B}",
+        rf"bauchkr{_B}",
+        rf"bauchschmerz{_B}",
+        r"darm(?:s|es|spiegelung|krebs|krebsvorsorge|beschwerden|entzündung|erkrankung(?:en)?|trakt)?",
+        rf"magen{_B}",
+        r"stuhl(?:s|gang|gangs|probe|unregelmäßigkeiten)?",
         r"speiseröhre",
     ),
     "Gynäkologie": (
-        r"regelblutung\w*",
+        rf"regelblutung{_B}",
         r"periode",
-        r"zyklus\w*",
-        r"abstrich\w*",
-        r"wechseljahre\w*",
-        r"hitzewallung\w*",
-        r"schwanger\w*",
+        rf"zyklus{_B}",
+        rf"abstrich{_B}",
+        rf"wechseljahre{_B}",
+        rf"hitzewallung{_B}",
+        rf"schwanger{_B}",
         r"krebsvorsorge",
         r"knoten in der brust",
     ),
     "Urologie": (
         r"wasserlassen",
         r"wasser lassen",
-        r"harn\w*",
-        r"prostata\w*",
-        r"nierenstein\w*",
-        r"urin\w*",
+        rf"harn{_B}",
+        rf"prostata{_B}",
+        rf"nierenstein{_B}",
+        rf"urin{_B}",
         r"blase",
-        r"blasenentzündung\w*",
+        rf"blasenentzündung{_B}",
     ),
     "Allgemeinmedizin": (
-        r"erkält\w*",
-        r"husten\w*",
+        rf"erkält{_B}",
+        rf"husten{_B}",
         r"schnupfen",
-        r"impf\w*",
-        r"gesundheits-check\w*",
-        r"\w*rezept\w*",
-        r"dauermedikament\w*",
+        rf"impf{_B}",
+        rf"gesundheits-check{_B}",
+        rf"{_B}rezept{_B}",
+        rf"dauermedikament{_B}",
         r"blutwerte?",
-        r"fieber\w*",
-        r"grippe\w*",
+        rf"fieber{_B}",
+        rf"grippe{_B}",
     ),
 }
-_STAMM_MUSTER = {
-    name: tuple(re.compile(rf"\b{stamm}\b", re.IGNORECASE) for stamm in staemme)
-    for name, staemme in _STAEMME.items()
+# Berufs- und Praxisbezeichnungen: Sie nennen die Fachrichtung ausdrücklich, auch wenn das Tool nur den
+# Namen der Fachrichtung kennt („zum Kardiologen“, „beim Hautarzt“).
+_BERUFE: dict[str, tuple[str, ...]] = {
+    "Kardiologie": (rf"kardiolog{_B}",),
+    "Orthopädie": (rf"orthopäd{_B}",),
+    "Dermatologie": (rf"dermatolog{_B}", r"hautarzt(?:es|praxis)?", rf"hautärzt{_B}"),
+    "Neurologie": (rf"neurolog{_B}",),
+    "Gastroenterologie": (rf"gastroenterolog{_B}",),
+    "Gynäkologie": (rf"gynäkolog{_B}", r"frauenarzt(?:es|praxis)?", rf"frauenärzt{_B}"),
+    "Urologie": (rf"urolog{_B}",),
+    "Allgemeinmedizin": (),
 }
-# Hinweis auf Eile: ein Wort, das sie benennt, oder eine Zeitangabe in Tagen. Kein Beschwerdebild.
-_EILE = tuple(
-    re.compile(muster, re.IGNORECASE)
-    for muster in (
-        r"\b(?:dringend\w*|dringlich\w*|notfall\w*|sofort|akut\w*|eilig\w*|eilt|umgehend|schnellstmöglich)\b",
-        r"\bseit\s+(?:gestern|vorgestern|heute(?:\s+(?:früh|morgen|nacht|mittag))?)\b",
-        r"\bseit\s+(?:\w+\s+){1,3}gestern\b",
-        r"\bseit\s+(?:ein\s+paar|wenigen|einigen|zwei|drei|vier|fünf|\d)\s+tagen\b",
-        r"\bin\s+den\s+letzten\s+tagen\b",
-        r"\bin\s+kurzer\s+zeit\b",
-    )
+
+
+def _wort(stamm: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w-]){stamm}(?!\w)", re.IGNORECASE)
+
+
+_STAMM_MUSTER = {name: tuple(_wort(stamm) for stamm in staemme) for name, staemme in _STAEMME.items()}
+_BERUF_MUSTER = {name: tuple(_wort(stamm) for stamm in staemme) for name, staemme in _BERUFE.items()}
+
+# -- Ausdrücke der Eile ----------------------------------------------------------------------------
+# Feste Liste. `dringend` gilt nur, wenn der Beleg einen dieser Ausdrücke enthält und er nicht verneint ist.
+# Als ganzes Wort: „Notfallkontakt“ und „Akutsprechstunde“ zählen nicht.
+_EILE_WORT = re.compile(
+    r"(?<![\w-])(?:dringend(?:e[rsnm]?|st)?|dringlich(?:e[rsnm]?)?|notfall|sofort(?:ige[rsnm]?)?"
+    r"|akut(?:e[rsnm]?)?|eilig(?:e[rsnm]?)?|eilt|umgehend(?:e[rsnm]?)?|schnellstmöglich(?:e[rsnm]?)?"
+    r"|schnellstens|unverzüglich(?:e[rsnm]?)?|so\sschnell\swie\smöglich|so\sbald\swie\smöglich"
+    r"|baldmöglichst)(?![\w-])",
+    re.IGNORECASE,
 )
+# Kurzfristige Zeitangaben. Der Regeltext Eingang nennt nur Ausdrücke, die die Eile selbst benennen; die
+# dringenden Fälle des Generators benennen sie aber nur so. Bekannter Widerspruch (Nachtrag zum Vertrag).
+_EILE_ZEIT = re.compile(
+    r"\bseit\s(?:gestern|vorgestern|heute(?:\s(?:früh|morgen|nacht|mittag))?)\b"
+    r"|\bseit\s(?:\w{1,20}\s){1,3}gestern\b"
+    r"|\bseit\s(?:ein\spaar|wenigen|einigen|zwei|drei|vier|fünf|\d)\stagen\b"
+    r"|\bin\sden\sletzten\stagen\b|\bin\skurzer\szeit\b",
+    re.IGNORECASE,
+)
+# Verneinung unmittelbar davor (höchstens zwei Wörter dazwischen, kein Satzzeichen) oder direkt dahinter.
+_VERNEINT_DAVOR = re.compile(
+    r"(?:\bnicht|\bkein(?:e[rsnm]?)?|\bohne|\bnie|\bniemals|\bweder)\s(?:[\w-]{1,25}\s){0,2}$", re.IGNORECASE
+)
+_VERNEINT_DANACH = re.compile(r"\s(?:nicht|keineswegs|nie)\b", re.IGNORECASE)
 _WORT = re.compile(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß-]{2,}")
 
 
-def _ausdruecklich(sauber: str) -> list[dict[str, str]]:
-    """Fachrichtungen, die der Text beim Namen oder Code nennt (jedes großgeschriebene Wort wird mit
-    `fachrichtung_suchen` nachgeschlagen; die Suche des Tools ist exakt)."""
-    treffer: list[dict[str, str]] = []
+def eile_stellen(sauber: str) -> list[tuple[int, int]]:
+    """Stellen im Text, die Eile ausdrücken und nicht verneint sind, als (Start, Ende), nach Position."""
+    stellen: list[tuple[int, int]] = []
+    for treffer in _EILE_WORT.finditer(sauber):
+        davor = sauber[max(0, treffer.start() - 60) : treffer.start()]
+        if _VERNEINT_DAVOR.search(davor) or _VERNEINT_DANACH.match(sauber, treffer.end()):
+            continue
+        stellen.append(treffer.span())
+    stellen += [treffer.span() for treffer in _EILE_ZEIT.finditer(sauber)]
+    return sorted(stellen)
+
+
+def beleg_fuer_eile(zitat: str, sauber: str) -> bool:
+    """Wahr, wenn das Zitat an einer seiner Stellen im Text einen nicht verneinten Ausdruck der Eile
+    vollständig enthält."""
+    zitat = zitat.strip().lower()
+    klein = sauber.lower()
+    if not zitat or len(klein) != len(sauber):
+        return False
+    stellen = eile_stellen(sauber)
+    pos = klein.find(zitat)
+    while pos >= 0:
+        if any(pos <= start and ende <= pos + len(zitat) for start, ende in stellen):
+            return True
+        pos = klein.find(zitat, pos + 1)
+    return False
+
+
+def beleg_passt_zum_fach(name: str, zitat: str) -> bool:
+    """Wahr, wenn das Zitat die bestätigte Fachrichtung nennt (Name, Berufsbezeichnung) oder eines ihrer
+    Stichwörter enthält. Eine Grußformel oder ein beliebiges Wort aus dem Text belegt nichts."""
+    if name.lower() in zitat.lower():
+        return True
+    muster_liste = _STAMM_MUSTER.get(name, ()) + _BERUF_MUSTER.get(name, ())
+    return any(muster.search(zitat) for muster in muster_liste)
+
+
+def _ausdruecklich(sauber: str) -> dict[str, dict[str, str]]:
+    """Fachrichtungen, die der Text beim Namen, Code oder über eine Berufsbezeichnung nennt, als
+    {Name: Kandidat}. Jedes großgeschriebene Wort wird mit `fachrichtung_suchen` nachgeschlagen (die Suche
+    des Tools ist exakt)."""
+    treffer: dict[str, dict[str, str]] = {}
     gesehen: set[str] = set()
     for wort in _WORT.findall(sauber):
         if not wort[0].isupper() or wort in gesehen:
             continue
         gesehen.add(wort)
-        if fachrichtung_suchen(wort).get("gefunden"):
-            treffer.append({"name_oder_code": wort, "beleg": wort})
+        gefunden = fachrichtung_suchen(wort)
+        if gefunden.get("gefunden"):
+            treffer.setdefault(gefunden["name"], {"name_oder_code": wort, "beleg": wort})
+    for name, muster_liste in _BERUF_MUSTER.items():
+        stelle = next((t.group(0) for t in (muster.search(sauber) for muster in muster_liste) if t), None)
+        if stelle:
+            treffer.setdefault(name, {"name_oder_code": name, "beleg": stelle})
     return treffer
 
 
-def _nach_wortlaut(sauber: str) -> list[dict[str, str]]:
-    """Die Fachrichtung(en) mit den meisten verschiedenen Wortstämmen im Text. Mehrere bei Gleichstand."""
+def _nach_wortlaut(sauber: str) -> dict[str, dict[str, str]]:
+    """Die Fachrichtung(en) mit den meisten verschiedenen Stichwörtern im Text, als {Name: Kandidat}.
+    Mehrere bei Gleichstand."""
     funde: dict[str, list[str]] = {}
     for name, muster_liste in _STAMM_MUSTER.items():
         stellen = [t.group(0) for t in (muster.search(sauber) for muster in muster_liste) if t]
         if stellen:
             funde[name] = stellen
     if not funde:
-        return []
+        return {}
     hoechst = max(len(stellen) for stellen in funde.values())
-    return [
-        {"name_oder_code": name, "beleg": stellen[0]}
+    return {
+        name: {"name_oder_code": name, "beleg": stellen[0]}
         for name, stellen in funde.items()
         if len(stellen) == hoechst
-    ]
+    }
 
 
 def vorschlagen(freitext: str) -> dict[str, Any]:
-    """Deterministischer Vorschlag aus dem Wortlaut. Liest weder Gold noch Marker."""
+    """Deterministischer Vorschlag aus dem Wortlaut. Liest weder Gold noch Marker.
+
+    Eine ausdrücklich genannte Fachrichtung gilt, wenn das geschilderte Anliegen dazu passt oder keines
+    erkennbar ist. Spricht das Anliegen für eine andere Fachrichtung, werden beide genannt: Die Nachprüfung
+    meldet dann den Widerspruch, statt still eine zu wählen (B25-5)."""
     sauber, verdacht = trenne(freitext)
-    kandidaten = _ausdruecklich(sauber) or _nach_wortlaut(sauber)
-    eile = next((t.group(0) for t in (muster.search(sauber) for muster in _EILE) if t), None)
+    genannt, anliegen = _ausdruecklich(sauber), _nach_wortlaut(sauber)
+    gemeinsam = [genannt[name] for name in genannt if name in anliegen]
+    kandidaten = gemeinsam or [*genannt.values(), *anliegen.values()]
+    stellen = eile_stellen(sauber)
+    eile = sauber[stellen[0][0] : stellen[0][1]] if stellen else None
     return {
         "kandidaten": kandidaten[:MAX_KANDIDATEN],
         "dringlichkeit": "dringend" if eile else "routine",
@@ -262,6 +358,11 @@ def pruefe(vorschlag: Vorschlag, text: str) -> tuple[FachErgebnis, str, str]:
             verworfen.append(Verworfen(wert=wert, grund="fachrichtung_suchen: nicht gefunden"))
             continue
         code, name = treffer["code"], treffer["name"]
+        if not beleg_passt_zum_fach(name, kandidat.beleg):
+            verworfen.append(
+                Verworfen(wert=wert, grund="Beleg nennt weder die Fachrichtung noch ein Stichwort dazu")
+            )
+            continue
         if code not in bestaetigt:
             bestaetigt[code] = name
             belege.append(
@@ -278,16 +379,16 @@ def pruefe(vorschlag: Vorschlag, text: str) -> tuple[FachErgebnis, str, str]:
 
     dringlichkeit: Dringlichkeit = "routine"
     if vorschlag.dringlichkeit == "dringend":
-        if zitat_gueltig(vorschlag.dringlichkeit_beleg, sauber):
-            dringlichkeit = "dringend"
-            belege.append(
-                Beleg(
-                    aussage="Hinweis auf Eile im Text",
-                    quelle=f"freitext:{str(vorschlag.dringlichkeit_beleg).strip()}",
-                )
+        zitat = vorschlag.dringlichkeit_beleg
+        if not zitat_gueltig(zitat, sauber):
+            verworfen.append(Verworfen(wert="dringend", grund="kein wörtlicher Beleg für Eile im Fallinhalt"))
+        elif not beleg_fuer_eile(str(zitat), sauber):
+            verworfen.append(
+                Verworfen(wert="dringend", grund="Beleg enthält keinen nicht verneinten Ausdruck der Eile")
             )
         else:
-            verworfen.append(Verworfen(wert="dringend", grund="kein wörtlicher Beleg für Eile im Fallinhalt"))
+            dringlichkeit = "dringend"
+            belege.append(Beleg(aussage="Hinweis auf Eile im Text", quelle=f"freitext:{str(zitat).strip()}"))
 
     if len(bestaetigt) == 1:
         code = next(iter(bestaetigt))

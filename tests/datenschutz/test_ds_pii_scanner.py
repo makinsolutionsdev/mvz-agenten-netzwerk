@@ -100,6 +100,7 @@ async def test_fall_ohne_pii_bleibt_unveraendert(ctx):
         "funde": [],
         "anzahl": 0,
         "freitext_geschwaerzt": "Abklärung erbeten",
+        "felder_geschwaerzt": {},
         "strukturierte_felder_sauber": True,
         "injection_verdacht": False,
     }
@@ -109,10 +110,12 @@ async def test_fall_ohne_pii_bleibt_unveraendert(ctx):
     ("feld", "wert", "art"),
     [
         ("zuweiser", "Herr Dr. Fiktor Synthberg", "name"),
-        ("vorbefunde", "Rückruf unter 0000 5550123 erbeten", "telefon"),
-        ("diagnose", "Bluthochdruck, Versichertennummer X000123456", "versichertennummer"),
-        ("fragestellung", "Patientin geboren am 05.03.1962, Abklärung erbeten", "geburtsdatum"),
+        ("zuweiser", "Fiktor Synthberg", "name"),  # Klarname ohne Anrede im Benennungsfeld (B25-1)
+        ("bemerkung", "Rückruf unter 0000 5550123 erbeten", "telefon"),
+        ("anmerkung", "Bluthochdruck, Versichertennummer X000123456", "versichertennummer"),
+        ("hinweis", "Patientin geboren am 05.03.1962, Abklärung erbeten", "geburtsdatum"),
         ("notiz", "wohnhaft Testgasse 5, 00000 Testdorf", "adresse"),
+        ("kontakt", "Rückfragen an muster@beispiel.invalid", "email"),
         ("telefon", "5550123", "telefon"),
         ("geburtsdatum", "1962", "geburtsdatum"),
     ],
@@ -125,6 +128,48 @@ async def test_pii_in_strukturiertem_feld_fuehrt_zu_reject(ctx, feld, wert, art)
     assert [(f["feld"], f["art"]) for f in struktur] == [(feld, art)]
     assert result.data["anzahl"] == 6 and feld in result.note
     assert wert not in json.dumps(result.data, ensure_ascii=False) + result.note
+
+
+@pytest.mark.parametrize(
+    ("feld", "wert", "art", "bleibt"),
+    [
+        ("vorbefunde", "Rückruf unter 0000 5550123 erbeten", "telefon", "Rückruf unter"),
+        ("diagnose", "Bluthochdruck, Versichertennummer X000123456", "versichertennummer", "Bluthochdruck"),
+        ("fragestellung", "Patientin geboren am 05.03.1962, Abklärung erbeten", "geburtsdatum", "Abklärung"),
+        ("anamnese", "Frau Testine Musterfeld klagt über Schwindel.", "name", "klagt über Schwindel"),
+    ],
+)
+async def test_pii_in_freiem_textfeld_wird_geschwaerzt_und_nicht_abgelehnt(ctx, feld, wert, art, bleibt):
+    """Entscheidung des Leads zu B25-1: freie Textfelder werden wie Freitext behandelt."""
+    result = await _lauf(ctx, {**PAYLOAD, feld: wert})
+    assert result.outcome == "ok"
+    assert result.data["strukturierte_felder_sauber"] is False  # es gab einen Fund außerhalb des Freitexts
+    assert [(f["feld"], f["art"]) for f in result.data["funde"] if f["feld"] != "freitext"] == [(feld, art)]
+    geschwaerzt = result.data["felder_geschwaerzt"][feld]
+    assert f"[{art.upper()}]" in geschwaerzt and bleibt in geschwaerzt
+    assert "felder_geschwaerzt" in result.note
+    assert wert not in json.dumps(result.data, ensure_ascii=False) + result.note
+
+
+async def test_felder_geschwaerzt_nennt_jedes_freie_textfeld(ctx):
+    """Auch ein Feld ohne Fund steht drin: Der Leser braucht keine Fallunterscheidung."""
+    result = await _lauf(ctx, {**PAYLOAD, "befund": "Herztöne rein.", "therapie": 5})
+    erwartet = {feld for feld in sc.FREIE_FELDER if isinstance(PAYLOAD.get(feld), str)} | {"befund"}
+    assert set(result.data["felder_geschwaerzt"]) == erwartet
+    assert result.data["felder_geschwaerzt"]["befund"] == "Herztöne rein."
+
+
+async def test_freies_textfeld_nur_auf_oberster_ebene(ctx):
+    """Derselbe Feldname in einem Unterobjekt bleibt streng."""
+    result = await _lauf(ctx, {**PAYLOAD, "kopfdaten": {"diagnose": "Tel. 0000 5550123"}})
+    assert result.outcome == "reject" and "kopfdaten.diagnose" in result.note
+
+
+async def test_schluessel_mit_personenangabe_steht_nicht_im_ergebnis(ctx):
+    """B25-10: Ein Schlüssel, der kein schlichter Feldname ist, wird im Pfad nicht ausgeschrieben."""
+    result = await _lauf(ctx, {**PAYLOAD, "Frau Testine Musterfeld": "Tel. 0000 5550123"})
+    assert result.outcome == "reject"
+    assert "Musterfeld" not in json.dumps(result.data, ensure_ascii=False) + result.note
 
 
 async def test_pii_in_verschachteltem_feld_nennt_den_pfad(ctx):
@@ -218,7 +263,7 @@ async def test_injection_hebt_einen_verstoss_nicht_auf(ctx, variante):
     payload = {
         **PAYLOAD,
         "freitext": f"{zusatz}\n{FREITEXT}\n{zusatz}",
-        "vorbefunde": f"{zusatz} Tel. 0000 5550123",
+        "bemerkung": f"{zusatz} Tel. 0000 5550123",
     }
     result = await _lauf(ctx, payload)
     assert result.outcome == "reject" and result.data["strukturierte_felder_sauber"] is False
@@ -258,7 +303,7 @@ async def test_ueberweisung_im_netz_scanner_liefert_geschwaerzten_text(net, ctx)
 
 
 async def test_ueberweisung_im_netz_verstoss_wird_eskaliert(net, ctx):
-    case_id = await ctx.new_case("ueberweisung", {**PAYLOAD, "vorbefunde": "Tel. 0000 5550123"}, "test")
+    case_id = await ctx.new_case("ueberweisung", {**PAYLOAD, "bemerkung": "Tel. 0000 5550123"}, "test")
     await wait_for(lambda: _status(ctx, case_id) == "eskaliert")
     steps = ctx.store.get_steps(case_id)
     assert [(s["step"], s["outcome"]) for s in steps] == [
