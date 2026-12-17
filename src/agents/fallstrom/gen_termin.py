@@ -108,7 +108,7 @@ ZEITWUENSCHE = (
 # Erkennbar erfundene Namen (Futter für den PII-Scanner der Phase 3).
 # Auch die Vornamen sind Kunstwörter (Befund B13-11). Reihenfolge und Anzahl bestimmen die Zufallsfolge mit.
 VORNAMEN_W = ("Mustrid", "Beispia", "Testine", "Synthara", "Fiktoria", "Probela")
-VORNAMEN_M = ("Mustolf", "Beispio", "Testian", "Synthor", "Fiktus", "Probert")
+VORNAMEN_M = ("Mustolf", "Beispio", "Testian", "Synthor", "Fiktus", "Probolf")
 NACHNAMEN = (
     "Musterfeld",
     "Beispielmann",

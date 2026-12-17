@@ -45,6 +45,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from src.agents.fallstrom.basis import Entwurf, Generator
+from src.agents.fallstrom.bezeichnung import kern
 from src.core.limits import LLMUnavailable
 from src.core.llm import LLMError, LLMRequest, load_prompt, register_mock
 from src.knowledge.schema import connect
@@ -594,9 +595,7 @@ _ZIFFER = re.compile(r"(?<!\d)\d{5}(?!\d)")
 _ICD = re.compile(r"\b[A-Z]\d{2}(?:\.\d{1,2})?\b")
 
 
-def _kern(bezeichnung: str) -> str:
-    """Bezeichnung aus der Wissensbasis ohne die Kennzeichnung „Beispiel:“ am Anfang."""
-    return bezeichnung.strip().removeprefix("Beispiel:").strip()
+_kern = kern  # gemeinsame Hilfe in `bezeichnung.py` (NP06-2); der alte Name bleibt für Aufrufer erhalten
 
 
 _WORT = re.compile(r"[a-zäöüß]+")

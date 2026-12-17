@@ -15,6 +15,7 @@ import pytest
 
 from src.agents.fallstrom import gen_ueberweisung_diktat as mod
 from src.agents.fallstrom.basis import counter_key, read_gold
+from src.agents.fallstrom.bezeichnung import VORSATZ, kern
 from src.core import llm as llm_mod
 from src.knowledge.tools import alter_geschlecht_pruefen, icd_lookup, ueberweisungsregel
 from tests.conftest import make_ctx, wait_for
@@ -263,7 +264,10 @@ async def test_ueberweisung_soll_stimmt_mit_payload_ueberein(entwuerfe):
         if "diagnose" in fehlend or "diagnose" not in p:
             assert "diagnose_icd" not in p and soll["icd_code"] is None
         else:
-            assert icd_lookup(soll["icd_code"])["bezeichnung"] in p["diagnose"]
+            # Im Fall steht die Bezeichnung ohne den Vorsatz „Beispiel: “ der Wissensbasis (NP06-2).
+            bezeichnung = icd_lookup(soll["icd_code"])["bezeichnung"]
+            assert p["diagnose"].removeprefix("V. a. ") == kern(bezeichnung)
+            assert VORSATZ + kern(bezeichnung) == bezeichnung
             assert _icd_zulaessig(soll["icd_code"], p)
             assert p.get("diagnose_icd", soll["icd_code"]) == soll["icd_code"]
         assert ("dringend" in e.marker) is (p.get("dringlichkeit") == "dringend")
@@ -288,7 +292,7 @@ async def test_diktat_soll_stimmt_mit_freitext_ueberein(entwuerfe):
         assert soll["icd_codes"] == [d["icd"] for d in soll["diagnosen"]] and soll["icd_codes"]
         for diagnose in soll["diagnosen"]:
             eintrag = icd_lookup(diagnose["icd"])
-            assert eintrag["gefunden"] and diagnose["text"] == eintrag["bezeichnung"]
+            assert eintrag["gefunden"] and VORSATZ + diagnose["text"] == eintrag["bezeichnung"]
             assert diagnose["text"] in text
             assert _icd_zulaessig(diagnose["icd"], e.payload)
             assert diagnose["icd"] in {icd["code"] for icd in mod.wissen()[fach]["icd"]}
@@ -432,7 +436,7 @@ async def test_nur_als_bezeichnung_genannte_soll_codes_sind_ueber_woerter_auffin
     Bezeichnungen der Wissensbasis genau die Soll-Codes fände (Diktat: im Freitext; Überweisung: im Feld
     `diagnose`, der Freitext der Überweisung nennt die Diagnose nicht)."""
     bezeichnungen = {
-        icd["code"]: icd["bezeichnung"] for daten in mod.wissen().values() for icd in daten["icd"]
+        icd["code"]: kern(icd["bezeichnung"]) for daten in mod.wissen().values() for icd in daten["icd"]
     }
 
     def treffer(text: str) -> set[str]:
@@ -450,6 +454,54 @@ async def test_nur_als_bezeichnung_genannte_soll_codes_sind_ueber_woerter_auffin
             assert treffer(e.payload["freitext"]) == set()
             nur_bezeichnung["ueberweisung"] += 1
     assert nur_bezeichnung["diktat"] > 0 and nur_bezeichnung["ueberweisung"] > 0
+
+
+async def test_vorsatz_beispiel_steht_in_keinem_fall(entwuerfe):
+    """NP06-2: Die Kennzeichnung „Beispiel: “ der Wissensbasis steht in keinem erzeugten Fall. Jede im Fall
+    genannte Bezeichnung ist nach Voranstellen des Vorsatzes zeichengleich die Bezeichnung, die das
+    Lookup-Tool zum Soll-Code liefert."""
+    diktate = [e for e in entwuerfe if e.case_type == "arztbrief"]
+    ueberweisungen = [e for e in entwuerfe if e.case_type == "ueberweisung"]
+    assert len(diktate) == len(ueberweisungen) == 300
+
+    for e in entwuerfe:
+        assert "Beispiel:" not in json.dumps(e.payload, ensure_ascii=False), e.payload
+        # Das Soll nennt Codes; wo es den Wortlaut des Falls mitführt, steht auch dort kein Vorsatz.
+        assert "Beispiel:" not in json.dumps(e.soll, ensure_ascii=False), e.soll
+
+    genannt = Counter()
+    for e in diktate:
+        assert e.soll["diagnosen"]
+        for diagnose in e.soll["diagnosen"]:
+            assert diagnose["text"] and diagnose["text"] in e.payload["freitext"]
+            assert icd_lookup(diagnose["icd"])["gefunden"]
+            assert VORSATZ + diagnose["text"] == icd_lookup(diagnose["icd"])["bezeichnung"]
+            genannt["diktat"] += 1
+    for e in ueberweisungen:
+        if e.soll["icd_code"] is None:  # keine Bezeichnung genannt: Feld fehlt, ist leer oder nichtssagend
+            assert e.payload.get("diagnose", "") in ("", *mod.NICHTSSAGEND)
+            continue
+        text = e.payload["diagnose"]
+        if e.payload["verdachtsdiagnose"]:
+            assert text.startswith("V. a. ")
+            text = text.removeprefix("V. a. ")
+        assert VORSATZ + text == icd_lookup(e.soll["icd_code"])["bezeichnung"]
+        genannt["ueberweisung"] += 1
+    assert genannt["diktat"] >= 300 and genannt["ueberweisung"] > 200
+
+
+def test_kern_entfernt_nur_den_vorsatz_und_ist_fuer_alle_generatoren_dieselbe_funktion():
+    from src.agents.fallstrom import gen_abrechnung
+
+    assert gen_abrechnung._kern is kern
+    assert kern("Beispiel: erhöhter Blutdruck") == "erhöhter Blutdruck"
+    assert kern("  Beispiel:  mit Leerraum ") == "mit Leerraum"
+    assert kern("ohne Vorsatz") == "ohne Vorsatz"
+    assert kern("Kein Beispiel: mittendrin") == "Kein Beispiel: mittendrin"
+    for daten in mod.wissen().values():
+        for icd in daten["icd"]:  # Rückweg: Vorsatz + Kern ist die Bezeichnung der Wissensbasis
+            assert icd["bezeichnung"].startswith(VORSATZ)
+            assert VORSATZ + kern(icd["bezeichnung"]) == icd_lookup(icd["code"])["bezeichnung"]
 
 
 def test_ausgabemodell_lehnt_zusatzfelder_ab():
