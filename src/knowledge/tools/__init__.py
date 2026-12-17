@@ -4,7 +4,7 @@
     ebm_lookup("01234")                                  # direkt im Code
     await self.ctx.llm.call(..., tools=tools_for("ebm_lookup", "ausschluss_pruefen"))
 
-`TOOLS` enthält alle acht Definitionen gegen die Standard-Wissensbasis. `tools_for(*namen)` wählt
+`TOOLS` enthält alle neun Definitionen gegen die Standard-Wissensbasis. `tools_for(*namen)` wählt
 daraus aus; ohne Namen ist die Liste leer (ein Agent bekommt nur, was er ausdrücklich nennt), ein
 unbekannter Name ist ein Programmierfehler und löst `KeyError` aus. `tools_for(..., conn=...)` bindet
 die Tools an eine andere Verbindung (Tests).
@@ -30,6 +30,7 @@ from src.knowledge.tools.lookups import (
     ebm_lookup,
     fachrichtung_suchen,
     icd_lookup,
+    icd_suchen,
     standort_suchen,
     ueberweisungsregel,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "ebm_lookup",
     "fachrichtung_suchen",
     "icd_lookup",
+    "icd_suchen",
     "standort_suchen",
     "tools_for",
     "ueberweisungsregel",
@@ -51,6 +53,14 @@ _EXAKT = (
     " Das Tool schlägt exakt in einem vereinfachten Beispielauszug nach: keine unscharfe Suche, keine "
     "ähnlichen Treffer, keine Schätzung. Codes werden zeichengenau verglichen (Groß-/Kleinschreibung zählt). "
     "Was nicht hinterlegt ist, wird als nicht gefunden gemeldet; ein Ergebnis mit dem Feld fehler heißt, "
+    "dass die Eingabe ungültig war."
+)
+
+# Für die Suche über Bezeichnungen: derselbe Grundsatz, aber verglichen werden ganze Wörter, keine Codes.
+_EXAKT_WORT = (
+    " Das Tool vergleicht exakt auf ganzen Wörtern in einem vereinfachten Beispielauszug: keine unscharfe "
+    "Suche, keine Teilwörter, keine ähnlichen Treffer, keine Schätzung. Was nicht hinterlegt ist oder nicht "
+    "vollständig im Text steht, wird als nicht gefunden gemeldet; ein Ergebnis mit dem Feld fehler heißt, "
     "dass die Eingabe ungültig war."
 )
 
@@ -146,6 +156,17 @@ _DEFINITIONEN: dict[
         "Liefert für eine Fachrichtung die Pflichtfelder einer Überweisung, die Befundfrist in Tagen und einen "
         "Hinweis. Keine Regel hinterlegt: gefunden=false." + _EXAKT,
         {"fachrichtung_code": {**_TEXT, "description": "Code der Fachrichtung"}},
+        frozenset(),
+    ),
+    "icd_suchen": (
+        icd_suchen,
+        "Sucht in einem Text (Diagnosefeld, Satz oder ganzes Diktat) nach den Bezeichnungen der "
+        "ICD-Beispielcodes und liefert treffer (Code und Bezeichnung, nach Code sortiert, höchstens 10; bei "
+        "mehr ist abgeschnitten=true). Ein Eintrag trifft nur, wenn jedes Wort seiner Bezeichnung als ganzes "
+        "Wort im Text steht; Reihenfolge, Groß-/Kleinschreibung, Satzzeichen, ein V. a. und zusätzliche Wörter "
+        "sind egal. Die Wörter müssen nicht nebeneinander stehen: Treffer sind Kandidaten aus dem Wortlaut, "
+        "keine Diagnose. Kein Treffer: gefunden=false, treffer leer." + _EXAKT_WORT,
+        {"text": {**_TEXT, "description": "Text, in dem gesucht wird, nicht leer, höchstens 20000 Zeichen"}},
         frozenset(),
     ),
 }

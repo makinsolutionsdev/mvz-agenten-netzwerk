@@ -62,8 +62,9 @@ def _bericht(ausnahmen: list[BaseException], falsch: list[dict[str, Any]]) -> st
 
 
 def test_lookups_aus_vielen_threads_auf_der_gemeinsamen_verbindung():
-    """Echte Beispieldaten, gemeinsame Verbindung aus `connect()`, alle acht Tools."""
+    """Echte Beispieldaten, gemeinsame Verbindung aus `connect()`, alle neun Tools."""
     assert THREADS >= 8
+    bezeichnung = t.icd_lookup("Z34.9")["bezeichnung"]
     aufrufe = {
         "ebm_lookup": lambda: t.ebm_lookup("96020"),
         "icd_lookup": lambda: t.icd_lookup("Z34.9"),
@@ -73,11 +74,17 @@ def test_lookups_aus_vielen_threads_auf_der_gemeinsamen_verbindung():
         "fachrichtung_suchen": lambda: t.fachrichtung_suchen("gynäkologie"),
         "standort_suchen": lambda: t.standort_suchen("URO", "Nord"),
         "ueberweisungsregel": lambda: t.ueberweisungsregel("KARD"),
+        "icd_suchen": lambda: t.icd_suchen(f"Diagnose: V. a. {bezeichnung.upper()}. Sonst ohne Befund."),
+        "icd_suchen_ohne_treffer": lambda: t.icd_suchen(
+            "In diesem Satz steht keine hinterlegte Bezeichnung."
+        ),
         "icd_lookup_unbekannt": lambda: t.icd_lookup("X99.9"),
     }
     # Die Erwartung soll etwas aussagen: Treffer sind Treffer, der unbekannte Code ist nicht gefunden.
     assert t.ebm_lookup("96020")["gefunden"] and t.icd_lookup("Z34.9")["gefunden"]
     assert t.icd_lookup("X99.9") == {"gefunden": False, "code": "X99.9"}
+    assert [x["code"] for x in aufrufe["icd_suchen"]()["treffer"]] == ["Z34.9"]
+    assert aufrufe["icd_suchen_ohne_treffer"]() == {"gefunden": False, "treffer": [], "abgeschnitten": False}
 
     ausnahmen, falsch, fertig = _im_wettlauf(aufrufe)
 
@@ -96,6 +103,7 @@ def test_lookups_aus_vielen_threads_auf_einer_uebergebenen_verbindung():
             "diagnose_pruefen": lambda: t.diagnose_pruefen("90004", ["I10.9", "E11.9", "X"], conn=conn),
             "fachrichtung_suchen": lambda: t.fachrichtung_suchen("testfach ägide", conn=conn),
             "standort_suchen": lambda: t.standort_suchen("TFA", "Nord", conn=conn),
+            "icd_suchen": lambda: t.icd_suchen("Testdiagnose nur w, 12 bis 50", conn=conn),
         }
         ausnahmen, falsch, fertig = _im_wettlauf(aufrufe)
     finally:
