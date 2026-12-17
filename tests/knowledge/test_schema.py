@@ -390,3 +390,242 @@ def test_connect_aus_anderem_thread_nutzbar():
 def test_wissensbasis_ist_nicht_medic_db():
     dateien = schema.connect().execute("PRAGMA database_list").fetchall()
     assert [z["file"] for z in dateien] == [""]
+
+
+# --- Nacharbeit nach Prüfung B06 ---------------------------------------------------------------
+
+
+def test_ddl_woertlich_wie_vertrag():
+    """B06-5: ``SCHEMA_SQL`` ist Wort für Wort der SQL-Block aus Vertrag 1.1."""
+    import re
+
+    vertrag = schema.DATA_DIR.parents[1] / "docs" / "vertraege-phase2.md"
+    block = re.search(r"```sql\n(.*?)```", vertrag.read_text(encoding="utf-8"), re.S).group(1)
+    assert schema.SCHEMA_SQL.strip() == block.strip()
+
+
+def _neue_ziffer(code) -> dict:
+    return {
+        "code": code,
+        "bezeichnung": "Testzeile",
+        "fachrichtung_code": None,
+        "punkte": 10,
+        "min_alter": None,
+        "max_alter": None,
+        "geschlecht": None,
+        "diagnose_pflicht": 0,
+        "max_pro_quartal": None,
+    }
+
+
+def _setze(index: int, **werte):
+    def aendern(zeilen):
+        zeilen[index].update(werte)
+
+    return aendern
+
+
+def _haenge_an(zeile: dict):
+    def aendern(zeilen):
+        zeilen.append(zeile)
+
+    return aendern
+
+
+def _ohne(feld: str, wert: str):
+    def aendern(zeilen):
+        return [z for z in zeilen if z.get(feld) != wert]
+
+    return aendern
+
+
+# Je Inhaltsregel aus ``_pruefe_inhalt`` ein Fall: (Kennung, Tabelle, Änderung, erwarteter Meldungsteil).
+INHALTSREGELN = [
+    ("region", "standort", _setze(1, region="Nordost"), "standort S01: Region 'Nordost' ist nicht erlaubt"),
+    (
+        "synthetik-name",
+        "standort",
+        _setze(1, name="Praxis am Markt"),
+        "standort S01: Name 'Praxis am Markt' trägt",
+    ),
+    (
+        "synthetik-ort",
+        "standort",
+        _setze(1, ort="Hafenstadt"),
+        "standort S01: Ort 'Hafenstadt' enthält keines",
+    ),
+    (
+        "ziffer-vierstellig",
+        "ebm",
+        _haenge_an(_neue_ziffer("9999")),
+        "ebm '9999': Ziffer muss ein fünfstelliger",
+    ),
+    (
+        "ziffer-buchstabe",
+        "ebm",
+        _haenge_an(_neue_ziffer("9000A")),
+        "ebm '9000A': Ziffer muss ein fünfstelliger",
+    ),
+    ("punkte-null", "ebm", _setze(1, punkte=0), "ebm 90010: punkte 0 muss eine Zahl über 0 sein"),
+    ("punkte-text", "ebm", _setze(1, punkte="viel"), "ebm 90010: punkte 'viel' muss eine Zahl über 0 sein"),
+    ("max-pro-quartal", "ebm", _setze(1, max_pro_quartal=0), "ebm 90010: max_pro_quartal 0 muss leer oder"),
+    ("pflicht-0-1", "ebm", _setze(1, diagnose_pflicht=2), "ebm 90010: diagnose_pflicht 2 muss 0 oder 1 sein"),
+    ("alter-negativ", "ebm", _setze(1, min_alter=-1), "ebm 90010: min_alter -1 ist keine Zahl ab 0"),
+    ("ebm-geschlecht", "ebm", _setze(1, geschlecht="d"), "ebm 90010: Geschlecht 'd' ist nicht erlaubt"),
+    (
+        "praefix-ohne-pflicht",
+        "ebm_diagnose",
+        _haenge_an({"ebm_code": "90010", "icd_praefix": "I10"}),
+        "ebm_diagnose 90010: Präfix für eine Ziffer ohne Diagnosepflicht",
+    ),
+    (
+        "praefix-mitten-im-code",
+        "ebm_diagnose",
+        _haenge_an({"ebm_code": "90110", "icd_praefix": "E1"}),
+        "ebm_diagnose 90110: Präfix 'E1' trifft keinen ICD-Code",
+    ),
+    (
+        "praefix-leer",
+        "ebm_diagnose",
+        _haenge_an({"ebm_code": "90110", "icd_praefix": ""}),
+        "ebm_diagnose 90110: Präfix '' trifft keinen ICD-Code",
+    ),
+    (
+        "frist",
+        "ueberweisungsregel",
+        _setze(1, befund_frist_tage=0),
+        "befund_frist_tage 0 muss mindestens 1 sein",
+    ),
+    (
+        "pflichtfelder-leer",
+        "ueberweisungsregel",
+        _setze(1, pflichtfelder=[]),
+        "pflichtfelder muss eine nicht leere",
+    ),
+    (
+        "pflichtfelder-doppelt",
+        "ueberweisungsregel",
+        _setze(1, pflichtfelder=["diagnose", "diagnose"]),
+        "pflichtfelder muss eine nicht leere",
+    ),
+    (
+        "fachrichtung-ohne-regel",
+        "ueberweisungsregel",
+        _ohne("fachrichtung_code", "HAUS"),
+        "fachrichtung HAUS: Überweisungsregel fehlt",
+    ),
+    (
+        "fachrichtung-ohne-standort",
+        "standort_fachrichtung",
+        _ohne("fachrichtung_code", "URO"),
+        "fachrichtung URO: an keinem Standort vorhanden",
+    ),
+    (
+        "kennzeichnung-anders",
+        "meta",
+        _setze(1, value="Vereinfachter Beispielauszug, anders"),
+        "weicht von schema",
+    ),
+    (
+        "icd-ohne-beginn",
+        "icd",
+        _setze(1, bezeichnung="Bluthochdruck"),
+        "icd I10.9: Bezeichnung muss mit 'Beispiel: '",
+    ),
+    (
+        "icd-nur-beginn",
+        "icd",
+        _setze(1, bezeichnung="Beispiel: "),
+        "icd I10.9: Bezeichnung muss mit 'Beispiel: '",
+    ),
+    (
+        "icd-katalogwendung",
+        "icd",
+        _setze(1, bezeichnung="Beispiel: Bluthochdruck, nicht näher bezeichnet"),
+        "icd I10.9: Bezeichnung enthält die katalogtypische Wendung 'nicht näher bezeichnet'",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("tabelle", "aendern", "meldung"),
+    [pytest.param(*fall[1:], id=fall[0]) for fall in INHALTSREGELN],
+)
+def test_inhaltsregel_wird_durchgesetzt(tmp_path, monkeypatch, tabelle, aendern, meldung):
+    """B06-5: Jede Regel aus ``_pruefe_inhalt`` lehnt passend kaputte Daten mit klarer Meldung ab."""
+    conn = kaputt(tmp_path, monkeypatch, tabelle, aendern)
+    with pytest.raises(schema.WissensbasisFehler) as fehler:
+        schema.build(conn)
+    assert meldung in str(fehler.value)
+    assert anzahl(conn, "SELECT count(*) FROM ebm") == 0
+
+
+def test_standorte_sind_erkennbar_synthetisch(db):
+    """B06-6: prüfbare Regel – Kennwort im Namen, eines der Kennworte im Ort."""
+    for z in db.execute("SELECT code, name, ort FROM standort"):
+        assert schema.SYNTHETIK_KENNWORT_NAME in z["name"].lower(), z["code"]
+        assert any(wort in z["ort"] for wort in schema.SYNTHETIK_KENNWORTE_ORT), z["code"]
+
+
+def _passende_icd(db, ebm_code: str) -> list[sqlite3.Row]:
+    """ICD-Zeilen, die die Diagnosepflicht der Ziffer erfüllen (Präfix gleich oder Präfix + Punkt)."""
+    return db.execute(
+        "SELECT DISTINCT i.* FROM ebm_diagnose d JOIN icd i "
+        "ON i.code = d.icd_praefix OR substr(i.code, 1, length(d.icd_praefix) + 1) = d.icd_praefix || '.' "
+        "WHERE d.ebm_code = ?",
+        (ebm_code,),
+    ).fetchall()
+
+
+def test_geschlecht_und_alter_von_ziffer_und_diagnose_passen_zusammen(db):
+    """B06-6: Keine Ziffer verlangt eine Diagnose, die sie nach Geschlecht oder Alter selbst ausschließt."""
+    geprueft = 0
+    for e in db.execute(
+        "SELECT code, geschlecht, min_alter, max_alter FROM ebm WHERE diagnose_pflicht=1"
+    ).fetchall():
+        diagnosen = _passende_icd(db, e["code"])
+        assert diagnosen, e["code"]
+        for i in diagnosen:
+            paar = (e["code"], i["code"])
+            if e["geschlecht"] is not None:
+                assert i["geschlecht"] in (None, e["geschlecht"]), paar
+            unten = max(e["min_alter"] or 0, i["min_alter"] or 0)
+            oben = min(
+                e["max_alter"] if e["max_alter"] is not None else 200,
+                i["max_alter"] if i["max_alter"] is not None else 200,
+            )
+            assert unten <= oben, paar
+            geprueft += 1
+    assert geprueft >= anzahl(db, "SELECT count(*) FROM ebm_diagnose")
+
+
+def test_praefixe_treffen_nur_auf_punktgrenze(db):
+    """Nachtrag zu Vertrag 1.3: Ein Präfix passt auf den gleichen Code oder auf Präfix + Punkt, nie mitten hinein."""
+    for (praefix,) in db.execute("SELECT DISTINCT icd_praefix FROM ebm_diagnose").fetchall():
+        for (code,) in db.execute("SELECT code FROM icd WHERE code LIKE ? || '%'", (praefix,)):
+            assert code == praefix or code.startswith(praefix + "."), (praefix, code)
+
+
+def test_icd_bezeichnungen_sind_eigene_beispieltexte(db):
+    """B06-4: fester Beginn, keine Katalogwendungen, jede Bezeichnung einmalig, Codes unverändert."""
+    zeilen = db.execute("SELECT code, bezeichnung FROM icd").fetchall()
+    for z in zeilen:
+        text = z["bezeichnung"]
+        assert text.startswith(schema.ICD_BEZEICHNUNG_BEGINN), z["code"]
+        assert len(text[len(schema.ICD_BEZEICHNUNG_BEGINN) :].split()) >= 2, z["code"]
+        assert not any(w in text.lower() for w in schema.ICD_KATALOGWENDUNGEN), z["code"]
+    assert len({z["bezeichnung"] for z in zeilen}) == len(zeilen)
+    codes = {z["code"] for z in zeilen}
+    assert {
+        "I10.9",
+        "I20.9",
+        "I48.9",
+        "I50.9",
+        "G40.9",
+        "G43.9",
+        "J45.9",
+        "L30.9",
+        "F03",
+        "C61",
+        "C53.9",
+    } <= codes

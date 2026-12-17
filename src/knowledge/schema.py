@@ -96,6 +96,22 @@ TABELLEN: tuple[str, ...] = (
 
 REGIONEN = frozenset({"Nord", "Süd", "Ost", "West", "Mitte"})
 GESCHLECHTER = frozenset({"w", "m"})
+
+# Prüfbare Regel für erkennbar erfundene Standorte: Kennwort im Namen und eines der Kennworte im Ort.
+SYNTHETIK_KENNWORT_NAME = "synthetisch"
+SYNTHETIK_KENNWORTE_ORT: tuple[str, ...] = (
+    "Beispiel",
+    "Test",
+    "Probe",
+    "Demo",
+    "Muster",
+    "Fiktiv",
+    "Erfunden",
+)
+
+# ICD-Bezeichnungen sind eigene Beschreibungen, kein Katalogwortlaut: fester Beginn, keine Katalogwendungen.
+ICD_BEZEICHNUNG_BEGINN = "Beispiel: "
+ICD_KATALOGWENDUNGEN: tuple[str, ...] = ("nicht näher bezeichnet", "ohne nähere angabe", "o.n.a.", "sonstige")
 PFLICHTFELDER_ERLAUBT = frozenset(
     {"diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit", "zuweiser"}
 )
@@ -166,6 +182,27 @@ def _pruefe_inhalt(conn: sqlite3.Connection) -> None:
     for code, region in conn.execute("SELECT code, region FROM standort"):
         if region not in REGIONEN:
             fehler.append(f"standort {code}: Region {region!r} ist nicht erlaubt ({sorted(REGIONEN)})")
+    for code, name, ort in conn.execute("SELECT code, name, ort FROM standort"):
+        if SYNTHETIK_KENNWORT_NAME not in name.lower():
+            fehler.append(
+                f"standort {code}: Name {name!r} trägt das Kennwort '{SYNTHETIK_KENNWORT_NAME}' nicht"
+            )
+        if not any(wort in ort for wort in SYNTHETIK_KENNWORTE_ORT):
+            fehler.append(
+                f"standort {code}: Ort {ort!r} enthält keines der Kennworte {list(SYNTHETIK_KENNWORTE_ORT)}"
+            )
+
+    for code, bezeichnung in conn.execute("SELECT code, bezeichnung FROM icd"):
+        if (
+            not bezeichnung.startswith(ICD_BEZEICHNUNG_BEGINN)
+            or not bezeichnung[len(ICD_BEZEICHNUNG_BEGINN) :].strip()
+        ):
+            fehler.append(
+                f"icd {code}: Bezeichnung muss mit '{ICD_BEZEICHNUNG_BEGINN}' beginnen und Text haben"
+            )
+        for wendung in ICD_KATALOGWENDUNGEN:
+            if wendung in bezeichnung.lower():
+                fehler.append(f"icd {code}: Bezeichnung enthält die katalogtypische Wendung {wendung!r}")
 
     for tabelle in ("ebm", "icd"):
         for code, geschlecht, min_alter, max_alter in conn.execute(
@@ -205,7 +242,8 @@ def _pruefe_inhalt(conn: sqlite3.Connection) -> None:
         fehler.append(f"ebm_diagnose {code}: Präfix für eine Ziffer ohne Diagnosepflicht")
     for ebm_code, praefix in conn.execute(
         "SELECT ebm_code, icd_praefix FROM ebm_diagnose d WHERE icd_praefix='' OR NOT EXISTS "
-        "(SELECT 1 FROM icd WHERE substr(icd.code, 1, length(d.icd_praefix)) = d.icd_praefix) ORDER BY 1, 2"
+        "(SELECT 1 FROM icd WHERE icd.code = d.icd_praefix "
+        "OR substr(icd.code, 1, length(d.icd_praefix) + 1) = d.icd_praefix || '.') ORDER BY 1, 2"
     ):
         fehler.append(f"ebm_diagnose {ebm_code}: Präfix {praefix!r} trifft keinen ICD-Code")
 
