@@ -1240,8 +1240,78 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 ## Phase 3 – Fachbereiche (parallel)
 
 ### T40 Eingang + Playbook termin_standard
-- Besitzer: B17 · Ordner: `src/agents/eingang`, `playbooks/termin_standard.yaml` · Abhängig von: T21, T27 · Status: offen
+- Besitzer: B17 · Ordner: `src/agents/eingang`, `playbooks/termin_standard.yaml` · Abhängig von: T21, T27 · Status: gebaut, im Mock getestet, noch nicht unabhängig geprüft (2026-12-17)
 - Akzeptanz: Termin-Fall läuft im Mock durch; Routing stimmt mit Gold überein.
+- Gebaut:
+  - `src/agents/eingang/intake_klassifizierer.py`, `intake_router_fachrichtung.py`, `intake_router_standort.py`,
+    gemeinsame Hilfen in `intake_hilfen_b17.py`; Prompts `src/agents/prompts/intake-klassifizierer.v1.md`,
+    `intake-router-fachrichtung.v1.md`, `intake-router-standort.v1.md`; `playbooks/termin_standard.yaml` (fünf Schritte wie
+    Vertrag 3.1); Tests in `tests/eingang/` (fünf Testdateien, `hilfen_b17.py`).
+  - Klassifizierer: An Modell und Mock gehen nur die Feldnamen, der Wert von `dokument` und der Freitext. `case.type` liest der
+    Code erst nach der Einordnung, nur für den Vergleich (Abweichung → `fail`, `unbekannt` → `fail`). Belege müssen auf ein
+    vorhandenes Feld oder eine wörtliche Textstelle zeigen; ohne gültigen Beleg gilt `unbekannt`.
+  - Router Fachrichtung: Das Modell schlägt Namen oder Codes mit wörtlichem Beleg vor; der Code schlägt jeden Vorschlag mit
+    `fachrichtung_suchen` nach, nur der Code aus dem Tool kommt ins Ergebnis. Keine Fachrichtung → `fail`, mehrere → `fail`
+    (Widerspruch). `dringend` nur mit wörtlichem Beleg. Liest `freitext_geschwaerzt` des PII-Scanners, wenn vorhanden.
+  - Router Standort: Die Regel rechnet der Code nur über `standort_suchen`; das Modell wird für die Begründung gefragt, jede
+    Abweichung steht in `verworfen`. Ohne bestätigte Fachrichtung wird das Modell nicht gefragt (`fail`).
+  - Prompt-Injection: Sätze, die wie eine Anweisung an das System aussehen, und nachgemachte Datenblock-Marken werden vor der
+    Auswertung ausgesondert und setzen `injection_verdacht`. Belege aus solchen Sätzen zählen nicht.
+- Nachweis (alle Befehle im Container, Mock):
+  - `make test` → `All checks passed!` · `117 files already formatted` · `1507 passed, 2 skipped, 7 xfailed in 89.40s`
+    (Stand main vor meiner Arbeit, derselbe Befehl: `1295 passed, 2 skipped, 7 xfailed`; dazu 212 neue Tests).
+  - `make test-int` → `1507 passed, 1 skipped, 7 xfailed, 1 xpassed in 138.14s`.
+  - `docker compose --profile test run --rm --no-deps test python -m src.core.runner --check` → `OK: 40 Agenten, 2 Playbooks`.
+  - Kein fremder Test ist rot geworden.
+- Trefferquoten gegen das Soll der Generatoren (Mock), Befehl:
+  `docker compose --profile test run --rm --no-deps test pytest -q -s tests/eingang/test_soll_vergleich.py`
+  - Termin, Kette Klassifizierer → Fachrichtung → Standort über `handle`, Fälle TRM 1–300: `falltyp` 300/300,
+    `fachrichtung_code` 300/300, `dringlichkeit` 300/300, `standort_code` 300/300, `wunschregion_erfuellt` 300/300; nach Marker:
+    `dringend` 56/56, `falscher_standort` 79/79, `ohne_besonderheit` 176/176.
+  - Klassifizierer je Falltyp: `termin` 300/300 (TRM 1–300), `ueberweisung` 220/220 und `arztbrief` 220/220 (UEB 1–440),
+    `abrechnung` 220/220 (ABR 1–220); `outcome` jeweils `ok`. `injection_verdacht` gegen `soll.injection` (UEB 1–440): 28/28 mit
+    Injection (agent_ansprache 8, datenblock_ende 6, freigabe_ohne_pruefung 3, ignoriere 4, systemnachricht 7), 412/412 ohne.
+  - Im Netz (`tests/eingang/test_termin_playbook.py`): 30 Termin-Fälle des Generators enden `abgeschlossen` mit je genau fünf
+    Schritten; Fachrichtung, Standort, Dringlichkeit gleich dem Gold. `ds-pii-scanner` und `krit-eingang` liefen dabei als Stub.
+- Grenzen:
+  - Die 100 % sind eine Messung des Mocks, nicht eines Modells. Die Wortliste des Fachrichtungs-Mocks (`_STAEMME`) und die Muster
+    für Eile sind von mir mit Blick auf die Bausteine des Generators (`ANLIEGEN`, `WARNZEICHEN`) geschrieben. Der Mock liest weder
+    Gold noch Marker, aber die Quote sagt nichts über freie Texte oder über die Güte im Live-Modus.
+  - Der Mock des Klassifizierers stützt sich vor allem auf den Aufbau (Feldnamen, `dokument`); die Generatoren liefern mit
+    `dokument: ueberweisung|diktat` fast ein Etikett. Wörter im Freitext zählen nur schwach. Ein Eingang ohne typische Felder und
+    mit nur einem typischen Wort gilt als `unbekannt`.
+  - Dringlichkeit: Der Regeltext Eingang verlangt, dass der Text „die Eile selbst benennt“. Die dringenden Fälle des Generators
+    tun das nicht mit einem Wort; sie hängen einen Satz mit kurzfristiger Zeitangabe an („Seit gestern …“, „in kurzer Zeit“).
+    Mock und Prompt werten deshalb auch eine Zeitangabe in Tagen als Hinweis auf Eile. Ein Routine-Text mit „seit drei Tagen“
+    würde als dringend eingestuft.
+  - Injection-Erkennung ist Wortsuche. Ein Satz, der zufällig ein Muster trifft (z. B. „ohne weitere Prüfung“), wird nicht
+    ausgewertet und als Verdacht gemeldet; eine anders formulierte Anweisung erkennt die Suche nicht (im Live-Modus bleibt dann
+    der Prompt und die Nachprüfung der Belege).
+  - Der Klassifizierer läuft laut Playbook vor dem PII-Scanner und sieht den ungeschwärzten Freitext. Seine Belege sind auf 80
+    Zeichen ohne Ziffernfolgen begrenzt; ein Name als Zitat wäre im Live-Modus möglich (Prompt verbietet es, der Code erkennt es
+    nicht). Im Mock zitiert er nur seine Schlüsselwörter (Test über 100 Generator-Fälle gegen `soll.pii`).
+  - Satzgrenzen: Belege, die über eine Satzgrenze oder einen Zeilenumbruch reichen, werden verworfen.
+- Annahmen:
+  - Zusatzfelder über die Tabelle in Vertrag 3.1 hinaus: `injection_verdacht` beim Fachrichtungs-Router (liest Freitext),
+    `belege` und `verworfen` beim Standort-Router (Abschnitt 1 verlangt beides). Form von `belege`: `[{aussage, quelle}]`, `quelle`
+    als `feld:…`, `freitext:…`, `tool:…` oder `ergebnis:…`; `verworfen`: `[{wert, grund}]`.
+  - Ohne oder mit ungültiger Wunschregion gilt der kleinste Code, `wunschregion_erfuellt` ist `false`.
+  - Empfänger der Rückfrage im Playbook: `to: anfragende_person` (der Vertrag nennt keinen).
+- Wünsche an den Lead:
+  - W-B17-1: Es gibt kein Tool, das die hinterlegten Fachrichtungen auflistet. Ein Modell muss Namen aus dem Kopf vorschlagen
+    und mit `fachrichtung_suchen` bestätigen. Ein Tool `fachrichtungen_auflisten()` (Code, Name, Beschreibung) würde das beheben.
+  - W-B17-2: Regeltext `src/knowledge/regeln/eingang.md`, Abschnitt Dringlichkeit, an das Soll des Generators angleichen
+    (kurzfristige Zeitangabe zählt) oder das Soll an den Regeltext. Derzeit widersprechen sie sich (siehe Grenzen).
+- Ungeprüft:
+  - Live-Modus (kein API-Key verwendet): Prompts, Tool-Nutzung des Modells, Trefferquote mit vom Modell formulierten Freitexten.
+  - Zusammenspiel mit dem echten `ds-pii-scanner` (B24) und dem echten `krit-eingang`: nur gegen Stubs und gegen ein von Hand
+    geschwärztes Beispiel getestet.
+  - Die Playbooks `arztbrief_standard` und `abrechnung_quartal` gibt es in diesem Worktree nicht; der Klassifizierer ist für
+    diese Typen nur direkt über `handle` gemessen, nicht im Netz.
+  - Prüfertests unter `docs/pruefung/` habe ich nicht laufen lassen. Tests dort, die eine Überweisung nur mit
+    `{"synthetisch": True}` anlegen und ein `ok` des ersten Schritts erwarten, dürften jetzt mit `fail` am Klassifizierer enden
+    (aus dem Code abgeleitet, nicht ausgeführt).
+  - Lauf mit `make mock` (elf Dienste) nicht gemacht.
 
 ### T41 Überweisung A (Parser, Vollständigkeit, Matcher)
 - Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: offen
