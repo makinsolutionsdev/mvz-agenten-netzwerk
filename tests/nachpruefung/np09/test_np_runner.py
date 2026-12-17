@@ -21,18 +21,18 @@ from tests.conftest import wait_for
 
 from .hilfen_np import np_befund
 
-OPFER = "ueb-parser"
-GRUPPE = "ueberweisung"
+OPFER = "krit-ueberweisung"
+GRUPPE = "kritiker"
 UEB = {"synthetisch": True, "freitext": "Abklärung erbeten", "ziel_fachrichtung": "Kardiologie"}
 
 
 def _task(case_id: str) -> Task:
-    return Task(case_id=case_id, trace_id="t1", playbook="pb", step="2:ueb-parser", agent=OPFER)
+    return Task(case_id=case_id, trace_id="t1", playbook="pb", step="2:krit-ueberweisung", agent=OPFER)
 
 
 @pytest.fixture
 async def lage(ctx, monkeypatch):
-    """Supervisor der Gruppe ueberweisung. Die ERSTE Instanz von ueb-parser hängt in `handle` und
+    """Supervisor der Gruppe kritiker. Die ERSTE Instanz von krit-ueberweisung hängt in `handle` und
     schluckt jeden Abbruch, bis der Test sie freigibt. Spätere Instanzen arbeiten normal."""
     ctx.extras["cancel_grace_s"] = 0.2
     original = StubAgent.handle
@@ -101,14 +101,14 @@ async def test_b09_11_alte_instanz_endet_nach_ihrem_schritt_und_liest_nicht_weit
     assert neu is not alt and lage["abbrueche"] >= 1 and len(sup.abandoned) == 1
     zombie = sup.abandoned[0]
     assert alt._stop.is_set() and not neu._stop.is_set()
-    await wait_for(lambda: ctx.store.get_step("c1", "2:ueb-parser") is not None)  # die neue erledigt c1
+    await wait_for(lambda: ctx.store.get_step("c1", "2:krit-ueberweisung") is not None)  # die neue erledigt c1
     lage["frei"].set()
     await wait_for(zombie.done, max_s=3)
     assert alt.status == "gestoppt"
     # Neue Aufträge gehen nur noch an die neue Instanz.
     for case in ("c2", "c3", "c4"):
         await ctx.bus.send_task(_task(case))
-    await wait_for(lambda: all(ctx.store.get_step(c, "2:ueb-parser") for c in ("c2", "c3", "c4")))
+    await wait_for(lambda: all(ctx.store.get_step(c, "2:krit-ueberweisung") for c in ("c2", "c3", "c4")))
     assert {c for i, c in lage["handle"] if i == id(alt)} == {"c1"}
     assert {c for i, c in lage["handle"] if i == id(neu)} == {"c1", "c2", "c3", "c4"}
     rows = ctx.store.query("SELECT case_id, COUNT(*) AS n FROM steps GROUP BY case_id")
@@ -126,21 +126,21 @@ async def test_b09_11_aufgeben_haelt_die_gruppe_nicht_an(lage, ctx):
     await ctx.redis.rpush(control_key(GRUPPE), json.dumps({"cmd": "restart", "agent": OPFER, "grund": "NP"}))
     await wait_for(lambda: len(sup.abandoned) == 1, max_s=3)
     await ctx.redis.rpush(
-        control_key(GRUPPE), json.dumps({"cmd": "restart", "agent": "ueb-vollstaendigkeit"})
+        control_key(GRUPPE), json.dumps({"cmd": "restart", "agent": "krit-eingang"})
     )
-    await wait_for(lambda: sup.agents[("ueb-vollstaendigkeit", 0)].restarts == 1, max_s=3)
+    await wait_for(lambda: sup.agents[("krit-eingang", 0)].restarts == 1, max_s=3)
     assert not lage["lauf"].done()
 
 
 @np_befund("NP09-7", "aufgegebene Instanz schreibt weiter das Lebenszeichen der neuen (hb:<agent>:0)")
 async def test_b09_11_lebenszeichen_gehoert_waehrend_des_haengers_nur_der_neuen_instanz(lage, ctx):
     """`stop()` beendet nur die Hauptschleife, und erst nach dem hängenden Schritt. Die Lebenszeichen-
-    Schleife der alten Instanz läuft so lange weiter und überschreibt `hb:ueb-parser:0` abwechselnd mit
+    Schleife der alten Instanz läuft so lange weiter und überschreibt `hb:krit-ueberweisung:0` abwechselnd mit
     der neuen: alter Neustart-Zähler, altes `busy_since`."""
     sup = lage["sup"]
     await lage["start"]()
     await sup.restart(OPFER, reason="NP09")
-    await wait_for(lambda: ctx.store.get_step("c1", "2:ueb-parser") is not None)
+    await wait_for(lambda: ctx.store.get_step("c1", "2:krit-ueberweisung") is not None)
     gesehen = set()
     for _ in range(60):
         beat = json.loads(await ctx.redis.get(hb_key(OPFER)))
@@ -155,7 +155,7 @@ async def test_b09_11_watchdog_startet_die_gesunde_neue_instanz_nicht_erneut(lag
     await lage["start"]()
     await sup.restart(OPFER, reason="NP09")
     neu = sup.agents[(OPFER, 0)]
-    await wait_for(lambda: ctx.store.get_step("c1", "2:ueb-parser") is not None)
+    await wait_for(lambda: ctx.store.get_step("c1", "2:krit-ueberweisung") is not None)
     assert neu.busy_since is None and neu.restarts == 1  # die neue Instanz ist gesund und frei
     ctx.extras["hang_grace_s"] = 0.3 - ctx.settings.step_timeout_s  # Hänger-Grenze 0,3 s
     wd = Watchdog(ctx, ctx.registry.get("watchdog"))

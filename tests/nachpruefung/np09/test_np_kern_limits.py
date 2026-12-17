@@ -199,12 +199,12 @@ async def _schritt(welt, agent_cls, step_timeout_s: float):
     ctx.llm = LLM(ctx.settings, ctx.store, ctx.limits)  # echte Pausen
     await welt.redis.set(welt.key, repr(0.9 * BUDGET))
     await welt.redis.set("budget:delay", "inf")
-    agent = agent_cls(ctx, ctx.registry.get("ueb-parser"))
+    agent = agent_cls(ctx, ctx.registry.get("krit-ueberweisung"))
     await agent.setup()
     ctx.store.create_case("c1", "ueberweisung", "t1", {"synthetisch": True}, 0.0, "test")
-    await ctx.bus.ensure_group(agent_stream("ueb-parser"), group_name("ueb-parser"))
+    await ctx.bus.ensure_group(agent_stream("krit-ueberweisung"), group_name("krit-ueberweisung"))
     await ctx.bus.send_task(
-        Task(case_id="c1", trace_id="t1", playbook="pb", step="2:ueb-parser", agent="ueb-parser")
+        Task(case_id="c1", trace_id="t1", playbook="pb", step="2:krit-ueberweisung", agent="krit-ueberweisung")
     )
     rows = await ctx.bus.read_new(agent.stream, agent.group, agent.consumer, block_ms=10)
     await agent._process(*rows[0])
@@ -215,7 +215,7 @@ async def test_b09_5_nachgestellt_folge_kein_dead_letter_mehr(welt):
     """Der Folgetest des Prüfers mit richtiger Vorrichtung: `budget:delay = inf`, ein Aufruf je Schritt.
     Schritt-Timeout 1,0 s, Pause also 0,5 s: Der Schritt läuft durch."""
     assert await _schritt(welt, StubAgent, 1.0) == []
-    assert welt.ctx.store.get_step("c1", "2:ueb-parser") is not None
+    assert welt.ctx.store.get_step("c1", "2:krit-ueberweisung") is not None
 
 
 class ZweiAufrufe(Agent):

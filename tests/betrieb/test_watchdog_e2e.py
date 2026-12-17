@@ -16,9 +16,16 @@ from src.agents.betrieb.watchdog import OPS_WATCHDOG
 from src.core import messages as m
 from src.core.agent import hb_key
 from tests.conftest import wait_for
-from tests.test_netzwerk import SCHRITTE, UEB, _events, _status
+from tests.test_netzwerk import (
+    SCHRITTE,
+    STUB_GRUPPE,
+    STUB_OPFER,
+    _events,
+    bis_abschluss,
+    neue_ueberweisung,
+)
 
-OPFER = "ueb-parser"
+OPFER = STUB_OPFER  # seit Phase 3 ein Agent, der noch Stub ist; ueb-parser ist gebaut
 
 
 @pytest.fixture
@@ -29,7 +36,7 @@ def settings(settings):
 
 async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(net, ctx, monkeypatch):
     ctx.extras["hang_grace_s"] = 0.2
-    supervisor = net.supervisors["ueberweisung"]
+    supervisor = net.supervisors[STUB_GRUPPE]
     cls = type(supervisor.agents[(OPFER, 0)])
     original = cls.handle
     hanging = asyncio.Event()
@@ -48,7 +55,7 @@ async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(ne
         return await original(self, task)
 
     monkeypatch.setattr(cls, "handle", handle)
-    case_id = await ctx.new_case("ueberweisung", UEB, "test")
+    case_id = await neue_ueberweisung(ctx)
     await asyncio.wait_for(hanging.wait(), 5)
     alt = supervisor.agents[(OPFER, 0)]
 
@@ -60,7 +67,7 @@ async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(ne
     await wait_for(haengt, max_s=10)
     assert state["timeouts"] == 1 and alt.busy_since is not None
 
-    await wait_for(lambda: _status(ctx, case_id) == "abgeschlossen", max_s=10)
+    await bis_abschluss(ctx, case_id)
     steps = ctx.store.get_steps(case_id)
     assert [s["step"] for s in steps] == SCHRITTE  # nichts verloren, nichts doppelt
     assert supervisor.agents[(OPFER, 0)].restarts == 1 and supervisor.agents[(OPFER, 0)] is not alt

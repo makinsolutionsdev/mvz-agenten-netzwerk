@@ -29,8 +29,9 @@ SCHRITTE = [
     "3:ueb-vollstaendigkeit",
     "4:ueb-facharzt-matcher",
     "5:krit-ueberweisung",
-    "6:ueb-versand-kim-mock",
-    "7:ueb-befund-ruecklauf",
+    "6:ds-policy-pruefer",
+    "7:ueb-versand-kim-mock",
+    "8:ueb-befund-ruecklauf",
 ]
 PII_MUSTER = {
     "telefon": r"0000 \d{6}",
@@ -553,13 +554,25 @@ async def test_ueberweisung_aus_dem_generator_laeuft_durch_das_playbook(net, ctx
     case_id = await gen.generate_one()
     assert case_id == "UEB-000001" and ctx.store.get_case(case_id)["type"] == "ueberweisung"
 
-    def abgeschlossen():
-        state = ctx.store.get_case_state(case_id)
-        return state is not None and state["status"] == "abgeschlossen"
+    # Seit Phase 3 endet der Lauf nicht mehr sofort: Eine vollständige Überweisung wartet nach dem
+    # (Mock-)Versand simulierte Tage auf den Befund, eine unvollständige geht in die Rückfrage.
+    vollstaendig = read_gold(ctx.settings.gold_path)[case_id]["soll"]["vollstaendig"]
 
-    await wait_for(abgeschlossen)
+    def angekommen():
+        state = ctx.store.get_case_state(case_id)
+        if state is None:
+            return False
+        if vollstaendig:
+            return (state["status"], state["step_id"]) == ("laeuft", SCHRITTE[-1])
+        return state["status"] == "wartet_auf_rueckfrage"
+
+    await wait_for(angekommen)
     steps = ctx.store.get_steps(case_id)
-    assert [s["step"] for s in steps] == SCHRITTE
-    assert all(s["outcome"] == "ok" for s in steps)
+    if vollstaendig:
+        assert [s["step"] for s in steps] == SCHRITTE[:-1]
+        assert all(s["outcome"] == "ok" for s in steps)
+    else:
+        assert [s["step"] for s in steps] == SCHRITTE[:4]
+        assert [s["outcome"] for s in steps] == ["ok", "ok", "ok", "fail"]
     assert ctx.store.query("SELECT * FROM dead_letter") == []
     assert read_gold(ctx.settings.gold_path)[case_id]["soll"]["falltyp"] == "ueberweisung"

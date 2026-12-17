@@ -22,7 +22,7 @@ from src.core import messages as m
 from src.core.bus import EVENTS
 from src.core.messages import Event
 from tests.conftest import wait_for
-from tests.test_netzwerk import UEB, _events, _status
+from tests.test_netzwerk import _events, bis_abschluss, neue_ueberweisung
 
 FREMD = "g:langsam"
 
@@ -73,8 +73,9 @@ async def _engine_fertig(ctx) -> None:
 
 # ================================ Audit-Trail =================================================
 async def test_audit_trail_ist_lueckenlos_je_fall(net, ctx):
-    case_id = await ctx.new_case("ueberweisung", UEB, "test")
-    await wait_for(lambda: _status(ctx, case_id) == "abgeschlossen")
+    case_id = await neue_ueberweisung(ctx)
+    await bis_abschluss(ctx, case_id)
+    freitext = ctx.store.get_case(case_id)["payload"]["freitext"]
 
     async def im_stream() -> dict[str, Event]:
         rows = await ctx.redis.xrange(EVENTS)
@@ -87,7 +88,7 @@ async def test_audit_trail_ist_lueckenlos_je_fall(net, ctx):
     await wait_for(vollstaendig)
     events = await im_stream()
     rows = _audit(ctx, case_id)
-    assert len(events) >= 18  # angelegt, 8x gesendet, 8x erledigt, abgeschlossen
+    assert len(events) >= 20  # angelegt, 9x gesendet, 9x erledigt, abgeschlossen
     # Zu jedem Ereignis des Falls genau ein Eintrag, in der Reihenfolge des Streams.
     assert [r["dedup_key"] for r in rows] == list(events)
     for row in rows:
@@ -103,7 +104,7 @@ async def test_audit_trail_ist_lueckenlos_je_fall(net, ctx):
             "playbook": event.playbook,
             "stream_id": row["dedup_key"],
         }
-        assert UEB["freitext"] not in row["detail"]
+        assert freitext and freitext not in row["detail"]
     assert await ctx.bus.pending_count(EVENTS, GROUP) == 0
 
 
