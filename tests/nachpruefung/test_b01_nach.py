@@ -211,8 +211,19 @@ async def test_b01_2_kontrolle_haenger_erkennung_greift_wenn_busy_since_gesetzt_
     sup = Supervisor(_with(ctx, step_timeout_s=-29.5), "betrieb")
     run = asyncio.create_task(sup.run())
     await wait_for(lambda: ("watchdog", 0) in sup.tasks)
-    sup.agents[("watchdog", 0)].busy_since = time.time() - 5
-    await wait_for(lambda: sup.agents[("watchdog", 0)].restarts >= 1, max_s=5)
+
+    def neu_gestartet() -> bool:
+        # Fällt das Setzen in einen laufenden Takt, setzt Agent.run busy_since danach auf None
+        # (W-T62-4). Darum jedes Mal neu setzen, bis der Supervisor den Hänger erkennt. Das Objekt
+        # jedes Mal neu holen: Der Neustart ersetzt es.
+        dog = sup.agents[("watchdog", 0)]
+        if dog.restarts >= 1:
+            return True
+        if dog.busy_since is None:
+            dog.busy_since = time.time() - 5
+        return False
+
+    await wait_for(neu_gestartet, max_s=5)
     sup.stop()
     await asyncio.wait_for(run, 5)
 
