@@ -146,7 +146,9 @@ class Generator(Agent):
             self.next_at = now + min(interval, 5.0)
             self._set("bereit", "Backpressure: Einspeisung pausiert")
             return
+        # Schon vor dem Versuch verschieben: Scheitert `build` mit einem Fehler (z. B. 400 der API),
+        # wird dieselbe Nummer erst nach einer Pause erneut versucht, nicht bei jedem Tick (B10-W1).
+        self.next_at = now + min(interval, 5.0)
         if await self.generate_one() is None:
-            self.next_at = now + min(interval, 5.0)
             return
         self.next_at = now + interval
