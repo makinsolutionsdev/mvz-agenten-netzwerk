@@ -77,6 +77,7 @@ class Supervisor:
         self.tasks: dict[tuple[str, int], asyncio.Task] = {}
         self.killed: dict[tuple[str, int], float] = {}
         self.failed: dict[str, str] = {}
+        self.abandoned: list[asyncio.Task] = []
         self._last_self_heal = 0.0
         self._stop = asyncio.Event()
         self._last_status = 0.0
@@ -101,11 +102,17 @@ class Supervisor:
         self.killed.pop((name, replica), None)
 
     async def _cancel(self, key: tuple[str, int]) -> None:
+        """Task abbrechen und höchstens `cancel_grace_s` auf ihr Ende warten. Nimmt sie den Abbruch
+        nicht an (genau das macht einen Agenten „hängend“), wird sie aufgegeben statt die ganze
+        Gruppe anzuhalten. Sie kann dann noch zu Ende laufen; doppelte Arbeit fängt die Idempotenz ab."""
         task = self.tasks.get(key)
         if task and not task.done():
             task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+            await asyncio.wait({task}, timeout=self.ctx.extras.get("cancel_grace_s", 1.0))
+            if not task.done():
+                self.abandoned.append(task)
+                log.error("Agent %s nimmt den Abbruch nicht an, Task wird aufgegeben", key[0])
+        self.abandoned = [t for t in self.abandoned if not t.done()]
 
     async def restart(self, name: str, replica: int = 0, reason: str = "") -> None:
         key = (name, replica)
@@ -114,6 +121,20 @@ class Supervisor:
         restarts = self.agents[key].restarts + 1
         await self._cancel(key)
         self._start(name, replica, restarts)
+        if name in self.failed:
+            # Nichts behaupten, was nicht stimmt: Der Agent läuft nicht.
+            log.error("Neustart von %s gescheitert (%s): %s", name, reason, self.failed[name])
+            await self.ctx.emit(
+                m.OPS_ALERT,
+                "supervisor",
+                {
+                    "art": "neustart-gescheitert",
+                    "agent": name,
+                    "replica": replica,
+                    "grund": self.failed[name],
+                },
+            )
+            return
         log.warning("Agent %s neu gestartet (%s), Neustart Nr. %s", name, reason, restarts)
         await self.ctx.emit(
             m.AGENT_RESTARTED,
@@ -226,7 +247,8 @@ class Supervisor:
             _done, still = await asyncio.wait(pending, timeout=self.ctx.extras.get("grace_s", grace_s))
             for task in still:
                 task.cancel()
-            await asyncio.gather(*still, return_exceptions=True)
+            if still:
+                await asyncio.wait(still, timeout=self.ctx.extras.get("cancel_grace_s", 5.0))
         with contextlib.suppress(Exception):
             self._write_status()
 

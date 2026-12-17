@@ -4,17 +4,22 @@ Die Engine ist kein Agent und ruft kein Modell auf. Sie liest `stream:events`, s
 nächsten Schritt im Playbook nach und legt den Auftrag in den Stream des zuständigen Agenten.
 Der Normalfall braucht deshalb keinen Orchestrator.
 
-Robustheit (jede Regel ist per Test belegt, siehe tests/test_engine_haertung.py):
+Robustheit (jede Regel ist per Test belegt, siehe tests/test_engine.py und tests/test_engine_nachpruefung.py):
 - Wirkung vor Zustand: Erst Auftrag senden, Freigabe-Eintrag schreiben und Ereignis melden, zuletzt
   den Zustand ändern. Stirbt die Engine dazwischen, wird das auslösende Ereignis erneut zugestellt
   und die Wirkung wiederholt. Das ist unschädlich: Agenten sind idempotent (case_id + step),
-  Freigabe-Einträge eindeutig je Fall, Beobachter vertragen doppelte Ereignisse.
+  je Fall gibt es höchstens einen offenen Freigabe-Eintrag, Beobachter vertragen doppelte Ereignisse.
 - Ereignisse, die nicht zum aktuellen Schritt eines Falls passen (Dubletten, Nachzügler nach
   einem Timeout), werden ignoriert.
 - Unbehandelte Ausgänge (Fehler, Ablehnung, Timeout, Dead Letter) führen zur Eskalation an
   einen Menschen, nie zu stillem Weiterlaufen. Dasselbe gilt, wenn die Engine selbst mit einem
   Ereignis nicht umgehen kann (fehlendes Playbook, nicht auswertbarer Ausdruck, Programmfehler):
   Der Fall wird eskaliert, das Ereignis bestätigt, die Engine läuft weiter.
+- Vorübergehende Infrastrukturfehler (Redis kurz weg, Datenbank gesperrt) sind kein Fehler des
+  Ereignisses: Die Verarbeitung wird wiederholt; hilft das nicht, bleibt das Ereignis unbestätigt,
+  die Engine endet und bekommt es nach dem Neustart erneut.
+- Eine Freigabe („freigegeben“) überspringt nichts, was die Engine nicht einordnen kann: Fehlt das
+  Playbook, bleibt der Fall eskaliert; wurde es geändert, läuft der aktuelle Schritt neu.
 - Ereignisverarbeitung und Fristenprüfung laufen nie gleichzeitig (eine Sperre).
 """
 
@@ -24,10 +29,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import sqlite3
 import time
 from typing import Any
 
 from pydantic import ValidationError
+from redis.exceptions import BusyLoadingError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from src.core import messages as m
 from src.core.bus import EVENTS, group_name
@@ -36,10 +45,22 @@ from src.core.playbook import Playbook, Step, case_env, evaluate
 
 log = logging.getLogger("engine")
 
+
+def _transient(exc: BaseException) -> bool:
+    """Fehler der Infrastruktur, die von selbst vergehen können (Redis kurz weg, Datenbank gesperrt).
+    Alles andere gilt als Fehler des Ereignisses oder des Programms."""
+    if isinstance(exc, RedisConnectionError | RedisTimeoutError | BusyLoadingError | OSError):
+        return True
+    if isinstance(exc, sqlite3.OperationalError):
+        return "locked" in str(exc) or "busy" in str(exc)
+    return False
+
+
 GROUP = group_name("engine")
 DEFAULT_HANDLER = {"action": "eskalation"}
 HB_KEY = "hb:engine"
 HANDLER_TIMEOUT_S = 86400.0  # simulierte Sekunden: Auch ein Behandler darf nicht ewig schweigen
+ORPHAN_REPEAT_S = 60.0  # echte Sekunden, bevor ein Fall ein zweites Mal nachgeholt wird
 ORPHAN_GRACE_S = 30.0  # echte Sekunden, bevor ein Fall ohne Zustand nachgeholt wird
 OPEN = ("angelegt", "laeuft")
 WAITING = ("wartet_auf_freigabe", "eskaliert", "wartet_auf_rueckfrage")
@@ -55,6 +76,7 @@ class Engine:
         self.errors = 0
         self._stop = asyncio.Event()
         self._lock = asyncio.Lock()
+        self._caught_up: dict[str, float] = {}
 
     def stop(self) -> None:
         self._stop.set()
@@ -94,21 +116,40 @@ class Engine:
             )
             await self.ctx.bus.ack(EVENTS, GROUP, msg_id)
             return
-        try:
-            await self.process_event(event)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            self.errors += 1
-            reason = f"Engine konnte {event.type} nicht verarbeiten: {type(exc).__name__}: {exc}"[:500]
-            log.exception("Ereignis %s für Fall %s nicht verarbeitbar", event.type, event.case_id)
-            self.ctx.store.add_dead_letter(
-                EVENTS, msg_id, "engine", reason, raw[:4000], event.case_id, event.step
-            )
-            with contextlib.suppress(Exception):
-                await self._escalate_raw(event.case_id, reason)
+        attempt = 0
+        while True:
+            try:
+                await self.process_event(event)
+                break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if not _transient(exc):
+                    await self._poison(msg_id, raw, event, exc)
+                    break
+                # Redis oder Datenbank kurz nicht erreichbar: Das Ereignis ist nicht schuld. Erneut
+                # versuchen (die Verarbeitung ist wiederholbar); hilft das nicht, bleibt das Ereignis
+                # UNBESTÄTIGT und die Engine endet. Nach dem Neustart wird es wieder zugestellt.
+                attempt += 1
+                self.errors += 1
+                if attempt >= self.ctx.extras.get("engine_retries", 4):
+                    log.error("Ereignis %s bleibt unbestätigt: %s", event.type, exc)
+                    raise
+                log.warning("Vorübergehender Fehler bei %s (Versuch %s): %s", event.type, attempt, exc)
+                await asyncio.sleep(self.ctx.extras.get("engine_retry_s", 0.2) * attempt)
         await self.ctx.bus.ack(EVENTS, GROUP, msg_id)
         self.processed += 1
+
+    async def _poison(self, msg_id: str, raw: str, event: Event, exc: Exception) -> None:
+        """Ereignis, mit dem die Engine nicht umgehen kann: festhalten, Fall eskalieren, weiter."""
+        self.errors += 1
+        reason = f"Engine konnte {event.type} nicht verarbeiten: {type(exc).__name__}: {exc}"[:500]
+        log.error("Ereignis %s für Fall %s nicht verarbeitbar", event.type, event.case_id, exc_info=exc)
+        self.ctx.store.add_dead_letter(
+            EVENTS, msg_id, "engine", reason, raw[:4000], event.case_id, event.step
+        )
+        with contextlib.suppress(Exception):
+            await self._escalate_raw(event.case_id, reason)
 
     async def _timer_loop(self) -> None:
         while True:
@@ -124,7 +165,11 @@ class Engine:
         """Fällige zurückgestellte Aufträge freigeben, Fristen prüfen, verwaiste Fälle nachholen,
         Lebenszeichen senden."""
         now = self.ctx.clock.now()
-        await self.ctx.bus.release_due(now, skip=self._case_done)
+        try:
+            await self.ctx.bus.release_due(now, skip=self._case_done)
+        except Exception:
+            # Fristen und Lebenszeichen hängen nicht an den zurückgestellten Aufträgen.
+            log.exception("Freigabe zurückgestellter Aufträge fehlgeschlagen")
         for state in self.ctx.store.cases_past_deadline(now):
             try:
                 async with self._lock:
@@ -136,7 +181,12 @@ class Engine:
                 )
         # Fall gespeichert, aber das Ereignis case.created kam nie an (Absturz des Erzeugers dazwischen).
         grace = self.ctx.extras.get("orphan_grace_s", ORPHAN_GRACE_S)
-        for case in self.ctx.store.cases_without_state(time.time() - grace):
+        real = time.time()
+        self._caught_up = {c: t for c, t in self._caught_up.items() if real - t < ORPHAN_REPEAT_S}
+        for case in self.ctx.store.cases_without_state(real - grace):
+            if case["case_id"] in self._caught_up:
+                continue  # schon nachgeholt; das Ereignis wartet nur noch auf die Verarbeitung
+            self._caught_up[case["case_id"]] = real
             await self.ctx.bus.publish(
                 Event(
                     case_id=case["case_id"],
@@ -238,7 +288,6 @@ class Engine:
         state = store.get_case_state(event.case_id)
         if state is not None and state["status"] != "angelegt":
             return  # Dublette
-        now = self.ctx.clock.now()
         if state is not None:
             # Die Engine starb zwischen „angelegt“ und dem ersten Auftrag: hier fortsetzen.
             playbook = self.playbooks.get(state["playbook"])
@@ -247,12 +296,18 @@ class Engine:
                 return
             await self._advance(case, playbook, 0)
             return
+        await self._start_case(case)
+
+    async def _start_case(self, case: dict[str, Any]) -> None:
+        """Passendes Playbook suchen und den ersten Schritt senden."""
+        store = self.ctx.store
+        now = self.ctx.clock.now()
         env = case_env(case)
         matching = [pb for pb in self.playbooks.values() if pb.matches(env)]
         if not matching:
             await self._emit(m.CASE_NO_PLAYBOOK, case, "", "", {"type": case["type"]})
             store.set_case_state(
-                event.case_id,
+                case["case_id"],
                 now_sim=now,
                 playbook="",
                 status="ohne_playbook",
@@ -274,7 +329,7 @@ class Engine:
                 trace_id=case["trace_id"],
             )
         store.set_case_state(
-            event.case_id,
+            case["case_id"],
             now_sim=now,
             playbook=playbook.name,
             playbook_version=playbook.version,
@@ -282,9 +337,13 @@ class Engine:
         )
         await self._advance(case, playbook, 0)
 
-    async def _load(self, case_id: str, want: tuple[str, ...]) -> tuple[dict, dict, Playbook, Step] | None:
+    async def _load(
+        self, case_id: str, want: tuple[str, ...], context: str = ""
+    ) -> tuple[dict, dict, Playbook, Step] | None:
         """Fall, Zustand, Playbook und aktuellen Schritt laden. Passt der Zustand nicht zu `want`,
-        gibt es None. Fehlt das Playbook oder der Schritt (Playbook geändert), wird eskaliert."""
+        gibt es None. Fehlt das Playbook oder der Schritt (Playbook geändert), wird eskaliert.
+        `context` nennt, was gerade anlag (z. B. die Ablehnung eines Kritikers), damit der Mensch es sieht."""
+        extra = f" | {context}" if context else ""
         store = self.ctx.store
         state = store.get_case_state(case_id)
         case = store.get_case(case_id)
@@ -292,7 +351,7 @@ class Engine:
             return None
         playbook = self.playbooks.get(state["playbook"])
         if playbook is None:
-            await self._escalate_raw(case_id, f"Playbook {state['playbook']!r} gibt es nicht mehr")
+            await self._escalate_raw(case_id, f"Playbook {state['playbook']!r} gibt es nicht mehr{extra}")
             return None
         if playbook.version != state["playbook_version"] or not 0 <= state["step_index"] < len(
             playbook.steps
@@ -300,7 +359,7 @@ class Engine:
             await self._escalate_raw(
                 case_id,
                 f"Playbook {playbook.name} wurde geändert (Fall begann mit Version {state['playbook_version']}, "
-                f"jetzt {playbook.version}); Fortsetzung braucht eine Entscheidung",
+                f"jetzt {playbook.version}); Fortsetzung braucht eine Entscheidung{extra}",
             )
             return None
         return case, state, playbook, playbook.steps[state["step_index"]]
@@ -309,7 +368,9 @@ class Engine:
         state = self.ctx.store.get_case_state(event.case_id)
         if state is None or state["status"] != "laeuft" or state["step_id"] != event.step:
             return  # Dublette oder Nachzügler
-        loaded = await self._load(event.case_id, ("laeuft",))
+        note = event.data.get("reason") or event.data.get("note") or ""
+        context = f"Schritt {event.step} endete mit {outcome}" + (f": {note}" if note else "")
+        loaded = await self._load(event.case_id, ("laeuft",), "" if outcome == "ok" else context[:200])
         if loaded is None:
             return
         case, state, playbook, step = loaded
@@ -474,7 +535,8 @@ class Engine:
 
         - Fall wartet am Ende auf Freigabe: freigegeben schließt ab.
         - Fall wurde unterwegs eskaliert oder wartet auf Rückfrage: freigegeben heißt „das Hindernis
-          ist geklärt“, der Ablauf geht mit dem nächsten Schritt weiter. Es wird nichts übersprungen.
+          ist geklärt“, der Ablauf geht mit dem nächsten Schritt weiter. Kann die Engine den Fall
+          nicht einordnen (kein oder geändertes Playbook), wird nichts übersprungen, siehe unten.
         - Alles andere als „freigegeben“ bricht ab (fail-closed)."""
         store = self.ctx.store
         state = store.get_case_state(event.case_id)
@@ -483,16 +545,58 @@ class Engine:
             return
         now = self.ctx.clock.now()
         approved = event.data.get("entscheidung") == "freigegeben"
-        playbook = self.playbooks.get(state["playbook"])
+        # Der offene Eintrag ist damit entschieden (falls das Dashboard ihn nicht schon geschlossen
+        # hat). Erst dann kann ein späterer Anlass desselben Falls wieder in die Queue.
+        store.decide_review(
+            case["case_id"],
+            "freigegeben" if approved else "abgelehnt",
+            str(event.data.get("von") or event.agent or "mensch")[:100],
+            str(event.data.get("notiz", ""))[:500],
+        )
+        name = state["playbook"]
+        playbook = self.playbooks.get(name)
         if not approved:
-            await self._emit(m.CASE_ABORTED, case, state["playbook"], "", {"grund": "durch Mensch abgelehnt"})
+            await self._emit(m.CASE_ABORTED, case, name, "", {"grund": "durch Mensch abgelehnt"})
             store.set_case_state(
                 case["case_id"], now_sim=now, status="abgebrochen", detail="durch Mensch abgelehnt"
             )
-        elif state["status"] == "wartet_auf_freigabe" or playbook is None:
-            await self._emit(m.CASE_COMPLETED, case, state["playbook"], "", {"freigabe": "mensch"})
+        elif state["status"] == "wartet_auf_freigabe":
+            await self._emit(m.CASE_COMPLETED, case, name, "", {"freigabe": "mensch"})
             store.set_case_state(
                 case["case_id"], now_sim=now, status="abgeschlossen", detail="durch Mensch freigegeben"
+            )
+        elif not name:
+            # Der Fall ist nie angelaufen (die Engine scheiterte schon am Anlegen): jetzt starten.
+            await self._start_case(case)
+        elif playbook is None:
+            # Ohne Playbook kennt die Engine die restlichen Schritte nicht. Abschließen wäre falsch.
+            await self._escalate_raw(
+                case["case_id"],
+                f"Freigabe nicht ausführbar: Playbook {name!r} gibt es nicht. Der Fall kann nur "
+                "abgebrochen werden, oder das Playbook wird wiederhergestellt und erneut freigegeben",
+            )
+        elif playbook.version != state["playbook_version"] or not 0 <= state["step_index"] < len(
+            playbook.steps
+        ):
+            if not 0 <= state["step_index"] < len(playbook.steps):
+                await self._escalate_raw(
+                    case["case_id"],
+                    f"Freigabe nicht ausführbar: Playbook {name} hat in Version {playbook.version} keinen "
+                    f"Schritt {state['step_index']}. Der Fall kann nur abgebrochen werden",
+                )
+                return
+            # Der Mensch hat entschieden: weiter mit der neuen Version. Der aktuelle Schritt läuft
+            # unter ihr neu, statt ein Ergebnis der alten Version (oder eine Ablehnung) zu übergehen.
+            store.set_case_state(case["case_id"], now_sim=now, playbook_version=playbook.version)
+            step = playbook.steps[state["step_index"]]
+            await self._dispatch(
+                case,
+                playbook,
+                step,
+                step.agent,
+                None,
+                {"anlass": "wiederholung", "grund": "Playbook geändert, durch Mensch freigegeben"},
+                repeat=True,
             )
         else:
             await self._advance(case, playbook, state["step_index"] + 1)

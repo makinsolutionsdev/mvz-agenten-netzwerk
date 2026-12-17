@@ -175,16 +175,20 @@ async def test_knapp_unter_100_prozent_geht_der_aufruf_noch_wenn_er_hineinpasst(
     assert await welt.ctx.limits.spent() <= BUDGET
 
 
-async def test_knapp_unter_100_prozent_ohne_platz_fuer_die_reservierung_kein_aufruf(welt):
+async def test_knapp_unter_100_prozent_darf_genau_ein_aufruf_noch_laufen(welt):
+    """Regel seit B02-N5 (Lead): Passt die Obergrenze nicht mehr ganz ins Budget, darf ein einzelner
+    Aufruf trotzdem laufen, solange das Budget nicht erreicht und keine andere Reservierung offen ist.
+    Vorher war hier schon Schluss (und ein kleines Budget gar nicht nutzbar)."""
     await welt.ctx.limits.book(BUDGET - 0.001)
     await waechter(welt.ctx).tick()
     assert (await stand(welt.redis))["level"] == "drossel"  # unter 100 %, die Stufe ist noch nicht Stopp
-    with pytest.raises(BudgetStopped):
-        await aufruf(welt.ctx.llm)
-    assert CALLS == []
+    assert (await aufruf(welt.ctx.llm)).ok is True
     row = welt.ctx.store.query("SELECT * FROM llm_calls")[0]
-    assert row["status"] == "gedrosselt" and row["cost_usd"] == 0
-    assert await welt.ctx.limits.spent() == pytest.approx(BUDGET - 0.001)  # Reservierung nicht gebucht
+    assert row["status"] == "ok"
+    assert await welt.ctx.limits.spent() == pytest.approx(BUDGET - 0.001 + row["cost_usd"])
+    # Mit einer offenen Reservierung gilt wieder die strenge Regel: kein zweiter Aufruf daneben.
+    assert await welt.ctx.limits.reserve(0.0005) is True
+    assert await welt.ctx.limits.reserve(0.01) is False
 
 
 async def test_ab_100_prozent_stopp_kein_aufruf_kein_kosteneintrag(welt):

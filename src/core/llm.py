@@ -278,8 +278,12 @@ class LLM:
         usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
         acct = {"reserved": 0.0, "booked": 0.0}
         status, error = "ok", ""
+        probe = False
         try:
-            await self.limits.breaker_check(model)
+            # Dieselbe Prüfung in Mock und Live: Ein Ausgabemodell, das die API ablehnen würde,
+            # fällt schon im Mock auf (B02-N7).
+            strict_schema(output_model)
+            probe = await self.limits.breaker_check(model)
             level = await self.limits.check_budget()
             if level == "drossel":
                 await self._pause(await self.limits.throttle_delay())
@@ -289,12 +293,17 @@ class LLM:
             else:
                 result = await self._call_live(req, model, usage, acct)
             await self.limits.breaker_success(model)
+            probe = False
             return result
         except LLMUnavailable as exc:
             status, error = exc.status, exc.reason
             raise
         except LLMOutputError as exc:
             status, error = "ungueltige_ausgabe", str(exc)[:500]
+            # Die API hat geantwortet, nur das Ergebnis war unbrauchbar: kein Ausfall des Modells.
+            with contextlib.suppress(Exception):
+                await self.limits.breaker_success(model)
+                probe = False
             raise
         except asyncio.CancelledError:
             status, error = "abgebrochen", "Aufruf abgebrochen (Zeitüberschreitung oder Herunterfahren)"
@@ -303,6 +312,9 @@ class LLM:
             status, error = "fehler", f"{type(exc).__name__}: {exc}"[:500]
             raise
         finally:
+            if probe:  # Probeaufruf ohne Erfolg- oder Fehlermeldung: Platz nicht blockieren (B02-N9)
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(self.limits.breaker_release(model))
             with contextlib.suppress(Exception):
                 if acct["reserved"] > 0:  # nicht verbrauchte Reservierung freigeben
                     await asyncio.shield(self.limits.settle(acct["reserved"], 0.0, key=acct.get("key")))

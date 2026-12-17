@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from typing import Any
 
@@ -22,6 +23,8 @@ from src.core.messages import Event, Task
 
 EVENTS = "stream:events"
 DELAYED = "bus:delayed"
+DELAYED_BAD = "bus:delayed:unlesbar"
+log = logging.getLogger("bus")
 EVENTS_MAXLEN = 200_000
 
 
@@ -94,6 +97,11 @@ class Bus:
         messages = reply[1] if len(reply) > 1 else []
         return self._rows([(stream, messages)])
 
+    async def touch(self, stream: str, group: str, consumer: str, msg_id: str) -> None:
+        """Wartezeit einer eigenen, noch offenen Nachricht zurücksetzen. Wer länger an einer Nachricht
+        wartet (Drosselung), behält sie so; sonst übernähme sie ein anderes Replikat (B01-N3)."""
+        await self.redis.xclaim(stream, group, consumer, min_idle_time=0, message_ids=[msg_id], justid=True)
+
     async def ack(self, stream: str, group: str, msg_id: str, delete: bool = False) -> None:
         """Bestätigt eine Nachricht. `delete=True` entfernt sie danach aus dem Stream; das ist nur
         bei Agenten-Streams richtig (genau eine Gruppe je Stream), damit sie nicht endlos wachsen."""
@@ -154,7 +162,19 @@ class Bus:
         (z. B. weil der Fall inzwischen beendet ist)."""
         due = await self.redis.zrangebyscore(DELAYED, "-inf", now_sim, start=0, num=limit)
         for raw in due:
-            task = Task.model_validate(json.loads(_decode(raw))["task"])
+            try:
+                obj = json.loads(_decode(raw))
+                # Altformat (reines Auftrags-JSON ohne Hülle) bleibt lesbar: Redis ist persistent.
+                body = obj["task"] if isinstance(obj, dict) and isinstance(obj.get("task"), dict) else obj
+                task = Task.model_validate(body)
+            except (ValueError, TypeError) as exc:
+                # Ein unlesbarer Eintrag darf die anderen nicht aufhalten. Er wird nicht still
+                # gelöscht, sondern zur Ansicht beiseitegelegt (begrenzte Liste).
+                log.error("Unlesbarer zurückgestellter Auftrag beiseitegelegt: %s", exc)
+                await self.redis.lpush(DELAYED_BAD, _decode(raw)[:4000])
+                await self.redis.ltrim(DELAYED_BAD, 0, 99)
+                await self.redis.zrem(DELAYED, raw)
+                continue
             if skip is None or not skip(task):
                 await self.send_task(task)
             await self.redis.zrem(DELAYED, raw)

@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS idx_audit_case ON audit(case_id);
 CREATE TABLE IF NOT EXISTS human_review (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id TEXT NOT NULL UNIQUE,
+    case_id TEXT NOT NULL,
     trace_id TEXT NOT NULL DEFAULT '',
     playbook TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL,
@@ -155,7 +155,36 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA busy_timeout=5000")  # bewusst kürzer als die Heartbeat-Frist
+        self._migrate_human_review()
         self.db.executescript(SCHEMA)
+        # Je Fall höchstens EIN offener Eintrag, aber beliebig viele entschiedene (Verlauf).
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_review_offen ON human_review(case_id) WHERE status='offen'"
+        )
+
+    def _migrate_human_review(self) -> None:
+        """Ältere Datenbanken hatten UNIQUE(case_id): Ein Fall konnte nur einmal in die Queue.
+        SQLite kann die Bedingung nicht entfernen, also Tabelle umbenennen und Zeilen übernehmen."""
+        row = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='human_review'"
+        ).fetchone()
+        if row is None or "case_id TEXT NOT NULL UNIQUE" not in row["sql"]:
+            return
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            again = self.db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='human_review'"
+            ).fetchone()
+            if again is not None and "case_id TEXT NOT NULL UNIQUE" in again["sql"]:
+                self.db.execute("DROP TABLE IF EXISTS human_review_alt")
+                self.db.execute("ALTER TABLE human_review RENAME TO human_review_alt")
+                self.db.execute(again["sql"].replace("case_id TEXT NOT NULL UNIQUE", "case_id TEXT NOT NULL"))
+                self.db.execute("INSERT INTO human_review SELECT * FROM human_review_alt")
+                self.db.execute("DROP TABLE human_review_alt")
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
 
     def close(self) -> None:
         self.db.close()
@@ -349,6 +378,8 @@ class Store:
         playbook: str = "",
         summary: str = "",
     ) -> bool:
+        """Legt einen offenen Eintrag an. Gibt es für den Fall schon einen offenen, bleibt der
+        bestehen (False): Der Mensch sieht den ersten Anlass, der spätere steht im Fallzustand."""
         cur = self._exec(
             "INSERT OR IGNORE INTO human_review(case_id,trace_id,playbook,reason,summary,created_sim,created_real)"
             " VALUES(?,?,?,?,?,?,?)",

@@ -62,17 +62,42 @@ redis.call('EXPIRE', KEYS[1], 3600)
 return {tostring(wait), taken}
 """
 
-# Prüfen und Reservieren in einem Schritt: Viele gleichzeitige Aufrufe können das Budget
-# nicht überziehen, weil jeder seine Obergrenze vorab atomar bucht.
+# Prüfen und Reservieren in einem Schritt: Jeder Aufruf bucht seine Obergrenze vorab atomar.
+# KEYS[1] Tageszähler (Verbrauch + offene Reservierungen), KEYS[2] Summe offener Reservierungen.
+# Passt die Obergrenze nicht mehr ganz hinein, darf trotzdem EIN Aufruf laufen, solange das Budget
+# nicht erreicht und keine andere Reservierung offen ist. Sonst wäre bei einer Obergrenze von
+# max_tokens schon weit vor 100 % Schluss und ein kleines Budget gar nicht nutzbar (B02-N5).
+# Folge: Das Budget kann um höchstens die Obergrenze eines einzelnen Aufrufs überzogen werden.
 _RESERVE_LUA = """
 local spent = tonumber(redis.call('GET', KEYS[1]) or '0')
 if spent == nil then return 0 end
+local open = tonumber(redis.call('GET', KEYS[2]) or '0') or 0
 local amount = tonumber(ARGV[1])
 local budget = tonumber(ARGV[2])
-if spent + amount > budget then return 0 end
+if spent + amount > budget and not (spent < budget and open <= 0.0000001) then return 0 end
 redis.call('INCRBYFLOAT', KEYS[1], amount)
 redis.call('EXPIRE', KEYS[1], 259200)
+redis.call('INCRBYFLOAT', KEYS[2], amount)
+redis.call('EXPIRE', KEYS[2], 900)
 return 1
+"""
+
+# Reservierung durch die tatsächlichen Kosten ersetzen. Der Zähler wird dabei nie negativ: Ging er
+# während des Aufrufs verloren (Redis geleert), zählen ab dann die tatsächlichen Kosten (B02-N4).
+_SETTLE_LUA = """
+local reserved = tonumber(ARGV[1])
+local actual = tonumber(ARGV[2])
+local value
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  value = actual
+else
+  value = (tonumber(redis.call('GET', KEYS[1])) or 0) + actual - reserved
+end
+if value < 0 then value = 0 end
+redis.call('SET', KEYS[1], tostring(value), 'EX', 259200)
+local open = (tonumber(redis.call('GET', KEYS[2]) or '0') or 0) - reserved
+if open <= 0.0000001 then redis.call('DEL', KEYS[2]) else redis.call('SET', KEYS[2], tostring(open), 'EX', 900) end
+return tostring(value)
 """
 
 
@@ -98,6 +123,10 @@ class RateLimited(LLMUnavailable):
 
 class CircuitOpen(LLMUnavailable):
     """Zu viele Fehler in Folge bei diesem Modell."""
+
+
+def _open_key(budget_key: str) -> str:
+    return budget_key.replace("budget:spent:", "budget:reserviert:", 1)
 
 
 def _num(value, default: float = 0.0) -> float:
@@ -163,15 +192,16 @@ class Limits:
         if await self.spent() == math.inf:
             return False
         key = key or self.budget_key()
-        return bool(await self.redis.eval(_RESERVE_LUA, 1, key, amount_usd, self.daily_budget))
+        return bool(
+            await self.redis.eval(_RESERVE_LUA, 2, key, _open_key(key), amount_usd, self.daily_budget)
+        )
 
     async def settle(self, reserved_usd: float, actual_usd: float, key: str | None = None) -> None:
         """Ersetzt eine Reservierung durch die tatsächlichen Kosten, auf dem Tagesschlüssel der
         Reservierung. Ohne `key` träfe eine Abrechnung nach Mitternacht UTC den neuen Tag, dessen
         Zähler dadurch negativ würde und als ausgeschöpft gälte (B07-K1)."""
-        diff = actual_usd - reserved_usd
-        if diff != 0:
-            await self.redis.incrbyfloat(key or self.budget_key(), diff)
+        key = key or self.budget_key()
+        await self.redis.eval(_SETTLE_LUA, 2, key, _open_key(key), reserved_usd, actual_usd)
 
     async def book(self, cost_usd: float) -> float:
         key = self.budget_key()
@@ -210,9 +240,11 @@ class Limits:
         await self.redis.ltrim("rl:hits", 0, 199)
 
     # -- Circuit Breaker -------------------------------------------------------------------
-    async def breaker_check(self, model: str) -> None:
+    async def breaker_check(self, model: str) -> bool:
         """Offen: kein Aufruf. Danach halb offen: genau ein Probeaufruf darf durch; scheitert
-        er, öffnet der Breaker sofort wieder, gelingt er, schließt er."""
+        er, öffnet der Breaker sofort wieder, gelingt er, schließt er. True heißt: Dieser Aufruf
+        ist der Probeaufruf und muss den Platz am Ende zurückgeben (`breaker_release`), falls er
+        weder Erfolg noch Fehler meldet."""
         now = self._time()
         open_until = _num(await self.redis.get(f"cb:{model}:open_until"))
         if open_until > now:
@@ -222,6 +254,12 @@ class Limits:
                 raise CircuitOpen(
                     f"Circuit Breaker für {model} halb offen, Probeaufruf läuft", retry_after=2.0
                 )
+            return True
+        return False
+
+    async def breaker_release(self, model: str) -> None:
+        """Probeplatz zurückgeben, ohne den Zustand zu ändern (Aufruf endete ohne Aussage über die API)."""
+        await self.redis.delete(f"cb:{model}:probe")
 
     async def breaker_success(self, model: str) -> None:
         await self.redis.delete(f"cb:{model}:fails", f"cb:{model}:half", f"cb:{model}:probe")

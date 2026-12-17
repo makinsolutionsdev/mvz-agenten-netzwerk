@@ -238,6 +238,10 @@ class Agent:
                         await self._process(msg_id, fields)
                 if self.tick_interval_s > 0 and now - self._last_tick >= self.tick_interval_s:
                     self._last_tick = now
+                    # Auch ein Takt gilt als Arbeit: Hängt tick(), sieht es der Watchdog an busy_since.
+                    took_over = self.busy_since is None
+                    if took_over:
+                        self.busy_since = time.time()
                     try:
                         await self.tick()
                     except asyncio.CancelledError:
@@ -247,6 +251,9 @@ class Agent:
                         self.tick_errors += 1
                         log.exception("%s: tick() fehlgeschlagen", self.name)
                         self._set("bereit", f"tick-Fehler: {type(exc).__name__}: {exc}"[:200])
+                    finally:
+                        if took_over:
+                            self.busy_since = None
                 block = ctx.read_block_ms
                 if self.tick_interval_s > 0:
                     block = max(1, min(block, int(self.tick_interval_s * 1000)))
@@ -370,7 +377,16 @@ class Agent:
                 # sonst landet die Nachricht nach mehreren Neustarts grundlos im Dead Letter.
                 await ctx.bus.clear_delivery(self.stream, msg_id)
                 await beat_safe(self)
-                await asyncio.sleep(min(max(exc.retry_after, 0.05), 10.0))
+                # In Scheiben warten und die Nachricht dabei behalten: Sonst übernimmt ein anderes
+                # Replikat sie nach der Übernahmefrist und beide rufen danach das Modell auf.
+                wait_s = min(max(exc.retry_after, 0.05), 10.0)
+                slice_s = max(0.02, min(wait_s, ctx.settings.claim_idle / 3000))
+                waited = 0.0
+                while waited < wait_s and not self._stop.is_set():
+                    with contextlib.suppress(Exception):
+                        await ctx.bus.touch(self.stream, self.group, self.consumer, msg_id)
+                    await asyncio.sleep(min(slice_s, wait_s - waited))
+                    waited += slice_s
                 if self._stop.is_set():
                     return  # Nachricht bleibt pending und wird nach dem Neustart bearbeitet
                 continue
