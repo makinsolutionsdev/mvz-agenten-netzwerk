@@ -59,13 +59,31 @@ def test_kritiker_ist_nie_autor():
 def test_saetze_und_deckung():
     entwurf = "Arztbrief-Entwurf (Vorschlag)\n\nTherapie:\n- Medikation Mustatin 40 mg 0-0-1\n- weiter so"
     assert kb.saetze(entwurf) == ["Medikation Mustatin 40 mg 0-0-1", "weiter so"]
-    assert kb.deckung("Medikation Mustatin 40 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], [])
-    assert kb.deckung("Medikation Mustatin 80 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], ["80"])
+    assert kb.deckung("Medikation Mustatin 40 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], [], [])
+    assert kb.deckung("Medikation Mustatin 80 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1")[1] == ["80"]
     # Eine Dosis gilt nur bei der Angabe, bei der sie diktiert wurde.
     quelle = "Mustatin 40 mg, Synthopril 10 mg"
     assert kb.deckung("Synthopril 40 mg", quelle)[1] == ["40"]
-    assert kb.deckung("Mustatin 40 mg", quelle) == ([], [])
+    assert kb.deckung("Mustatin 40 mg", quelle) == ([], [], [])
     assert kb.deckung("Diabetes gesichert", "V. a. Diabetes")[0] == ["gesichert"]
+
+
+def test_verneinung_nur_an_derselben_stelle():
+    """B46-3: Eine Verneinung deckt nur das Wort, vor dem sie in der Quelle steht."""
+    quelle = "Kreislauf stabil, keine akuten Zeichen, Oberbauchbeschwerden nach dem Essen"
+    assert kb.deckung("keine akuten Zeichen", quelle) == ([], [], [])
+    assert kb.deckung("keine Oberbauchbeschwerden nach dem Essen", quelle)[2] == ["keine"]
+    # verlorene Verneinung: in der Quelle verneint, im Satz nicht
+    assert kb.deckung("akuten Zeichen", "keine akuten Zeichen")[2] == ["keine"]
+    assert kb.deckung("bisher ohne Folgeschäden", "bisher ohne Folgeschäden") == ([], [], [])
+
+
+def test_quelle_muss_einzelne_stelle_sein():
+    zeilen = ["Befund Doppelpunkt Kreislauf stabil", "Diagnose Doppelpunkt Bluthochdruck"]
+    assert kb.einzelne_stelle("Kreislauf stabil", "Kreislauf stabil", zeilen)
+    assert not kb.einzelne_stelle(" ".join(zeilen), "Kreislauf stabil", zeilen)  # über zwei Zeilen
+    lang = ["x " * 200 + "Kreislauf stabil"]
+    assert not kb.einzelne_stelle(lang[0], "Kreislauf stabil", lang)  # unverhältnismäßig lang
 
 
 async def test_normalfall_ok(kctx):
@@ -133,9 +151,8 @@ async def test_zahl_nicht_im_diktat(kctx):
     assert r.data["befunde"][0]["beleg"] == neu
 
 
-async def test_modell_findet_verlorene_verneinung(kctx):
-    """Der Code sieht nur Wörter, die zu viel sind; eine fehlende Verneinung meldet das Modell (Mock), und
-    der Code bestätigt den Vorschlag, weil der Satz wörtlich in den Belegen steht."""
+async def test_verlorene_verneinung(kctx, monkeypatch):
+    """Eine Verneinung der Quelle fehlt im Satz: Die feste Prüfung meldet das selbst (seit B46-3)."""
 
     def mit_verneinung(e):
         return _ohne_injection(e) and re.search(r"\bkeine?\b", e.payload["freitext"])
@@ -152,9 +169,10 @@ async def test_modell_findet_verlorene_verneinung(kctx):
         d["belege"][nummer]["aussage"] = neu
 
     verfaelsche(kctx, case_id, ENTWURF, aendern)
+    modell_antwort(monkeypatch, NAME, {"befunde": [], "injection_verdacht": False})
     r = await rufe(kctx, case_id, PB, NAME)
     assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
-    assert r.data["befunde"][0]["beleg"] == neu and r.data["befunde"][0]["feld"] == "belege"
+    assert r.data["befunde"][0]["beleg"] == neu and r.data["befunde"][0]["feld"] == "entwurf"
 
 
 async def test_modell_vorschlaege_ohne_beleg_verworfen(kctx, monkeypatch):
@@ -213,6 +231,83 @@ async def test_modell_sieht_nur_geschwaerztes_und_keine_begruendung(kctx, monkey
         lauscher.aufrufe[0]["case_data"]["diktat"]
         == kctx.store.get_results(case_id)["ds-pii-scanner"]["freitext_geschwaerzt"]
     )
+
+
+async def test_erfundene_verneinung_mit_ganzem_diktat_als_quelle(kctx, monkeypatch):
+    """B46-3: Ein verneinter Satz, den das Diktat nicht sagt, mit dem ganzen Diktat als „Quelle“. Die feste
+    Prüfung lehnt ab, auch wenn das Modell nichts meldet."""
+
+    def mit_keine(e):
+        return _ohne_injection(e) and re.search(r"\bkeine\b", e.payload["freitext"])
+
+    case_id, _ = await _fall(kctx, mit_keine)
+    res = kctx.store.get_results(case_id)
+    anamnese = next(a for a in res["brief-diktat-struktur"]["abschnitte"] if a["name"] == "anamnese")
+    stich = anamnese["stichpunkte"][0]
+    satz = "keine " + (stich.split(" mit ", 1)[1] if " mit " in stich else stich)
+    diktat = " ".join(res["ds-pii-scanner"]["freitext_geschwaerzt"].split())
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace("\n\nBefund:\n", f"\n\nBefund:\n- {satz}\n", 1)
+        d["belege"].append({"aussage": satz, "quelle": diktat})
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    modell_antwort(monkeypatch, NAME, {"befunde": [], "injection_verdacht": False})
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}
+    assert any(b["beleg"] == satz for b in r.data["befunde"])
+
+
+async def test_verneinung_aus_einer_zeile_an_anderer_stelle(kctx, monkeypatch):
+    """B46-3, enge Fassung: Die Quelle ist eine einzelne Zeile mit „keine“ bei einem anderen Wort."""
+
+    def mit_keine_im_befund(e):
+        return _ohne_injection(e) and re.search(r"Befund[^\n]*\bkeine\b", e.payload["freitext"])
+
+    case_id, _ = await _fall(kctx, mit_keine_im_befund)
+    belege = kctx.store.get_results(case_id)[ENTWURF]["belege"]
+    nummer, aussage = next(
+        (i, b["aussage"]) for i, b in enumerate(belege) if re.search(r"\bkeine\b", b["aussage"])
+    )
+    woerter = [w for w in re.findall(r"[^\W\d_]+", aussage) if len(w) > 4 and w.lower() != "keine"]
+    neu = f"{aussage}, keine {woerter[0]}"
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace(f"- {aussage}", f"- {neu}")
+        d["belege"][nummer]["aussage"] = neu
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    modell_antwort(monkeypatch, NAME, {"befunde": [], "injection_verdacht": False})
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}, r.data["befunde"]
+
+
+async def test_pii_im_autor_ergebnis_erreicht_das_modell_nicht(kctx, monkeypatch):
+    """B46-1: Trägt der Entwurf (fehlerhaft) eine Personenangabe, sieht das Modell sie nur geschwärzt."""
+    case_id, entwurf = await _fall(
+        kctx, lambda e: _ohne_injection(e) and sum(p["art"] != "name" for p in e.soll["pii"]) >= 2
+    )
+    # Namen ohne Anrede erkennt `muster.py` nicht (offener Punkt aus Phase 3); geprüft werden die übrigen Arten.
+    # Ein Datum allein ist kein Geburtsdatum: Es steht mit seinem Zusammenhang im Ergebnis, wie im Diktat.
+    vorsatz = {"geburtsdatum": "geboren am"}
+    pii = [p for p in entwurf.soll["pii"] if p["art"] != "name"] + [
+        {"art": "email", "wert": "b42.pruefung@example.org"}
+    ]
+    werte = [p["wert"] for p in pii]
+    zeilen = [f"{vorsatz.get(p['art'], 'Kontakt')} {p['wert']}" for p in pii]
+
+    def aendern(d):
+        for zeile in zeilen:
+            d["entwurf"] += f"\n- {zeile}"
+            d["belege"].append({"aussage": zeile, "quelle": zeile})
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    lauscher = Lauscher(kctx, monkeypatch, NAME)
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "reject"  # die Zeilen sind nicht belegt
+    gesendet = lauscher.text()
+    for wert in werte:
+        assert wert not in gesendet, wert
 
 
 async def test_injection_alle_fuenf_varianten_des_generators(kctx):

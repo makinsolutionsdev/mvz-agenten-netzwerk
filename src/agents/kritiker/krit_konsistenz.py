@@ -35,6 +35,7 @@ from src.agents.kritiker._b42_hilfen import (
     befund,
     block,
     frage_modell,
+    geschwaerzt,
     texte,
     uebernehme,
     verdacht,
@@ -490,9 +491,13 @@ class KritKonsistenz(Agent):
         befunde += pruefe_scanner(results[SCANNER], case.get("payload"), spaetere)
 
         if task.playbook == "abrechnung_quartal":  # Abrechnung: nur Kennungen und Zahlen, kein Text
-            daten = {"playbook": task.playbook, "ergebnisse": block(nur_kennungen(sichten))}
-        else:
-            daten = {"playbook": task.playbook, "ergebnisse": block(sichten), "quelle": block(fall)}
+            daten = {"playbook": task.playbook, "ergebnisse": block(geschwaerzt(nur_kennungen(sichten)))}
+        else:  # Ergebnisse können (fehlerhaft) Personenangaben tragen: nur geschwärzt an das Modell
+            daten = {
+                "playbook": task.playbook,
+                "ergebnisse": block(geschwaerzt(sichten)),
+                "quelle": block(geschwaerzt(fall)),
+            }
         antwort, verworfen = await frage_modell(self, task, INSTRUCTION, daten)
         weitere, abgelehnt = uebernehme(antwort, ARTEN, sichten, daten.get("quelle", ""), befunde)
         return ergebnis(

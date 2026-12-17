@@ -20,7 +20,8 @@ import json
 import re
 from typing import Any
 
-from src.agents.kritiker._b42_hilfen import befund, block, frage_modell, uebernehme, verdacht
+from src.agents.datenschutz import muster
+from src.agents.kritiker._b42_hilfen import befund, block, frage_modell, geschwaerzt, uebernehme, verdacht
 from src.agents.kritiker._basis import Befund, KritikerErgebnis, ergebnis, quelle, sicht
 from src.core.agent import Agent
 from src.core.llm import LLMRequest, register_mock
@@ -31,6 +32,9 @@ AGENT_NAME = "krit-belegtreue"
 ENTWURF = "brief-entwurf"
 ARTEN = ("quelle_nicht_im_diktat", "aussage_ohne_beleg", "zahl_nicht_im_diktat")
 MAX_BEFUNDE = 40
+# Eine Quelle darf höchstens so lang sein (Zeichen): Faktor × Länge der Aussage + Zusatz. Festlegung ohne
+# fachlichen Beleg; im Generator ist die Quelle in der Regel gleich der Aussage.
+MAX_QUELLE_FAKTOR, MAX_QUELLE_ZUSATZ = 2, 80
 INSTRUCTION = (
     "Prüfe, ob jede Aussage im Datenblock 'entwurf' durch ihre Quelle aus dem Datenblock 'belege' und durch "
     "das Diktat im Datenblock 'diktat' gedeckt ist. Schlage nur Befunde vor, deren Satz wörtlich im Entwurf steht."
@@ -84,17 +88,29 @@ def saetze(entwurf: str) -> list[str]:
     return [s for s in ergebnis_liste if s]
 
 
-def deckung(satz: str, stelle: str) -> tuple[list[str], list[str]]:
-    """Was der Satz über seine Quelle hinaus sagt: (fremde Wörter, fremde oder falsch zugeordnete Zahlen)."""
+def deckung(satz: str, stelle: str) -> tuple[list[str], list[str], list[str]]:
+    """Was der Satz über seine Quelle hinaus sagt: (fremde Wörter, fremde oder falsch zugeordnete Zahlen,
+    Verneinungen, die nicht an derselben Stelle stehen).
+
+    Eine Verneinung gilt nur mit dem Wort, vor dem sie steht: „keine Schmerzen“ im Satz braucht „keine
+    Schmerzen“ in der Quelle (eine Verneinung irgendwo sonst in der Quelle deckt sie nicht). Umgekehrt
+    darf ein Wort, das in der Quelle verneint ist, im Satz nicht ohne seine Verneinung stehen."""
     folge_quelle = woerter(stelle)
     in_quelle = set(folge_quelle)
     if _VERDACHT.search(stelle):  # „V. a.“ darf als „Verdacht auf“ ausgeschrieben sein
         in_quelle |= {"verdacht", "v", "a"}
     paare = set(zip(folge_quelle, folge_quelle[1:], strict=False))
+    folge_satz = woerter(satz)
+    paare_satz = set(zip(folge_satz, folge_satz[1:], strict=False))
     fremd: list[str] = []
     zahlen: list[str] = []
+    verneinung: list[str] = []
     davor: str | None = None  # letztes Wort des Satzes, das kein Fügewort ist
-    for wort in woerter(satz):
+    for nummer, wort in enumerate(folge_satz):
+        if wort in VERNEINUNGEN:
+            danach = folge_satz[nummer + 1] if nummer + 1 < len(folge_satz) else None
+            if wort not in in_quelle or (danach is not None and (wort, danach) not in paare):
+                verneinung.append(wort)
         if ist_zahl(wort):
             if wort not in in_quelle or (davor is not None and (davor, wort) not in paare):
                 zahlen.append(wort)
@@ -103,7 +119,25 @@ def deckung(satz: str, stelle: str) -> tuple[list[str], list[str]]:
                 continue
             fremd.append(wort)
         davor = wort
-    return fremd, zahlen
+    im_satz = set(folge_satz)
+    for nein, wort in sorted(paare):
+        if (
+            nein in VERNEINUNGEN
+            and wort in im_satz
+            and wort not in VERNEINUNGEN
+            and (nein, wort) not in paare_satz
+        ):
+            verneinung.append(nein)  # in der Quelle verneint, im Satz nicht
+    return fremd, zahlen, verneinung
+
+
+def einzelne_stelle(stelle: str, aussage: str, zeilen: list[str]) -> bool:
+    """Eine Quelle deckt nur, wenn sie eine einzelne Stelle ist: innerhalb einer Zeile des Diktats und nicht
+    unverhältnismäßig länger als die Aussage (Vertrag Phase 3, Abschnitt 6: Quelle als ganze Sinneinheit).
+    Das ganze Diktat als „Quelle“ deckt nichts."""
+    return len(stelle) <= MAX_QUELLE_FAKTOR * len(aussage) + MAX_QUELLE_ZUSATZ and any(
+        stelle in zeile for zeile in zeilen
+    )
 
 
 def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
@@ -120,10 +154,24 @@ def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
                 "belege",
             )
         ]
+    zeilen = [glatt(zeile) for zeile in diktat.split("\n")]
     quellen_je_aussage: dict[str, list[str]] = {}
     for eintrag in belege:
         aussage = glatt(eintrag.get("aussage")) if isinstance(eintrag, dict) else ""
         stelle = glatt(eintrag.get("quelle")) if isinstance(eintrag, dict) else ""
+        if stelle and stelle in text and not einzelne_stelle(stelle, aussage, zeilen):
+            befunde.append(
+                befund(
+                    "aussage_ohne_beleg",
+                    ENTWURF,
+                    "belege",
+                    "Die Quelle dieser Aussage ist keine einzelne Stelle des Diktats (mehrere Zeilen oder "
+                    "unverhältnismäßig lang) und deckt sie deshalb nicht.",
+                    aussage or "belege",
+                )
+            )
+            quellen_je_aussage.setdefault(aussage, [])
+            continue
         if not stelle or stelle not in text:
             befunde.append(
                 befund(
@@ -153,9 +201,20 @@ def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
         stellen = quellen_je_aussage[satz]
         if not stellen:  # die Quelle fehlt im Diktat: oben schon gemeldet
             continue
-        fremd, zahlen = min(
-            (deckung(satz, stelle) for stelle in stellen), key=lambda paar: len(paar[0]) + len(paar[1])
+        fremd, zahlen, verneinung = min(
+            (deckung(satz, stelle) for stelle in stellen), key=lambda teile: sum(map(len, teile))
         )
+        if verneinung:
+            befunde.append(
+                befund(
+                    "aussage_ohne_beleg",
+                    ENTWURF,
+                    "entwurf",
+                    "Eine Verneinung des Satzes steht so nicht in seiner Quelle im Diktat (fehlt dort, steht bei "
+                    "einem anderen Wort oder fehlt im Satz).",
+                    satz,
+                )
+            )
         if zahlen:
             befunde.append(
                 befund(
@@ -225,10 +284,13 @@ class KritBelegtreue(Agent):
 
         data = sichten[ENTWURF]
         befunde = pruefe_entwurf(diktat, data)
+        modell_sicht = geschwaerzt(data)  # ein Autor-Ergebnis kann (fehlerhaft) Personenangaben tragen
         daten = {
-            "diktat": diktat,
-            "entwurf": data.get("entwurf") if isinstance(data.get("entwurf"), str) else "",
-            "belege": block(data.get("belege") if isinstance(data.get("belege"), list) else []),
+            "diktat": muster.schwaerze(diktat),
+            "entwurf": modell_sicht.get("entwurf") if isinstance(modell_sicht.get("entwurf"), str) else "",
+            "belege": block(
+                modell_sicht.get("belege") if isinstance(modell_sicht.get("belege"), list) else []
+            ),
         }
         antwort, verworfen = await frage_modell(
             self, task, INSTRUCTION, daten, knowledge=regeln.load("arztbrief")

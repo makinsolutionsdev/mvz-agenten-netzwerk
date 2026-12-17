@@ -165,8 +165,12 @@ async def fall_bis(ctx, case_type: str, bedingung, bis: str, praefix: str, bis_n
 
 def modell_antwort(monkeypatch, agent_name: str, antwort: dict[str, Any]) -> None:
     """Ersetzt den Mock-Handler eines Kritikers für einen Test (simuliert ein anderes Modellverhalten)."""
+    import importlib
+
     from src.core import llm
 
+    # Erst das Modul laden: Sein `register_mock` beim Import würde den Ersatz sonst überschreiben.
+    importlib.import_module(f"src.agents.kritiker.{agent_name.replace('-', '_')}")
     monkeypatch.setitem(llm._MOCKS, agent_name, lambda req: copy.deepcopy(antwort))
 
 

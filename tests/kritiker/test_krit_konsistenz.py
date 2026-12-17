@@ -212,6 +212,55 @@ async def test_modell_sieht_keine_begruendung_und_keine_klarnamen(kctx, monkeypa
         assert entwurf.payload["freitext"][:40] not in gesendet
 
 
+@pytest.mark.parametrize("typ", ["ueberweisung", "arztbrief"])
+async def test_pii_im_autor_ergebnis_erreicht_das_modell_nicht(kctx, monkeypatch, typ):
+    """B46-1: Ein Autor-Ergebnis mit (fehlerhaft) eingetragener Personenangabe geht nur geschwärzt an das
+    Modell; ein Modellvorschlag mit Personenangabe im Beleg zählt nicht."""
+    case_id, entwurf = await _fall(
+        kctx, typ, lambda e: _ohne_injection(e) and sum(p["art"] != "name" for p in e.soll["pii"]) >= 1
+    )
+    # Namen ohne Anrede erkennt `muster.py` nicht (offener Punkt aus Phase 3); geprüft werden die übrigen Arten.
+    # Ein Datum allein ist kein Geburtsdatum: Es steht mit seinem Zusammenhang im Ergebnis, wie im Diktat.
+    vorsatz = {"geburtsdatum": "geboren am"}
+    pii = [p for p in entwurf.soll["pii"] if p["art"] != "name"] + [
+        {"art": "email", "wert": "b42.pruefung@example.org"}
+    ]
+    werte = [p["wert"] for p in pii]
+    zeilen = [f"{vorsatz.get(p['art'], 'Kontakt')} {p['wert']}" for p in pii]
+    zusatz = "; ".join(zeilen)
+    if typ == "ueberweisung":
+        verfaelsche(kctx, case_id, "ueb-parser", lambda d: d["felder"].update(vorbefunde=zusatz))
+        schritt, feld = "ueb-parser", "felder"
+    else:
+        verfaelsche(
+            kctx, case_id, "brief-entwurf", lambda d: d.update(entwurf=d["entwurf"] + f"\n- {zusatz}")
+        )
+        schritt, feld = "brief-entwurf", "entwurf"
+    modell_antwort(
+        monkeypatch,
+        NAME,
+        {
+            "befunde": [
+                {
+                    "art": "inhalt_ohne_herkunft",
+                    "schritt": schritt,
+                    "feld": feld,
+                    "detail": "x",
+                    "beleg": werte[-1],
+                }
+            ],
+            "injection_verdacht": False,
+        },
+    )
+    lauscher = Lauscher(kctx, monkeypatch, NAME)
+    r = await rufe(kctx, case_id, PLAYBOOK[typ], NAME, speichern=False)
+    gesendet = lauscher.text()
+    for wert in werte:
+        assert wert not in gesendet, wert
+    assert all(werte[-1] not in b["beleg"] for b in r.data["befunde"])
+    assert any("Personenangabe" in v["grund"] for v in r.data["verworfen"]), r.data
+
+
 async def test_modell_vorschlaege_nur_mit_beleg(kctx, monkeypatch):
     case_id, entwurf = await _fall(kctx, "ueberweisung", _ohne_injection)
     fach = entwurf.soll["fachrichtung_code"]

@@ -76,6 +76,18 @@ def verdacht(*werte: Any) -> bool:
     return any(muster.injection_verdacht(text) for wert in werte for text in texte(wert))
 
 
+def geschwaerzt(wert: Any) -> Any:
+    """Kopie verschachtelter Daten, jede Zeichenkette mit den Mustern aus `datenschutz.muster` geschwärzt.
+    Ein Autor-Ergebnis, das (fehlerhaft) eine Personenangabe trägt, geht so nur geschwärzt an das Modell."""
+    if isinstance(wert, str):
+        return muster.schwaerze(wert)
+    if isinstance(wert, dict):
+        return {k: geschwaerzt(v) for k, v in wert.items()}
+    if isinstance(wert, list | tuple):
+        return [geschwaerzt(v) for v in wert]
+    return wert
+
+
 def kennung(text: Any, max_laenge: int = 80) -> str:
     """Kennung aus einer Modellantwort für `verworfen`: nur Kleinbuchstaben, Ziffern und Trennzeichen.
     Freier Text des Modells wird so nie wiederholt."""
@@ -124,7 +136,8 @@ def uebernehme(
     """Prüft die Vorschläge des Modells. Gibt (bestätigte Befunde, verworfen) zurück.
 
     `sichten` sind die geprüften Ergebnisse ohne Begründung des Autors, `quellen` das, was der Kritiker
-    als Quelle an das Modell gegeben hat. Ein Vorschlag, den der Code schon selbst gefunden hat (gleiche
+    als Quelle an das Modell gegeben hat. Der Beleg darf auch in der geschwärzten Fassung eines Ergebnisses
+    stehen (so hat das Modell es gesehen); ein Beleg mit einer Personenangabe zählt nie. Ein Vorschlag, den der Code schon selbst gefunden hat (gleiche
     Art, gleicher Schritt, gleicher Beleg), wird nicht doppelt geführt."""
     if antwort is None:
         return [], []
@@ -151,11 +164,14 @@ def uebernehme(
             continue
         stelle = vorschlag.beleg.strip()
         if len(stelle) > MAX_BELEG or not beleg_vorhanden(
-            stelle, quellen, ergebnis, *texte(quellen), *texte(ergebnis)
+            stelle, quellen, ergebnis, *texte(quellen), *texte(ergebnis), *texte(geschwaerzt(ergebnis))
         ):
             verworfen.append(
                 Verworfen(wert=name, grund="Beleg steht nicht wörtlich in Quelle oder geprüftem Ergebnis")
             )
+            continue
+        if muster.finde(stelle):
+            verworfen.append(Verworfen(wert=name, grund="Beleg enthält eine Personenangabe"))
             continue
         schluessel = (vorschlag.art, vorschlag.schritt, stelle)
         if schluessel in bekannt:
