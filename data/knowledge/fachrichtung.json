@@ -1,0 +1,11 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"code": "KARD", "name": "Kardiologie", "beschreibung": "Herz und Kreislauf: Abklärung von Brustenge, Rhythmusstörungen, Herzschwäche und Bluthochdruck."},
+  {"code": "ORTH", "name": "Orthopädie", "beschreibung": "Bewegungsapparat: Gelenke, Wirbelsäule, Sehnen und Knochen."},
+  {"code": "DERM", "name": "Dermatologie", "beschreibung": "Haut: Ausschläge, chronische Hauterkrankungen und Beurteilung von Hautveränderungen."},
+  {"code": "NEUR", "name": "Neurologie", "beschreibung": "Nervensystem: Kopfschmerz, Anfallsleiden, Nervenschäden und Bewegungsstörungen."},
+  {"code": "GAST", "name": "Gastroenterologie", "beschreibung": "Verdauungsorgane: Beschwerden von Speiseröhre, Magen und Darm, Spiegelungen."},
+  {"code": "GYN", "name": "Gynäkologie", "beschreibung": "Frauenheilkunde: Vorsorge, Zyklusbeschwerden und Betreuung in der Schwangerschaft."},
+  {"code": "URO", "name": "Urologie", "beschreibung": "Harnwege und männliche Geschlechtsorgane: Steine, Infekte, Prostata."},
+  {"code": "HAUS", "name": "Allgemeinmedizin", "beschreibung": "Hausärztliche Grundversorgung: erste Anlaufstelle, Dauerbetreuung und Weiterleitung an Fachpraxen."}
+]

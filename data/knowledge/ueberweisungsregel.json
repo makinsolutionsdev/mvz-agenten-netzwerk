@@ -1,0 +1,11 @@
+[
+  {"_hinweis": "Vereinfachter Beispielauszug für eine Arbeitsprobe: selbst formuliert, kein Originalkatalog, ohne fachliche Gültigkeit. Nicht für echte Abrechnung oder Behandlung verwenden."},
+  {"fachrichtung_code": "KARD", "pflichtfelder": ["diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit", "zuweiser"], "befund_frist_tage": 10, "hinweis": "Beispielregel: Vorhandene EKG-Befunde und die aktuelle Medikation gehören zur Überweisung."},
+  {"fachrichtung_code": "ORTH", "pflichtfelder": ["diagnose", "fragestellung", "vorbefunde", "zuweiser"], "befund_frist_tage": 21, "hinweis": "Beispielregel: Vorhandene Bildbefunde nennen; ohne Fragestellung keine Terminvergabe."},
+  {"fachrichtung_code": "DERM", "pflichtfelder": ["diagnose", "fragestellung", "zuweiser"], "befund_frist_tage": 21, "hinweis": "Beispielregel: Lage und Dauer der Hautveränderung in der Fragestellung beschreiben."},
+  {"fachrichtung_code": "NEUR", "pflichtfelder": ["diagnose", "fragestellung", "vorbefunde", "medikation", "zuweiser"], "befund_frist_tage": 14, "hinweis": "Beispielregel: Bisherige Behandlungsversuche und Medikation angeben."},
+  {"fachrichtung_code": "GAST", "pflichtfelder": ["diagnose", "fragestellung", "vorbefunde", "medikation", "zuweiser"], "befund_frist_tage": 14, "hinweis": "Beispielregel: Vor Spiegelungen ist die Medikation vollständig anzugeben."},
+  {"fachrichtung_code": "GYN", "pflichtfelder": ["diagnose", "fragestellung", "dringlichkeit", "zuweiser"], "befund_frist_tage": 14, "hinweis": "Beispielregel: Dringlichkeit angeben, damit zeitnahe Termine erkannt werden."},
+  {"fachrichtung_code": "URO", "pflichtfelder": ["diagnose", "fragestellung", "vorbefunde", "zuweiser"], "befund_frist_tage": 14, "hinweis": "Beispielregel: Vorhandene Laborwerte als Vorbefund beilegen."},
+  {"fachrichtung_code": "HAUS", "pflichtfelder": ["fragestellung", "zuweiser"], "befund_frist_tage": 28, "hinweis": "Beispielregel: Für die hausärztliche Mitbehandlung genügt eine klare Fragestellung."}
+]

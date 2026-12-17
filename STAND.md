@@ -172,8 +172,42 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 ## Phase 2 – Breite (parallel)
 
 ### T20 Wissensbasis: Datenmodell und Beispielauszüge
-- Besitzer: B03 · Ordner: `src/knowledge/schema*`, `data/knowledge` · Abhängig von: T15 · Status: offen
+- Besitzer: B03 · Ordner: `src/knowledge/schema*`, `data/knowledge` · Abhängig von: T15 · Status: in Prüfung
 - Akzeptanz: Tabellen für EBM, ICD, Fachrichtungen, Standorte, Überweisungsregeln; alle Inhalte selbst formuliert und als Beispiel gekennzeichnet.
+- Dateien: `src/knowledge/schema.py`, `data/knowledge/<tabelle>.json` (9 Dateien), `tests/knowledge/test_schema.py`.
+- Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+  → `All checks passed!` · `52 files already formatted` · `152 passed in 7.82s` (Ausgangsstand 115, davon 37 neu in `tests/knowledge/test_schema.py`).
+- Mengen (gezählt über `schema.connect()` im Test-Container): meta 4 · fachrichtung 8 · standort 4 · standort_fachrichtung 17 ·
+  ebm 39 (4 fachübergreifend; 11 mit Altersbezug, 6 mit Geschlechtsbezug, 16 mit Diagnosepflicht, 27 mit `max_pro_quartal`) ·
+  ebm_ausschluss 11 · ebm_diagnose 35 · icd 55 (9 mit Geschlechts-, 5 mit Altersbezug) · ueberweisungsregel 8.
+- Läuft (durch Tests belegt): DDL wörtlich nach Vertrag 1.1; `build(conn)` lädt alle neun Dateien und überspringt `_hinweis`;
+  `meta.kennzeichnung` gleich `schema.KENNZEICHNUNG`; Fremdschlüssel, CHECK, UNIQUE und NOT NULL führen zu
+  `WissensbasisFehler` (Unterklasse von `ValueError`) mit Datei, Zeilennummer und Ursache; `connect()` gecacht, `sqlite3.Row`,
+  `foreign_keys=ON`, `query_only=ON` (INSERT/UPDATE/DELETE/DROP/CREATE scheitern), aus einem zweiten Thread lesbar;
+  jede Diagnosepflicht-Ziffer hat ein Präfix, jedes Präfix trifft einen ICD-Code, Ausschlusspaare sortiert.
+- Läuft nicht: nichts bekannt.
+- Ungeprüft: gleichzeitige Lesezugriffe vieler Threads auf die eine geteilte Verbindung (nur ein einzelner Fremd-Thread getestet);
+  Zusammenspiel mit den Lookup-Tools von B04 (parallel gebaut, erst nach dem Zusammenführen prüfbar); Lauf im gebauten Image
+  ohne eingehängtes Arbeitsverzeichnis (`data/knowledge` steht nicht in `.dockerignore`, das Image muss aber neu gebaut werden).
+- Über den Vertrag hinaus prüft `build` Inhaltsregeln, die die DDL nicht ausdrückt (Region, Geschlecht `w`/`m`, `min_alter` ≤
+  `max_alter`, fünfstellige Ziffer, Diagnosepflicht ↔ `ebm_diagnose`, Präfix trifft ICD, Pflichtfelder aus der erlaubten Menge,
+  jede Fachrichtung mit Regel und Standort). `pflichtfelder` steht in der JSON-Datei als Liste und wird als JSON-Text gespeichert.
+  Zusätzliche Meta-Zeilen: `schema_version`, `ebm_hinweis`, `icd_hinweis`.
+- Annahmen (B03, zu A05):
+  - EBM: Ziffern (Bereich 9xxxx), Bezeichnungen, Punktwerte, Altersgrenzen, Geschlechtsbezüge, Ausschlüsse, Diagnosepflichten und
+    `max_pro_quartal` sind frei gewählte Beispiele ohne fachlichen Anspruch. Nicht geprüft ist, ob einzelne Ziffern zufällig mit
+    echten oder regionalen Ziffern zusammenfallen; kein Katalogtext wurde übernommen.
+  - ICD: Codes in üblicher Schreibweise, Bezeichnungen und Kapitelnamen selbst formuliert. Die Zuordnung Code ↔ Bedeutung stammt
+    aus dem Gedächtnis und ist nicht mit dem amtlichen Verzeichnis abgeglichen; Alters- und Geschlechtsbezüge sind frei gewählt.
+    Der Auszug ist nicht vollständig und nicht für echte Kodierung geeignet.
+  - Überweisungsregeln (Pflichtfelder, Befundfristen in Tagen, Hinweise) und die Verteilung der Fachrichtungen auf Standorte sind erfunden.
+  - Standortnamen und Orte sind erfunden und als synthetisch gekennzeichnet; nicht geprüft ist, ob es gleichnamige echte Orte gibt.
+- Wünsche an den Lead:
+  - `make setup` nach dem Zusammenführen, damit `data/knowledge` im Image liegt (Dienste laufen ohne eingehängtes Arbeitsverzeichnis).
+  - Vertrag 1.1 nennt als Beispiel `I10.9`; der Code ist so im Auszug enthalten. Die Generatoren (B10–B12) sollten beim
+    Zusammenführen gegen `icd.code` und `ebm.code` abgeglichen werden (ihre `VORLAEUFIG_…`-Listen kennen diesen Auszug nicht).
+  - README „Grenzen“: Hinweis aufnehmen, dass EBM-Ziffern erfunden und ICD-Bezeichnungen nicht amtlich abgeglichen sind.
+  - Der Testlauf hat im Docker-Projekt des Worktrees ein Netz und ein leeres Redis-Volume angelegt (`agent-…_default`, `agent-…_redis`); nicht entfernt.
 
 ### T21 Wissensbasis: Lookup-Tools
 - Besitzer: B04 · Ordner: `src/knowledge/tools`, `tests/knowledge` · Abhängig von: T15 (Schnittstelle mit T20 im Auftrag festgelegt) · Status: offen
