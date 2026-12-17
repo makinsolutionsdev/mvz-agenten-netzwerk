@@ -194,7 +194,13 @@ async def test_geschwaerzter_freitext_hat_vorrang_und_fallinhalt_steht_nur_in_da
     }
     result, data = await _lauf(ctx, "P1", klar, geschlecht="m", results=results)
     req = gesehen[0]
-    assert set(req.case_data) == {"diktat", "falldaten", "entwurf", "medikation_abgleich"}
+    assert set(req.case_data) == {
+        "diktat",
+        "falldaten",
+        "entwurf",
+        "entwurf_gestrichen",
+        "medikation_abgleich",
+    }
     assert req.case_data["diktat"] == schwarz and json.loads(req.case_data["falldaten"]) == {
         "geschlecht": "m"
     }

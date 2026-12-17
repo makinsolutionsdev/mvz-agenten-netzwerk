@@ -3,9 +3,10 @@
 Ablauf:
 1. Text wählen: geschwärzter Freitext des PII-Scanners, sonst der Freitext des Falls.
 2. Das Modell ordnet die Angaben des Diktats den fünf Abschnitten zu, im Wortlaut des Diktats.
-3. Prüfung im Code: Ein Stichpunkt bleibt nur, wenn er wörtlich im Diktat steht und nicht aus einer
-   Anweisung an das System stammt. Alles andere steht in `verworfen`. Abschnitte ohne Stichpunkt
-   fehlen im Ergebnis.
+3. Prüfung im Code: Ein Stichpunkt bleibt nur, wenn er wörtlich im Diktat steht, eine ganze
+   Sinneinheit ist (ganzer Satz oder ganzer Stichpunkt, kein Teilstring), nicht aus einer Anweisung an
+   das System stammt und im Diktat nicht unter dem Titel eines anderen Abschnitts steht. Alles andere
+   steht in `verworfen`. Abschnitte ohne Stichpunkt fehlen im Ergebnis.
 
 Der Agent ordnet nur. Er ergänzt nichts und trifft keine medizinische Entscheidung.
 """
@@ -20,12 +21,11 @@ from src.agents.arztbrief._hilfen_b20 import (
     ABSCHNITTE,
     AbschnittName,
     Beleg,
+    Quellen,
     Verworfen,
     diktat_text,
-    fundstelle_pruefen,
     gliedere,
     injection_verdacht,
-    ohne_anweisungen,
     verworfen,
     zeile_mit,
 )
@@ -77,8 +77,10 @@ def _mock(req: LLMRequest) -> dict[str, Any]:
 
 
 def pruefe_struktur(text: str, antwort: StrukturAntwort) -> StrukturErgebnis:
-    """Streicht jeden Stichpunkt, der nicht wörtlich im Diktat steht oder aus einer Anweisung stammt."""
-    sauber = ohne_anweisungen(text)
+    """Streicht jeden Stichpunkt, der nicht als ganze Sinneinheit wörtlich im Diktat steht, aus einer
+    Anweisung stammt oder im Diktat unter dem Titel eines anderen Abschnitts steht. Bei Zeilen ohne
+    Titel kann der Code den Abschnitt nicht prüfen; dort gilt die Zuordnung des Modells."""
+    quellen = Quellen(text)
     je_abschnitt: dict[str, list[str]] = {}
     gestrichen: list[Verworfen] = []
     for abschnitt in antwort.abschnitte:
@@ -87,7 +89,9 @@ def pruefe_struktur(text: str, antwort: StrukturAntwort) -> StrukturErgebnis:
             punkt = " ".join(roh.split())
             if not punkt or punkt in behalten:
                 continue
-            grund = fundstelle_pruefen(text, sauber, punkt)
+            grund = quellen.pruefen(punkt)
+            if not grund and not quellen.abschnitte(punkt) & {abschnitt.name, None}:
+                grund = "Stelle steht im Diktat unter dem Titel eines anderen Abschnitts"
             if grund:
                 gestrichen.append(verworfen(punkt, f"{abschnitt.name}: {grund}"))
             else:
