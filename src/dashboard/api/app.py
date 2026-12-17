@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from redis.exceptions import RedisError
@@ -67,16 +67,34 @@ class NurLesendeMethoden:
             )
             await response(scope, receive, send)
             return
+        if scope["type"] == "http" and scope["method"] == "HEAD":
+            # HEAD: Status und Kopfzeilen wie bei GET, aber nie ein Körper.
+            async def send_ohne_koerper(message) -> None:
+                if message["type"] == "http.response.body":
+                    message = {"type": "http.response.body", "body": b"", "more_body": False}
+                await send(message)
+
+            await self.app(scope, receive, send_ohne_koerper)
+            return
         await self.app(scope, receive, send)
 
 
 class Ordner(StaticFiles):
     """Statische Dateien. Fehlt der Ordner (Oberfläche noch nicht gebaut), gibt es 404 statt eines
-    Laufzeitfehlers."""
+    Laufzeitfehlers. Der Unterordner `dev/` (Entwicklungshilfen der Oberfläche) wird nie ausgeliefert."""
+
+    GESPERRT = ("dev",)
 
     async def check_config(self) -> None:
         with contextlib.suppress(RuntimeError):
             await super().check_config()
+
+    async def get_response(self, path: str, scope):
+        # `path` ist hier bereits normalisiert (kein `..`, kein `./`).
+        erster = Path(path).parts[0].lower() if Path(path).parts else ""
+        if erster in self.GESPERRT:
+            raise HTTPException(404)
+        return await super().get_response(path, scope)
 
 
 def limit_param(limit: Annotated[str | None, Query()] = None) -> int:
@@ -151,7 +169,10 @@ def create_app(
         }
         aktiv = sum(1 for items in fresh.values() if items)
         counts = await run_in_threadpool(daten.overview_counts, db_path)
+        betrieb = await lesen.prozesse(r, registry, settings.stale_after_s, now)
         return {
+            "engine": betrieb["engine"],
+            "prozesse": betrieb["prozesse"],
             "sim_time": await lesen.sim_time(r, settings.time_factor, now),
             "llm_mode": settings.llm_mode,
             "time_factor": settings.time_factor,
@@ -182,16 +203,26 @@ def create_app(
             return snapshot["value"]
 
     # -- Endpunkte ---------------------------------------------------------------------------
-    @app.get("/api/health")
+    def route(path: str):
+        """GET und HEAD (HEAD liefert dieselben Kopfzeilen ohne Körper, siehe NurLesendeMethoden)."""
+        return app.api_route(path, methods=["GET", "HEAD"])
+
+    def liste(response: Response, ergebnis: tuple[list[dict[str, Any]], int]) -> list[dict[str, Any]]:
+        """Körper bleibt die Liste; die Gesamtzahl (ohne `limit`) steht im Kopf X-Total-Count."""
+        rows, total = ergebnis
+        response.headers["X-Total-Count"] = str(total)
+        return rows
+
+    @route("/api/health")
     async def health() -> dict[str, bool]:
         return {"ok": True}
 
-    @app.get("/api/overview")
+    @route("/api/overview")
     async def overview() -> dict[str, Any]:
         return await build_overview()
 
-    @app.get("/api/agents")
-    async def agents() -> list[dict[str, Any]]:
+    @route("/api/agents")
+    async def agents(response: Response) -> list[dict[str, Any]]:
         now = time.time()
         beats = await lesen.heartbeats(r, registry)
         backlog = {s["agent"]: s["backlog"] for s in await lesen.all_stream_stats(r, registry, False)}
@@ -238,55 +269,63 @@ def create_app(
             if entry["last_seen_real"] is not None:
                 entry["age_s"] = round(max(0.0, now - entry["last_seen_real"]), 1)
             result.append(entry)
-        return result
+        return liste(response, (result, len(result)))
 
-    @app.get("/api/cases/summary")
-    async def cases_summary() -> list[dict[str, Any]]:
-        return await run_in_threadpool(daten.cases_summary, db_path)
+    @route("/api/cases/summary")
+    async def cases_summary(response: Response) -> list[dict[str, Any]]:
+        rows = await run_in_threadpool(daten.cases_summary, db_path)
+        return liste(response, (rows, len(rows)))
 
-    @app.get("/api/cases")
+    @route("/api/cases")
     async def cases(
+        response: Response,
         limit: Limit,
         status: str | None = None,
         playbook: str | None = None,
         type: str | None = None,  # noqa: A002 - Parametername aus dem Vertrag
     ) -> list[dict[str, Any]]:
-        return await run_in_threadpool(daten.cases, db_path, status, playbook, type, limit)
+        return liste(response, await run_in_threadpool(daten.cases, db_path, status, playbook, type, limit))
 
-    @app.get("/api/trace/{ident}")
+    @route("/api/trace/{ident}")
     async def trace(ident: str) -> dict[str, Any]:
         found = await run_in_threadpool(daten.trace, db_path, ident)
         if found is None:
             raise HTTPException(404, "Kein Fall mit dieser trace_id oder case_id")
         return found
 
-    @app.get("/api/queues")
+    @route("/api/queues")
     async def queues() -> dict[str, Any]:
         return await lesen.queues(r, registry)
 
-    @app.get("/api/costs")
+    @route("/api/costs")
     async def costs() -> dict[str, Any]:
         stand = await lesen.budget(r, settings.daily_budget_usd)
         return {**stand, "mode": settings.llm_mode, **await run_in_threadpool(daten.costs, db_path)}
 
-    @app.get("/api/dlq")
-    async def dlq(limit: Limit) -> list[dict[str, Any]]:
-        return await run_in_threadpool(daten.dlq, db_path, limit)
+    @route("/api/dlq")
+    async def dlq(response: Response, limit: Limit) -> list[dict[str, Any]]:
+        return liste(response, await run_in_threadpool(daten.dlq, db_path, limit))
 
-    @app.get("/api/reviews")
-    async def reviews(limit: Limit, status: str | None = None) -> list[dict[str, Any]]:
-        return await run_in_threadpool(daten.reviews, db_path, status, limit)
+    @route("/api/reviews")
+    async def reviews(response: Response, limit: Limit, status: str | None = None) -> list[dict[str, Any]]:
+        return liste(response, await run_in_threadpool(daten.reviews, db_path, status, limit))
 
-    @app.get("/api/decisions")
-    async def decisions(limit: Limit) -> list[dict[str, Any]]:
-        return await run_in_threadpool(daten.decisions, db_path, limit)
+    @route("/api/decisions")
+    async def decisions(response: Response, limit: Limit) -> list[dict[str, Any]]:
+        return liste(response, await run_in_threadpool(daten.decisions, db_path, limit))
 
-    @app.get("/api/alerts")
-    async def alerts(limit: Limit) -> list[dict[str, Any]]:
-        return await lesen.alerts(r, limit)
+    @route("/api/alerts")
+    async def alerts(response: Response, limit: Limit) -> list[dict[str, Any]]:
+        # Aus der Tabelle `audit`, nicht aus stream:events: Der Strom wird gekürzt (B16-2).
+        return liste(response, await run_in_threadpool(daten.alerts, db_path, limit))
 
-    @app.get("/api/stream")
-    async def stream() -> StreamingResponse:
+    sse_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+    @route("/api/stream")
+    async def stream(request: Request) -> Response:
+        if request.method == "HEAD":  # kein endloser Strom für eine Anfrage ohne Körper
+            return Response(media_type="text/event-stream", headers=sse_headers)
+
         async def events():
             # Bricht die Verbindung ab, beendet Starlette diesen Generator (Abbruch im `sleep`);
             # `finally` läuft in jedem Fall.
@@ -303,8 +342,14 @@ def create_app(
                             data = json.dumps(await shared_overview(), ensure_ascii=False)
                             yield f"event: update\ndata: {data}\n\n"
                         except (RedisError, sqlite3.Error) as exc:
-                            # Der Strom bleibt offen; die Oberfläche sieht die Störung an /api/overview.
-                            yield f": fehler {type(exc).__name__}\n\n"
+                            # Der Strom bleibt offen. Kommentar wie bisher, dazu ein benanntes Ereignis,
+                            # das die Oberfläche auswerten kann (B16-5).
+                            quelle = "Redis" if isinstance(exc, RedisError) else "Datenbank"
+                            text = json.dumps(
+                                {"fehler": f"{quelle} nicht lesbar ({type(exc).__name__})"},
+                                ensure_ascii=False,
+                            )
+                            yield f": fehler {type(exc).__name__}\n\nevent: fehler\ndata: {text}\n\n"
                     if now >= next_ping:
                         next_ping = now + keepalive_s
                         yield ": ping\n\n"
@@ -315,10 +360,10 @@ def create_app(
         return StreamingResponse(
             events(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers=sse_headers,
         )
 
-    @app.get("/")
+    @route("/")
     async def index():
         page = static / "index.html"
         if page.is_file():

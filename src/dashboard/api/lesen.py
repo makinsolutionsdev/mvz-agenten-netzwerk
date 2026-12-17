@@ -19,9 +19,10 @@ from redis.exceptions import ResponseError
 from src.core.agent import hb_key
 from src.core.bus import DELAYED, EVENTS, agent_stream, group_name
 from src.core.clock import ANCHOR_KEY
+from src.core.engine import HB_KEY as ENGINE_HB_KEY
 from src.core.limits import Limits
-from src.core.messages import OPS_ALERT
 from src.core.registry import Registry
+from src.core.runner import proc_key
 from src.dashboard.api.daten import iso
 
 ERLAUBT = frozenset(
@@ -31,9 +32,6 @@ KEIN_LEBENSZEICHEN = "kein Lebenszeichen"
 BACKPRESSURE_KEY = "ops:backpressure"
 # Obergrenze beim Nachzählen, falls Redis für eine Gruppe keinen `lag` nennt.
 LAG_ZAEHLGRENZE = 10_000
-# So viele Einträge von stream:events werden für /api/alerts höchstens rückwärts durchsucht.
-ALERT_SUCHTIEFE = 5_000
-ALERT_BLOCK = 500
 PARALLEL = 8
 
 
@@ -103,6 +101,38 @@ async def heartbeats(r: NurLesen, registry: Registry) -> dict[str, list[dict[str
 
 def is_fresh(beat: dict[str, Any], now: float, stale_after_s: float) -> bool:
     return now - beat["ts"] <= stale_after_s
+
+
+async def prozesse(r: NurLesen, registry: Registry, stale_after_s: float, now: float) -> dict[str, Any]:
+    """Lebenszeichen der Engine (`hb:engine`) und der Gruppenprozesse (`hb:proc:<gruppe>`).
+    Die Gruppen sind die der Registry, in der Reihenfolge ihres ersten Agenten. Ein Prozess gilt
+    als aktiv, wenn sein Lebenszeichen höchstens `stale_after_s` alt ist (wie bei den Agenten)."""
+    gruppen = list(dict.fromkeys(spec.group for spec in registry.agents))
+    werte = await r.mget([ENGINE_HB_KEY, *(proc_key(g) for g in gruppen)])
+
+    def alter(raw: Any) -> float | None:
+        beat = _json(raw)
+        if isinstance(beat, dict) and isinstance(beat.get("ts"), int | float):
+            return max(0.0, now - beat["ts"])
+        return None
+
+    engine_alter = alter(werte[0])
+    ausgefallen = []
+    for gruppe, raw in zip(gruppen, werte[1:], strict=True):
+        a = alter(raw)
+        if a is None or a > stale_after_s:
+            ausgefallen.append(gruppe)
+    return {
+        "engine": {
+            "aktiv": engine_alter is not None and engine_alter <= stale_after_s,
+            "alter_s": None if engine_alter is None else round(engine_alter, 1),
+        },
+        "prozesse": {
+            "gesamt": len(gruppen),
+            "aktiv": len(gruppen) - len(ausgefallen),
+            "ausgefallen": ausgefallen,
+        },
+    }
 
 
 # -- Streams ---------------------------------------------------------------------------------
@@ -195,33 +225,3 @@ async def budget(r: NurLesen, daily_budget_usd: float) -> dict[str, Any]:
         "share": spent / daily_budget_usd if lesbar and gueltig else None,
         "level": level,
     }
-
-
-# -- Meldungen -------------------------------------------------------------------------------
-async def alerts(r: NurLesen, limit: int) -> list[dict[str, Any]]:
-    """Die letzten `ops.alert`-Ereignisse, neueste zuerst. Durchsucht rückwärts höchstens
-    ALERT_SUCHTIEFE Einträge von stream:events; ältere Meldungen erscheinen nicht."""
-    found: list[dict[str, Any]] = []
-    upper = "+"
-    seen = 0
-    while len(found) < limit and seen < ALERT_SUCHTIEFE:
-        block = await r.xrevrange(EVENTS, max=upper, min="-", count=ALERT_BLOCK)
-        fresh = [(msg_id, fields) for msg_id, fields in block if _text(msg_id) != upper]
-        if not fresh:
-            break
-        for _msg_id, fields in fresh:
-            seen += 1
-            raw = next((v for k, v in (fields or {}).items() if _text(k) == "data"), None)
-            event = _json(raw)
-            if isinstance(event, dict) and event.get("type") == OPS_ALERT:
-                found.append(
-                    {
-                        "ts_real": event.get("ts_real"),
-                        "agent": event.get("agent", ""),
-                        "data": event.get("data"),
-                    }
-                )
-                if len(found) >= limit:
-                    break
-        upper = _text(fresh[-1][0])
-    return found
