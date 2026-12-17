@@ -202,6 +202,24 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
     Der Auszug ist nicht vollständig und nicht für echte Kodierung geeignet.
   - Überweisungsregeln (Pflichtfelder, Befundfristen in Tagen, Hinweise) und die Verteilung der Fachrichtungen auf Standorte sind erfunden.
   - Standortnamen und Orte sind erfunden und als synthetisch gekennzeichnet; nicht geprüft ist, ob es gleichnamige echte Orte gibt.
+  - Nachtrag B06-9: Die sechs Pflichtfeldnamen (`diagnose`, `fragestellung`, `vorbefunde`, `medikation`, `dringlichkeit`, `zuweiser`)
+    und die acht Fachrichtungscodes (`KARD`, `ORTH`, `DERM`, `NEUR`, `GAST`, `GYN`, `URO`, `HAUS`) stammen aus dem Auftrag des Leads,
+    nicht aus einer Fachquelle; sie sind Festlegungen dieses Projekts. Region `Mitte` ist erlaubt, aber mit keinem Standort besetzt.
+- Nacharbeit nach Prüfung B06 (2026-12-17, Urteil: Zustimmung mit Auflagen):
+  - B06-4 behoben: alle 55 ICD-Bezeichnungen neu als beschreibende Beispieltexte in eigenen Worten, jede beginnt mit „Beispiel: “;
+    die Wendungen „nicht näher bezeichnet“, „ohne nähere Angabe“, „o.n.A.“ und „sonstige“ kommen nicht mehr vor. `build` setzt
+    beides durch. Codes, Kapitel, Mengen, Spalten und Alters-/Geschlechtsbezüge unverändert. Weiterhin nicht mit dem amtlichen
+    Verzeichnis abgeglichen (Annahme oben bleibt). EBM-Bezeichnungen wurden nicht geändert (nicht beauftragt).
+  - B06-5 behoben: Test `test_ddl_woertlich_wie_vertrag` (Vergleich mit dem SQL-Block in `docs/vertraege-phase2.md`) und
+    `test_inhaltsregel_wird_durchgesetzt` mit 23 Fällen, mindestens einer je Regel in `_pruefe_inhalt`.
+  - B06-6 behoben: prüfbare Synthetik-Regel in `schema.py` (`SYNTHETIK_KENNWORT_NAME` = „synthetisch“ im Standortnamen, eines aus
+    `SYNTHETIK_KENNWORTE_ORT` im Ort), in `build` durchgesetzt und getestet; Test zur Stimmigkeit von Geschlecht und Altersfenster
+    zwischen Ziffer und den über `ebm_diagnose` passenden ICD-Codes.
+  - Zusätzlich an den Vertragsnachtrag angepasst: `build` wertet ein Präfix nur als Treffer, wenn ein ICD-Code gleich dem Präfix
+    ist oder mit Präfix + `.` beginnt (vorher: beliebiger Wortanfang). Die Daten erfüllten das schon.
+  - Nachweis: derselbe Befehl → `659 passed in 19.52s` (Stand main 631, 28 neu in `tests/knowledge/test_schema.py`); ruff ohne Befund.
+  - Ungeprüft: Die Prüfertests in `docs/pruefung/phase2/b06/` habe ich nicht erneut ausgeführt (Nachprüfung ist Sache von B06).
+    Bekannt: Eine Ziffer, die in der JSON-Datei als Zahl statt als Text steht, wird von SQLite in Text umgewandelt und nicht abgelehnt.
 - Wünsche an den Lead:
   - `make setup` nach dem Zusammenführen, damit `data/knowledge` im Image liegt (Dienste laufen ohne eingehängtes Arbeitsverzeichnis).
   - Vertrag 1.1 nennt als Beispiel `I10.9`; der Code ist so im Auszug enthalten. Die Generatoren (B10–B12) sollten beim
