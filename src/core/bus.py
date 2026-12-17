@@ -131,9 +131,15 @@ class Bus:
             name = _decode(info.get("name") if isinstance(info, dict) else None)
             if name == group:
                 lag = info.get("lag")
+                if lag is None:
+                    # Redis kennt den Abstand nicht mehr (z. B. nach Löschen mitten im Stream).
+                    # Dann zählt die Stream-Länge: Sie enthält Unzugestelltes und Unbestätigtes
+                    # und ist nie zu niedrig. Lieber zu früh drosseln als zu spät.
+                    return await self.length(stream)
                 pending = info.get("pending") or 0
-                return int(lag or 0) + int(pending)
-        return 0
+                return int(lag) + int(pending)
+        # Stream vorhanden, Gruppe noch nicht: Alles darin wartet auf den Agenten.
+        return await self.length(stream)
 
     # -- Zurückgestellte Aufträge ----------------------------------------------------------
     async def schedule(self, task: Task, due_sim: float) -> None:

@@ -81,3 +81,21 @@ def test_simulierte_uhr():
     assert clock.now() == 7 * 86400  # eine simulierte Woche
     assert parse_duration("14d") == 14 * 86400
     assert clock.real_seconds(parse_duration("14d")) == 7200
+
+
+async def test_backlog_zaehlt_auch_ohne_gruppe_und_ohne_lag(redis):
+    """Fehlt die Gruppe oder kennt Redis den Abstand nicht mehr, zählt die Stream-Länge
+    (Befund B08 und B14: Backpressure maß sonst zu niedrig)."""
+    from src.core.bus import Bus
+
+    bus = Bus(redis)
+    assert await bus.backlog("stream:agent:x", "g:x") == 0  # kein Stream
+    ids = [await redis.xadd("stream:agent:x", {"k": str(i)}) for i in range(5)]
+    assert await bus.backlog("stream:agent:x", "g:x") == 5  # Stream ohne Gruppe
+    await bus.ensure_group("stream:agent:x", "g:x")
+    assert await bus.backlog("stream:agent:x", "g:x") == 5
+    await redis.xreadgroup("g:x", "c", {"stream:agent:x": ">"}, count=2)
+    assert await bus.backlog("stream:agent:x", "g:x") == 5  # 3 unzugestellt + 2 unbestätigt
+    await redis.xack("stream:agent:x", "g:x", ids[1])
+    await redis.xdel("stream:agent:x", ids[1])  # Löschen mitten im Stream
+    assert await bus.backlog("stream:agent:x", "g:x") == 4
