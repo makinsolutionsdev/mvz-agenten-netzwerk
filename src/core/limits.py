@@ -95,7 +95,10 @@ local value
 if redis.call('EXISTS', KEYS[1]) == 0 then
   value = actual
 else
-  local cur = tonumber(redis.call('GET', KEYS[1]))
+  local raw = redis.call('GET', KEYS[1])
+  local cur = tonumber(raw)
+  -- Lua liest auch Hexadezimalzahlen ('0x1'), Python nicht: gilt hier wie dort als unlesbar (NP09-5).
+  if type(raw) == 'string' and string.find(raw, '[xX]') then cur = nil end
   -- Unlesbarer oder negativer Zähler gilt als ausgeschöpft (fail-closed). Eine Abrechnung darf
   -- diesen Stopp nicht aufheben (B09-12): Zähler bleibt, wie er ist.
   if cur == nil or cur < 0 or cur ~= cur then return 'unveraendert' end

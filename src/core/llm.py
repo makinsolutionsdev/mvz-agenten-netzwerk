@@ -223,6 +223,7 @@ class LLM:
         self._client = client
         self._sleep = sleep
         self.prices = load_prices(settings.prices_path)
+        self._undo_tasks: set[asyncio.Future[None]] = set()  # hält Rückgaben nach Abbruch am Leben
 
     async def _pause(self, seconds: float) -> None:
         if seconds <= 0:
@@ -339,12 +340,28 @@ class LLM:
         Damit können auch viele gleichzeitige Aufrufe das Budget nicht überziehen."""
         ceiling = cost_usd(self.prices, model, 0, self.settings.llm_max_tokens, 0, prompt_chars // 2 + 500)
         key = self.limits.budget_key()
-        if not await self.limits.reserve(ceiling, key=key):
+        # Abgeschirmt: Wird der Aufruf abgebrochen, während die Antwort auf das Reservieren aussteht,
+        # läuft die Reservierung zu Ende und wird danach wieder freigegeben. Sonst bliebe sie verwaist
+        # stehen, ohne dass ein Prozess abgestürzt wäre (NP09-1).
+        pending = asyncio.ensure_future(self.limits.reserve(ceiling, key=key))
+        try:
+            granted = await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            undo = asyncio.ensure_future(self._undo_reserve(pending, ceiling, key))
+            self._undo_tasks.add(undo)
+            undo.add_done_callback(self._undo_tasks.discard)
+            raise
+        if not granted:
             raise BudgetStopped(
                 "Tagesbudget reicht nicht mehr für einen weiteren Aufruf, LLM-Stopp", retry_after=30.0
             )
         acct["reserved"] += ceiling
         acct["key"] = key  # Abrechnung auf demselben Tag wie die Reservierung
+
+    async def _undo_reserve(self, pending: asyncio.Future[bool], ceiling: float, key: str) -> None:
+        with contextlib.suppress(Exception):
+            if await pending:
+                await self.limits.settle(ceiling, 0.0, key=key)
 
     async def _settle(
         self, acct: dict[str, Any], model: str, before: dict[str, int], usage: dict[str, int]

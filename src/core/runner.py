@@ -112,9 +112,13 @@ class Supervisor:
             if not task.done():
                 # Die alte Instanz soll nach ihrem laufenden Schritt enden und nicht als zweiter
                 # Agent mit demselben Consumer-Namen weiterlesen (B09-11).
+                # Ohne Lebenszeichen, damit sie das der neuen Instanz nicht überschreibt (NP09-7).
                 agent = self.agents.get(key)
                 if agent is not None:
-                    agent.stop()
+                    try:
+                        agent.retire()
+                    except Exception:  # ein Fehler hier darf die Gruppe nicht beenden (NP09-10)
+                        log.exception("Agent %s: retire() fehlgeschlagen", key[0])
                 self.abandoned.append(task)
                 log.error("Agent %s nimmt den Abbruch nicht an, Task wird aufgegeben", key[0])
         self.abandoned = [t for t in self.abandoned if not t.done()]

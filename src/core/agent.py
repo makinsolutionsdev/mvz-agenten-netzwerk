@@ -152,6 +152,7 @@ class Agent:
         self._last_tick = 0.0
         self._last_claim = 0.0
         self.busy_since: float | None = None
+        self._retired = False
         self.tick_errors = 0
 
     # -- von Unterklassen zu überschreiben ---------------------------------------------------
@@ -178,8 +179,17 @@ class Agent:
     def stop(self) -> None:
         self._stop.set()
 
+    def retire(self) -> None:
+        """Für eine aufgegebene Instanz, deren Task den Abbruch nicht annimmt: Sie endet nach ihrem
+        laufenden Schritt und schreibt kein Lebenszeichen mehr. Sonst überschriebe sie das der neuen
+        Instanz, und der Watchdog hielte die gesunde neue für hängend (NP09-7)."""
+        self._retired = True
+        self._stop.set()
+
     # -- Heartbeat ---------------------------------------------------------------------------
     async def beat(self) -> None:
+        if self._retired:
+            return
         await self.ctx.redis.set(
             hb_key(self.name, self.replica),
             json.dumps(
