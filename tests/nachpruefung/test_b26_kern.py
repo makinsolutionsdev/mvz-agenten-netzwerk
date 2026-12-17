@@ -82,3 +82,35 @@ async def test_b26_8_wiederholen_verschiebt_die_frist_nicht(settings, redis):
     clock_fn.t += 4.5 * TAG
     await engine.tick()
     assert await _timeouts(ctx, case_id) == 1
+
+
+# -- Hinweise des Prüfers B25 zum Kern ---------------------------------------------------------
+def test_b25_3_render_case_data_bleibt_bei_langem_leerraum_schnell():
+    import time
+
+    from src.core.llm import render_case_data
+
+    start = time.perf_counter()
+    text = render_case_data({"freitext": "<" + " " * 200_000 + "x < / fall_daten"}, nonce="abcd1234")
+    assert time.perf_counter() - start < 1.0
+    assert "fall-daten-entschaerft" in text and "< / fall_daten" not in text
+
+
+async def test_b25_stub_gibt_keinen_fallinhalt_an_das_modell(ctx):
+    from src.agents.stub import StubAgent
+
+    gesehen = []
+    original = ctx.llm.call
+
+    async def call(**kwargs):
+        gesehen.append(kwargs["case_data"])
+        return await original(**kwargs)
+
+    ctx.llm.call = call
+    ctx.store.create_case("c1", "termin", "t1", {"freitext": "Frau Testnamer, Tel. 0000 12345"}, 0.0, "test")
+    agent = StubAgent(ctx, ctx.registry.get("krit-eingang"))
+    await agent.setup()
+    await agent.handle(
+        Task(case_id="c1", trace_id="t1", playbook="pb", step="4:krit-eingang", agent="krit-eingang")
+    )
+    assert gesehen and "Testnamer" not in str(gesehen) and "freitext" in str(gesehen)

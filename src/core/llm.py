@@ -140,7 +140,11 @@ def render_case_data(case_data: dict[str, str], nonce: str | None = None) -> str
     blocks = []
     for name, content in case_data.items():
         text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-        text = re.sub(r"<(\s*/?\s*)fall[_-]daten", r"‹\1fall-daten-entschaerft", text, flags=re.IGNORECASE)
+        # B25-3: Das Muster ist eindeutig gefasst (kein `\s*/?\s*`), sonst kostet „<“ plus langer Leerraum
+        # quadratische Zeit.
+        text = re.sub(
+            r"<(\s*(?:/\s*)?)fall[_-]daten", r"‹\1fall-daten-entschaerft", text, flags=re.IGNORECASE
+        )
         text = text.replace(nonce, "[kennung-entfernt]")
         safe_name = re.sub(r"[^\w.-]", "_", name)
         blocks.append(f'<{tag} name="{safe_name}" vertrauenswuerdig="nein">\n{text}\n</{tag}>')

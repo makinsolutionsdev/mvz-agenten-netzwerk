@@ -47,7 +47,13 @@ class StubAgent(Agent):
                 instruction="Bestätige den Eingang dieses Schritts.",
                 output_model=StubOutput,
                 prompt_version="v0-stub",
-                case_data={"fall": json.dumps(case["payload"], ensure_ascii=False)},
+                # Ein Platzhalter braucht keinen Fallinhalt. Er bekommt nur Typ und Feldnamen, damit kein
+                # ungeschwärzter Freitext in einen Modellaufruf gelangt (Hinweis des Prüfers B25).
+                case_data={
+                    "fall": json.dumps(
+                        {"typ": case["type"], "felder": sorted(map(str, case["payload"]))}, ensure_ascii=False
+                    )
+                },
                 tier=self.spec.tier or "worker",
                 case_id=task.case_id,
                 trace_id=task.trace_id,
