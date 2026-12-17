@@ -367,8 +367,39 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Befunde: –
 
 ### T27 Generator Termin
-- Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: offen
+- Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: in Prüfung
 - Akzeptanz: Fälle mit Soll in `data/gold.jsonl`; deterministisch im Mock.
+- Dateien: `src/agents/fallstrom/gen_termin.py`, `src/agents/prompts/gen-termin.v1.md`, `tests/fallstrom/test_gen_termin.py`.
+- Nachweis (2026-12-17, im Worktree): `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+  → `All checks passed!` · `53 files already formatted` · `136 passed in 9.60s` (Ausgangsstand 115, dazu 21 Tests in `tests/fallstrom/test_gen_termin.py`).
+- Läuft (im Mock getestet): Fall n in zwei getrennten Läufen gleich (payload ohne `eingang_sim`, soll, marker); Fortsetzen mit n+1
+  nach neuer Instanz; eine Gold-Zeile je Fall, lesbar mit `read_gold`; über 300 Fälle jede Fachrichtung, jeder Marker, jeder Kanal,
+  Soll-Standort hat die Fachrichtung, kein Soll-Feld/-Code/Fachname im payload, Pseudonym `SYN-P-T<nr>`, Telefon `0000 555xxxx`,
+  erfundene Namen nur im Freitext; Ersatztext mit Marker `freitext:ersatz` bei leerem, zu langem, fachnennendem Text und bei
+  `LLMOutputError` (mit ersetztem `llm.call` geprüft); `LLMUnavailable` → kein Fall, kein Gold, Zähler unverändert.
+- Läuft nicht: nichts bekannt.
+- Ungeprüft: Live-Modus (kein API-Key, kein einziger echter Aufruf): Ob das Modell die Regeln im Prompt einhält und wie oft der
+  Ersatztext greift, ist unbekannt. Lauf im Netz (`make mock`, Takt über `tick`) nicht ausgeführt, das macht der Lead. `make test-int`
+  (echtes Redis) nicht ausgeführt.
+- Standortregel: Wunschstandort = Standort der Wunschregion; hat er die Fachrichtung, ist er das Soll, sonst der Standort mit dem
+  kleinsten Code, der sie hat (Marker `falscher_standort`). Häufigkeiten: `dringend` 0,15, `falscher_standort` 0,20, unabhängig
+  (beide zugleich möglich), sonst `ohne_besonderheit`. Bei `falscher_standort` wird die Fachrichtung nur unter denen gezogen, die
+  irgendwo fehlen; HAUS (überall vorhanden) kommt deshalb etwas seltener vor.
+- Annahme B10-A1: Die Zuordnung Anliegen → Fachrichtung und Warnzeichen → `dringend` ist ein selbst formuliertes, vereinfachtes
+  Etikett (wie A05), fachlich nicht geprüft. Gehört in die README unter „Grenzen“.
+- Annahme B10-A2: `VORLAEUFIG_STANDORT_FACH` (dazu `VORLAEUFIG_FACHRICHTUNGEN`, `VORLAEUFIG_STANDORTE`) ist frei gewählt; je Region
+  genau ein Standort. Weicht die Wissensbasis ab (z. B. Region „Mitte“, zwei Standorte je Region, Fachrichtung überall vorhanden),
+  müssen Konstante und Standortregel angepasst werden; die Tests prüfen die Stimmigkeit dann neu.
+- Annahme B10-A3: Die Prüfung des Freitexts erkennt nur wörtliche Verstöße (Fachname/-stamm, Code, Eilwörter bei Routine, fehlender
+  Name/Telefon, Länge). Ob ein Live-Text das Anliegen sinngemäß richtig wiedergibt oder Beschwerden dazuerfindet, prüft sie nicht;
+  das Gold wäre dann falsch, ohne dass es auffällt. Prüfweg: Live-Stichprobe von Hand.
+- Wunsch an den Lead B10-W1 (Basis): Wirft `build` etwas anderes als `LLMUnavailable` (z. B. `LLMError` bei 400 der API), läuft die
+  Ausnahme durch `tick`, `next_at` wird nicht verschoben, und der Generator versucht dieselbe Nummer alle 0,5 s erneut – live sind
+  das bezahlte Aufrufe ohne Pause. Vorschlag: in `tick` auch im Fehlerfall `next_at` setzen. (`LLMOutputError` fange ich selbst ab.)
+- Wunsch an den Lead B10-W2 (Vertrag): Für B10–B12 festlegen, ob `pseudonym`/`geburtsjahr`/`geschlecht` oben im payload stehen
+  (so hier) oder unter `patient` (so die Grundform aus Phase 1), und welche Form `soll.pii` hat (hier `[{art, wert}]`).
+- Wunsch an den Lead B10-W3: Die Standortregel („kleinster Code“) braucht Phase 3 (T40) wörtlich, sonst misst die Eval Abweichungen,
+  die keine Fehler sind. Zusatzfeld `soll.wunsch_standort_code` steht im Gold. Marker `freitext:ersatz` in die Markerliste des Vertrags.
 
 ### T28 Generator Überweisung/Diktat
 - Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: offen
