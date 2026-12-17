@@ -1268,8 +1268,124 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: Quartalsabschluss auf simulierter Uhr; Korrekturen sind Vorschläge mit Freigabe.
 
 ### T47 Datenschutz
-- Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: offen
+- Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: gebaut 2026-12-17, ungeprüft (Prüfung T48)
 - Akzeptanz: Scanner schwärzt Namen, Geburtsdaten, Nummern, Kontaktdaten (Tests mit Gegenbeispielen); Policy-Prüfer meldet überflüssige Daten.
+- Gebaut:
+  - `src/agents/datenschutz/muster.py`: gemeinsame Muster (fünf Arten wie `soll.pii`), `finde`, `schwaerze`, `finde_in_daten`
+    (strukturierte Daten), `werte` (nur für den Abgleich im Code), `injection_verdacht`. Kein Modell, kein Zustand.
+  - `src/agents/datenschutz/ds_pii_scanner.py` (regelbasiert): `funde: [{art, feld, start, ende}]` ohne Wert, `anzahl`,
+    `freitext_geschwaerzt`, `strukturierte_felder_sauber`. PII im Freitext → `ok`; PII in einem anderen Feld des `payload`
+    (Muster im Wert oder Feldname wie `telefon`, `geburtsdatum`) → `reject`.
+  - `src/agents/datenschutz/ds_policy_pruefer.py` (LLM, Mock registriert) mit `src/agents/prompts/ds-policy-pruefer.v1.md`:
+    prüft die Ergebnisse von `ueb-parser`, `ueb-facharzt-matcher`, `brief-entwurf`. Im Code: Muster in jedem Textfeld,
+    wörtlicher Abgleich mit den PII-Funden des ursprünglichen Freitexts (auch nackte Werte und einzelne Namensteile),
+    Felder unter `ueb-parser.felder` außerhalb des Vertrags. Das Modell beurteilt nur die Zweckbindung und bekommt die
+    Felder geschwärzt; nennt es ein Feld, das es nicht gibt, wird das verworfen; seine Begründung wird geschwärzt.
+  - Tests in `tests/datenschutz/`: `test_muster.py`, `test_ds_pii_scanner.py`, `test_ds_policy_pruefer.py`,
+    `test_messung_b24.py`, Messung `messung_b24.py`. 224 Tests.
+- Läuft (alles im Mock, 2026-12-17):
+  - `make test`: `1519 passed, 2 skipped, 7 xfailed in 88.27s`; ruff: `All checks passed!`, `113 files already formatted`.
+  - `make test-int`: `1519 passed, 1 skipped, 7 xfailed, 1 xpassed in 136.43s` (Übersprungenes, xfail und xpass liegen in fremden Tests).
+  - `docker compose --profile test run --rm --no-deps test pytest -q tests/datenschutz`: `224 passed in 10.47s`.
+  - `docker compose --profile test run --rm --no-deps test python -m src.core.runner --check`: `OK: 40 Agenten, 1 Playbooks`.
+  - Kein fremder Test ist rot geworden.
+- Messung Scanner gegen `soll.pii`, Befehl
+  `docker compose --profile test run --rm --no-deps test python -m tests.datenschutz.messung_b24 600`
+  (600 Fälle je Generator, Fallnummern 1–600; „gefunden“ = Soll-Wert ganz von Funden derselben Art überdeckt):
+
+  | Generator | Art | Soll | gefunden | verfehlt |
+  |---|---|---|---|---|
+  | gen-termin | name | 600 | 600 | 0 |
+  | gen-termin | telefon | 600 | 600 | 0 |
+  | gen-ueberweisung-diktat | name | 292 | 292 | 0 |
+  | gen-ueberweisung-diktat | geburtsdatum | 292 | 292 | 0 |
+  | gen-ueberweisung-diktat | telefon | 304 | 304 | 0 |
+  | gen-ueberweisung-diktat | versichertennummer | 279 | 279 | 0 |
+  | gen-ueberweisung-diktat | adresse | 304 | 304 | 0 |
+  | gen-abrechnung | (kein PII im Soll) | 0 | – | – |
+
+  Fehlalarme (Fund im Freitext, der keinen Soll-Wert berührt): 0 von 1200 / 0 von 1471 / 0 von 0 Funden.
+  Fälle mit Fund in einem strukturierten Feld (wäre ein falsches `reject`): 0 von 1800.
+  Nach dem Schwärzen noch lesbar: ICD-Codes 193 von 193 (Diktate) und 1131 von 1131 (Abrechnung), Medikamentennamen
+  604 von 604, EBM-Ziffern 2014 von 2014, Leistungsdaten 1038 von 1038. `injection_verdacht` gegen `soll.injection`:
+  40 von 40 gemeldet, 0 von 560 falsch gemeldet.
+- **Einordnung dieser Zahlen (wichtig):** Sie messen die Bausteintexte der Generatoren im Mock, und ich habe diese
+  Bausteine gelesen, bevor ich die Muster schrieb. 100 % heißt hier nur: Die Muster decken die Satzformen der drei
+  Generatoren ab. Es ist keine Aussage über frei formulierte Texte. Die Namenslisten der Generatoren benutzt der Scanner
+  nicht (Namen nur über den Zusammenhang); die Zusammenhangswörter („Frau“, „Patientin“, „Anruferin“, „Kontakt:“,
+  Grußformel) kommen aber genau so in den Generatoren vor.
+  Gegenprobe mit 44 eigenen Sätzen, die nicht aus den Generatoren stammen (`EIGENE_FORMULIERUNGEN` in
+  `tests/datenschutz/test_muster.py`, geschrieben vor dem ersten Lauf): im ersten Lauf 30 von 44 gefunden, nach zwei
+  Nachbesserungen (Versichertennummer klein geschrieben und in Dreiergruppen; Rollenwörter wie „Tochter“, Stichwort
+  „Durchwahl“) 34 von 44. Je Art gefunden/gesamt: name 10/14, geburtsdatum 6/8, telefon 7/8, versichertennummer 5/5,
+  adresse 6/9. Die 10 verfehlten stehen als Tests mit `False` in der Liste.
+- Messung Policy-Prüfer (derselbe Befehl; nachgebildete Ergebnisse in der Form des Vertrags, je 300 Überweisungen und
+  300 Diktate): saubere Ergebnisse `ok` 300/300 und 300/300 (kein falsches `reject`); Feld mit ungeschwärztem Freitext
+  `reject` 253/253 und 257/257 (alle Fälle mit PII im Soll); einzelner PII-Wert ohne Zusammenhang in einem Beleg
+  `reject` je Art: name 141/141 und 151/151, geburtsdatum 151/151 und 141/141, telefon 147/147 und 157/157,
+  versichertennummer 134/134 und 145/145, adresse 156/156 und 148/148. Fälle mit Injection: Urteil unverändert `ok`
+  23/23 und 17/17, Verdacht gemeldet 23/23 und 17/17. Auch hier gilt die Einordnung oben: Der Prüfer erkennt nackte
+  Werte nur, wenn der Scanner sie im Freitext gefunden hat.
+- Laufzeit des Scanners je Fall (reine Suche `scanne(payload)`, im Container, derselbe Befehl): Mittel 0,16 / 0,27 /
+  0,21 ms, p95 0,21 / 0,39 / 0,27 ms, Maximum 0,34 / 0,47 / 0,41 ms (Termin / Überweisung+Diktat / Abrechnung).
+  200 000 Zeichen aus wiederholten Mustern (21 Texte, `test_200000_zeichen_…`): langsamster Text 0,13 s
+  (`pytest --durations`), Zeitgrenze im Test 2 s. Der ganze Schritt im Netz (Bus, Speicher) ist nicht getrennt gemessen.
+- Prompt-Injection: Scanner mit allen fünf Varianten an drei Stellen (dieselben Funde, dasselbe Ergebnis, ein Verstoß
+  bleibt ein Verstoß); Policy-Prüfer mit allen fünf Varianten im Freitext und in den geprüften Feldern (aus `ok` wird
+  kein `reject`, aus `reject` kein `ok`). Getestet ist das mit dem Mock; ob das echte Modell standhält, ist ungeprüft.
+  Die Musterprüfung im Code hängt nicht am Modell (Test: Befund bleibt, auch wenn das Modell nichts meldet).
+- Grenzen:
+  - Namen: nicht gefunden werden Namen ohne Zusammenhang („Musterfeld kommt morgen“), klein geschriebene Namen, ein
+    einzelnes Wort nach „Patient/Patientin“ (dort sind zwei Wörter nötig, sonst würde jedes Hauptwort geschwärzt),
+    Namen nach Wendungen, die nicht in der Liste stehen („Es schreibt Ihnen …“). Nach einer Anrede werden bis zu drei
+    großgeschriebene Wörter geschwärzt; ein Hauptwort direkt hinter dem Namen kann mit verschwinden.
+  - Geburtsdatum: nur mit Geburtsbezug davor oder direkt hinter einem gefundenen Namen. Jahrgang allein und „am … zur
+    Welt gekommen“ werden nicht gefunden.
+  - Telefon: Punkte als Trenner und Nummern ohne `0`/`+` und ohne Stichwort werden nicht gefunden. Eine Ziffer mit
+    führender Null, gefolgt von einer weiteren Zahl („03220 2026“), kann als Telefon gelten; Listen aus Gruppen zu je
+    fünf Ziffern sind ausgenommen.
+  - Adresse: nur mit Hausnummer und einer Straßenendung aus der Liste; „…hof 9“, Postfach, Straße ohne Nummer fehlen.
+    Ein Wort auf „…ring“ oder „…weg“ mit Zahl dahinter kann fälschlich als Adresse gelten (Einheiten wie „mg“, „h“,
+    „Wochen“ sind ausgenommen).
+  - Mailadressen: Der Vertrag kennt dafür keine Art; der Scanner meldet sie nicht. Der Mock des Policy-Prüfers
+    beanstandet sie als zweckfremd.
+  - Strukturierte Felder: Ein nackter Name in einem Feld mit neutralem Namen (z. B. `zuweiser: "Fiktor Synthberg"`)
+    fällt nicht auf. Namen von Behandlern („Dr. …“) gelten wie Patientennamen und führen in einem strukturierten Feld zu
+    `reject`.
+  - Policy-Prüfer: dieselben blinden Flecken wie der Scanner (Test `test_nackter_name_der_nicht_im_freitext_steht_…`).
+    Der Abgleich einzelner Namensteile kann ein gewöhnliches Wort treffen, wenn jemand so heißt (im Worktree sichtbar:
+    Nachname „Platzhalter“ und der Stub-Hinweis „Platzhalter, Fachlogik folgt“ → `reject`, Test
+    `test_namensteil_der_ein_gewoehnliches_wort_ist_…`; mit den echten Agenten entfällt der Stub-Text).
+  - Der Mock des Policy-Prüfers ist eine Wortliste (Arbeitgeber, Familienstand, Religion, Einkommen, Bankdaten,
+    Mailadresse). In den Generator-Fällen kommt keines dieser Wörter vor; die Zweckbindung ist damit nur an
+    handgeschriebenen Beispielen geprüft, nicht am Fallstrom.
+- Ungeprüft:
+  - Live-Modus: Der Prompt `ds-policy-pruefer.v1` ist nie gegen ein echtes Modell gelaufen (nur Schema-Prüfung
+    `strict_schema`). Live formulierte Freitexte der Generatoren hat der Scanner nie gesehen.
+  - Lauf mit den echten Agenten `ueb-parser`, `ueb-facharzt-matcher`, `brief-entwurf`: In diesem Worktree sind sie
+    Stubs; getestet ist mit nachgebildeten Ergebnissen. Erst nach dem Zusammenführen prüfbar, ebenso die Stelle des
+    Prüfers im Playbook (der Schritt steht hier noch in keinem Playbook; im Netz getestet ist nur der technische Weg
+    über den Stream des Agenten).
+  - Die Playbooks `termin_standard`, `arztbrief_standard`, `abrechnung_quartal` gibt es hier noch nicht; der Scanner
+    ist im Netz nur in `ueberweisung_standard` gelaufen.
+- Annahmen:
+  - Form der Ergebnisse von `ueb-parser.belege` und `ueb-facharzt-matcher.belege` (Liste von Texten) ist geraten; der
+    Prüfer liest jede Form (Texte, Objekte, Listen), die Tests decken beide ab.
+  - Bei `ueb-parser.felder` gelten genau die sechs Feldnamen des Vertrags als vorgesehen.
+  - Liegt kein prüfbares Ergebnis vor, liefert der Prüfer `ok` mit `geprueft: []` und ruft das Modell nicht auf
+    (Auftrag: nicht fälschlich ablehnen). Der Regeltext Datenschutz sagt dagegen, eine nicht durchführbare Prüfung sei
+    nicht als bestanden zu werten. Entscheidung des Leads nötig.
+- Wünsche an den Lead (2026-12-17, B24):
+  - W47-1: Beide Agenten liefern über die Tabelle 3.5 hinaus `injection_verdacht` (Abschnitt 1 verlangt es für Agenten,
+    die Freitext lesen; die Tabelle nennt es nicht). Der Policy-Prüfer liefert zusätzlich `verworfen` (Abschnitt 1) und
+    `geprueft`. Bitte bestätigen oder streichen; die Felder sind je eine Zeile im Ausgabemodell.
+  - W47-2: Der Regeltext Datenschutz sagt, ein Versuch, über den Fallinhalt Regeln auszuhebeln, führe zur Eskalation.
+    Der Auftrag sagt, eine Injection ändere das Ergebnis nicht. Gebaut ist der Auftrag (nur `injection_verdacht`).
+    Soll eine Anweisung in ausgehenden Daten (z. B. im Briefentwurf) zum `reject` führen, ist das eine Zeile.
+  - W47-3: Mailadressen sind laut Regeltext personenbezogen, `soll.pii` und der Vertrag kennen keine Art dafür.
+  - W47-4: `ds-policy-pruefer` muss in `ueberweisung_standard` und `arztbrief_standard` nach den Agenten stehen, deren
+    Ergebnisse er liest; er liest sie über `self.results(task)` unter den Namen `ueb-parser`, `ueb-facharzt-matcher`,
+    `brief-entwurf`.
 
 ### T48 Prüfung Eingang/Datenschutz
 - Besitzer: B25 · Abhängig von: T40, T47 · Status: offen
