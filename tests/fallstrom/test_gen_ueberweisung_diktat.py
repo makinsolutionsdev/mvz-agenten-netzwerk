@@ -43,6 +43,7 @@ PII_MUSTER = {
 async def _schnell(ctx) -> None:
     """Hebt die Aufrufrate an: Die Tests erzeugen viele Fälle hintereinander, der Rate-Limiter
     (Standard 5 Aufrufe/s) ist hier nicht der Prüfgegenstand."""
+    ctx.limits.max_rate = ctx.limits.max_burst = 100000.0  # Obergrenze des Kerns für den Test anheben
     await ctx.redis.hset("rl:config", mapping={"rate": 100000, "burst": 100000})
 
 

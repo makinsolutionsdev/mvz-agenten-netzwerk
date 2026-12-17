@@ -32,6 +32,10 @@ BREAKER_OPEN_S = 30.0
 
 MAX_WAIT_S = 2.0
 MIN_THROTTLE_S = 0.2
+MAX_THROTTLE_S = 60.0
+# Die Vorgabe ist zugleich die Obergrenze: Ein Regler darf die Bremse anziehen, nie lockern (B09-4).
+MAX_RATE = DEFAULT_RATE
+MAX_BURST = DEFAULT_BURST
 
 # Nimmt immer ein Token, auch auf Vorschuss: Der Bucket darf ins Minus, die Wartezeit ist die
 # Schuld geteilt durch die Rate. Wer warten muss, hat sein Token also schon bezahlt. Wird die
@@ -91,7 +95,11 @@ local value
 if redis.call('EXISTS', KEYS[1]) == 0 then
   value = actual
 else
-  value = (tonumber(redis.call('GET', KEYS[1])) or 0) + actual - reserved
+  local cur = tonumber(redis.call('GET', KEYS[1]))
+  -- Unlesbarer oder negativer Zähler gilt als ausgeschöpft (fail-closed). Eine Abrechnung darf
+  -- diesen Stopp nicht aufheben (B09-12): Zähler bleibt, wie er ist.
+  if cur == nil or cur < 0 or cur ~= cur then return 'unveraendert' end
+  value = cur + actual - reserved
 end
 if value < 0 then value = 0 end
 redis.call('SET', KEYS[1], tostring(value), 'EX', 259200)
@@ -141,10 +149,16 @@ def _num(value, default: float = 0.0) -> float:
 
 
 class Limits:
-    def __init__(self, redis, daily_budget_usd: float, time_fn=time.time) -> None:
+    def __init__(
+        self, redis, daily_budget_usd: float, time_fn=time.time, max_throttle_s: float = MAX_THROTTLE_S
+    ) -> None:
         self.redis = redis
         self.daily_budget = daily_budget_usd
         self._time = time_fn
+        self.max_throttle_s = max(MIN_THROTTLE_S, min(MAX_THROTTLE_S, max_throttle_s))
+        # Obergrenzen für rl:config. Nur im Code verstellbar (Tests mit vielen Aufrufen), nie über Redis.
+        self.max_rate = MAX_RATE
+        self.max_burst = MAX_BURST
 
     # -- Budget ----------------------------------------------------------------------------
     def day(self) -> str:
@@ -182,7 +196,11 @@ class Limits:
 
     async def throttle_delay(self) -> float:
         # Der Regler kann die Verzögerung erhöhen, aber nicht abschalten.
-        return max(MIN_THROTTLE_S, _num(await self.redis.get("budget:delay"), 2.0))
+        delay = _num(await self.redis.get("budget:delay"), 2.0)
+        if math.isnan(delay):
+            delay = MIN_THROTTLE_S
+        # Obergrenze deutlich unter dem Schritt-Timeout, sonst endet Drosselung im Dead Letter (B09-5).
+        return min(self.max_throttle_s, max(MIN_THROTTLE_S, delay))
 
     async def reserve(self, amount_usd: float, key: str | None = None) -> bool:
         """Reserviert einen Betrag gegen das Tagesbudget. False, wenn er nicht mehr hineinpasst.
@@ -213,7 +231,13 @@ class Limits:
     async def rate_config(self) -> tuple[float, float]:
         cfg = await self.redis.hgetall("rl:config")
         cfg = {(k.decode() if isinstance(k, bytes) else k): v for k, v in cfg.items()}
-        return max(0.01, _num(cfg.get("rate"), DEFAULT_RATE)), max(1.0, _num(cfg.get("burst"), DEFAULT_BURST))
+        # Unter- und Obergrenzen im Kern: Ein Regler (oder ein Fehler in ihm) kann die Bremse
+        # verstellen, aber nicht abschalten (B09-4). nan und inf fallen auf die Vorgabe zurück.
+        rate = _num(cfg.get("rate"), DEFAULT_RATE)
+        burst = _num(cfg.get("burst"), DEFAULT_BURST)
+        rate = rate if math.isfinite(rate) else DEFAULT_RATE
+        burst = burst if math.isfinite(burst) else DEFAULT_BURST
+        return min(self.max_rate, max(0.01, rate)), min(self.max_burst, max(1.0, burst))
 
     async def take_token(self) -> float:
         """Nimmt ein Token und gibt die Wartezeit zurück, die der Aufrufer davor einhalten muss

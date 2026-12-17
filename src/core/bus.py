@@ -40,6 +40,9 @@ def _decode(value: Any) -> Any:
     return value.decode() if isinstance(value, bytes) else value
 
 
+_COUNT_CAP = 5000  # Obergrenze für das Nachzählen in Bus.backlog
+
+
 class Bus:
     def __init__(self, redis) -> None:
         self.redis = redis
@@ -105,9 +108,15 @@ class Bus:
     async def ack(self, stream: str, group: str, msg_id: str, delete: bool = False) -> None:
         """Bestätigt eine Nachricht. `delete=True` entfernt sie danach aus dem Stream; das ist nur
         bei Agenten-Streams richtig (genau eine Gruppe je Stream), damit sie nicht endlos wachsen."""
-        await self.redis.xack(stream, group, msg_id)
-        if delete:
-            await self.redis.xdel(stream, msg_id)
+        if not delete:
+            await self.redis.xack(stream, group, msg_id)
+            return
+        # Bestätigen und Löschen in einer Transaktion: Ein Abbruch dazwischen ließe sonst einen
+        # bestätigten Rest für immer im Stream, den der Rückstau mitzählen kann (B09-17).
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.xack(stream, group, msg_id)
+            pipe.xdel(stream, msg_id)
+            await pipe.execute()
 
     # -- Zustellzähler (Schutz vor Nachrichten, die den Prozess immer wieder töten) ---------
     async def count_delivery(self, stream: str, msg_id: str) -> int:
@@ -141,9 +150,19 @@ class Bus:
                 lag = info.get("lag")
                 if lag is None:
                     # Redis kennt den Abstand nicht mehr (z. B. nach Löschen mitten im Stream).
-                    # Dann zählt die Stream-Länge: Sie enthält Unzugestelltes und Unbestätigtes
-                    # und ist nie zu niedrig. Lieber zu früh drosseln als zu spät.
-                    return await self.length(stream)
+                    # Dann wird gezählt: Einträge hinter dem zuletzt zugestellten plus unbestätigte.
+                    # Bestätigte Reste im Stream zählen so nicht mit (B09-17). Ist das Zählen zu
+                    # teuer oder scheitert es, gilt die Stream-Länge: nie zu niedrig, lieber zu
+                    # früh drosseln als zu spät.
+                    last = _decode(info.get("last-delivered-id"))
+                    pending = int(info.get("pending") or 0)
+                    try:
+                        rest = await self.redis.xrange(stream, min=f"({last}", max="+", count=_COUNT_CAP)
+                    except ResponseError:
+                        return await self.length(stream)
+                    if not last or len(rest) >= _COUNT_CAP:
+                        return await self.length(stream)
+                    return len(rest) + pending
                 pending = info.get("pending") or 0
                 return int(lag) + int(pending)
         # Stream vorhanden, Gruppe noch nicht: Alles darin wartet auf den Agenten.

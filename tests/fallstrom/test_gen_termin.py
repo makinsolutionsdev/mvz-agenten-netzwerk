@@ -26,6 +26,7 @@ ZEITFELDER = ("eingang_sim",)
 
 async def _schnell(ctx) -> None:
     """Der Rate-Limiter soll die vielen Mock-Aufrufe im Test nicht bremsen."""
+    ctx.limits.max_rate = ctx.limits.max_burst = 100000.0  # Obergrenze des Kerns für den Test anheben
     await ctx.redis.hset("rl:config", mapping={"rate": 10000, "burst": 10000})
 
 

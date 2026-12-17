@@ -359,8 +359,11 @@ class LLM:
             delta["cache_read_tokens"],
             delta["cache_write_tokens"],
         )
-        await self.limits.settle(acct["reserved"], actual, key=acct.get("key"))
-        acct["reserved"] = 0.0
+        # Erst austragen, dann abrechnen: Wird der Aufruf während des Abrechnens abgebrochen, gäbe
+        # der finally-Zweig die Reservierung sonst ein zweites Mal frei (B09-1). Abgeschirmt, damit
+        # ein Abbruch die Abrechnung nicht halb stehen lässt.
+        reserved, acct["reserved"] = acct["reserved"], 0.0
+        await asyncio.shield(self.limits.settle(reserved, actual, key=acct.get("key")))
         acct["booked"] += actual
 
     # -- Mock ------------------------------------------------------------------------------

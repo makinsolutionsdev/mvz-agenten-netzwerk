@@ -50,6 +50,7 @@ Funde = list[tuple[str, tuple[str, ...]]]
 
 async def _schnelles_modell(ctx) -> None:
     """Der Token-Bucket (5 Aufrufe/s) würde 600 Mock-Aufrufe bremsen; hier geht es nicht um ihn."""
+    ctx.limits.max_rate = ctx.limits.max_burst = 100000.0  # Obergrenze des Kerns für den Test anheben
     await ctx.redis.hset("rl:config", mapping={"rate": 100000, "burst": 100000})
 
 

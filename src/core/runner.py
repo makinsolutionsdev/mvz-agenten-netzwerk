@@ -55,7 +55,7 @@ async def build_context(
 
         redis = Redis.from_url(settings.redis_url, decode_responses=True)
     store = store or Store(settings.db_path)
-    limits = Limits(redis, settings.daily_budget_usd)
+    limits = Limits(redis, settings.daily_budget_usd, max_throttle_s=settings.step_timeout_s / 2)
     return Context(
         settings=settings,
         redis=redis,
@@ -110,6 +110,11 @@ class Supervisor:
             task.cancel()
             await asyncio.wait({task}, timeout=self.ctx.extras.get("cancel_grace_s", 1.0))
             if not task.done():
+                # Die alte Instanz soll nach ihrem laufenden Schritt enden und nicht als zweiter
+                # Agent mit demselben Consumer-Namen weiterlesen (B09-11).
+                agent = self.agents.get(key)
+                if agent is not None:
+                    agent.stop()
                 self.abandoned.append(task)
                 log.error("Agent %s nimmt den Abbruch nicht an, Task wird aufgegeben", key[0])
         self.abandoned = [t for t in self.abandoned if not t.done()]

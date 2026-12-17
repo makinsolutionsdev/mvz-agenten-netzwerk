@@ -211,6 +211,7 @@ async def test_b02_6_token_bucket_begrenzt_gleichzeitige_aufrufe(ctx, redis):
 async def test_b02_7_budget_laesst_sich_gleichzeitig_nicht_ueberziehen(settings, redis):
     tight = type(settings)(**{**settings.__dict__, "daily_budget_usd": 0.05})
     ctx = make_ctx(tight, redis)
+    ctx.limits.max_rate = ctx.limits.max_burst = 10000.0  # Obergrenze des Kerns für den Test anheben
     await redis.hset("rl:config", mapping={"rate": 10000, "burst": 10000})
 
     @register_mock("haertung-parallel")
