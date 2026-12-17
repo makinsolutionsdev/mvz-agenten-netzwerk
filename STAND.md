@@ -1944,8 +1944,20 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Befunde: –
 
 ### T49 Prüfung Überweisung/Arztbrief
-- Besitzer: B26 · Abhängig von: T41–T44 · Status: offen
-- Befunde: –
+- Besitzer: B26 · Abhängig von: T41–T44 · Status: geprüft, Urteil **Ablehnung in der jetzigen Form**
+  (Bericht `docs/pruefung/phase3/b26/bericht.md`, Tests und Befehl in `docs/pruefung/phase3/b26/README.md`)
+- Gemessen (Mock): `sh docs/pruefung/phase3/b26/run.sh 580 -q -s tests/_b26` → 68 rot, 115 grün.
+  Ende-zu-Ende je 400 Generator-Fälle (`B26_N=400 … tests/_b26/test_b26_e2e.py`): 0 Abweichungen gegen das Gold.
+- Befunde hoch: B26-1 Freigabe einer Rückfrage versendet die unvollständige Überweisung · B26-2 Befund und
+  Abschluss für eine nie versendete Überweisung · B26-3 Entwurf verliert Verneinung, Verdacht und Zahl über
+  eine gekürzte Fundstelle · B26-4 vertauschte Dosis bei frei diktierter Medikation gilt als plausibel ·
+  B26-5 Parser füllt Pflichtfelder mit Wortfetzen des Freitexts.
+- Befunde mittel: B26-6 ICD für verneinte Diagnose und Familienanamnese · B26-7 Wächter trotz Befund nach
+  Pause (Kern) · B26-8 „wiederholen“ verschiebt die Frist (Kern) · B26-9 Wortlaut über zwei Präparate ·
+  B26-10 umschriebene Fachrichtung allein nach Modell · B26-11 Platzhalterliste · B26-12 frei diktierte
+  Medikation still übergangen · B26-13 eigene Injection wird Briefinhalt und bleibt ohne Verdacht.
+- Befunde niedrig: B26-14 bis B26-19 (siehe Bericht). Behebung: offen.
+- Ungeprüft: Live-Modus, `make mock`, echtes Redis, Kritiker-Stubs.
 
 ### T50 Prüfung Abrechnung
 - Besitzer: B27 · Abhängig von: T45, T46 · Status: offen
