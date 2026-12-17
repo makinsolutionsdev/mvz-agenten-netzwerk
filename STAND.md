@@ -1323,8 +1323,96 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Akzeptanz: unvollständige Überweisung löst Rückfrage aus; Matcher nutzt nur Lookup-Tools.
 
 ### T42 Überweisung B (Rücklauf, Fristen, KIM-Mock) + Playbook
-- Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: offen
+- Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: gebaut, ungeprüft (Prüfung steht aus)
 - Akzeptanz: Timeout 14 d greift auf simulierter Uhr; Versand ist nachweislich ein Mock.
+- Dateien: `src/agents/ueberweisung/ueb_versand_kim_mock.py`, `ueb_befund_ruecklauf.py`, `ueb_fristen_waechter.py`,
+  `_hilfen_b19.py`, `src/agents/prompts/ueb-befund-ruecklauf.v1.md`, `playbooks/ueberweisung_standard.yaml`
+  (Version 2: `ds-policy-pruefer` mit `on_reject: eskalation` unmittelbar vor dem Versand, sonst unverändert),
+  Tests `tests/ueberweisung/test_ueb_versand_kim_mock.py`, `test_ueb_befund_ruecklauf.py`,
+  `test_ueb_fristen_waechter.py`, `test_playbook_ueberweisung.py` (zusammen 64 Tests).
+- Was läuft (alles nur im Mock-Modus geprüft):
+  - `ueb-versand-kim-mock` (regelbasiert): `versendet`, `mock: true`, `nachricht_id` (aus Fall und Schritt
+    abgeleitet, bei Wiederholung gleich), `empfaenger_standort`, `inhalt_felder`, dazu `belege`, `verworfen`.
+    Empfänger und Fachrichtung nur, wenn `fachrichtung_suchen`/`standort_suchen` sie bestätigen.
+    `inhalt_felder` enthält nur Feldnamen aus `ueberweisungsregel(...).pflichtfelder`, nie Inhalte.
+    Kein Netz: Test verbietet `connect`, `connect_ex`, `sendto`, `create_connection`, `getaddrinfo` während
+    `handle` (mit Gegenprobe, dass die Sperre greift); die Module importieren nichts für Netz oder Modell.
+  - `ueb-befund-ruecklauf` (LLM): stellt mit `Defer` auf die simulierte Uhr zurück, ohne Modellaufruf. Erst
+    wenn ein Befund vorliegt, fragt er das Modell (nur Kennungen in Datenblöcken) und vergleicht danach im
+    Code. Zugeordnet wird nur, wenn Code und Modell übereinstimmen. `befund_eingegangen`, `tage`, dazu
+    `zuordnung_eindeutig`, `belege`.
+  - `ueb-fristen-waechter` (regelbasiert, `on_timeout`): `frist_ueberschritten`, `frist_tage` (aus
+    `ueberweisungsregel`, sonst `null`), `erinnerung_mock`, dazu `tage_seit_versand`, `belege`.
+  - Akzeptanz im Netz (`net`, Uhr von Hand gestellt, `tests/ueberweisung/test_playbook_ueberweisung.py`):
+    Befund nach wenigen Tagen → Abschluss, kein `step.timeout`, kein Wächter; Befund nie → an Tag 13,5 noch
+    wartend, an Tag 14,5 Wächter, dann Abschluss, genau ein `step.timeout`; Irrläufer → eine Meldung, dann
+    Fristenlauf; Neustart des ganzen Netzes während des Wartens (beide Fälle) → Fall läuft richtig zu Ende,
+    kein Schritt doppelt.
+  - Stub-Vorstufen: alle drei Agenten laufen ohne Absturz mit Stub-Ergebnissen (Tests). Der Versand endet dann
+    mit `fail` (kein bestätigter Empfänger), siehe Grenzen.
+  - Injection: je Agent ein Test mit allen fünf Varianten des Generators (im Freitext, im Pseudonym, im Feld
+    des Parsers, im `grund` des Auftrags). Keiner der drei Agenten liest Freitext.
+- Zahlen (jeweils aus dem genannten Lauf, 2026-12-17):
+  - `make test` → `11 failed, 1348 passed, 2 skipped, 7 xfailed in 122.85s`; ruff: `All checks passed!`.
+    Die 11 roten Tests sind fremde Tests, siehe unten.
+  - `make test-int` → `11 failed, 1348 passed, 1 skipped, 7 xfailed, 1 xpassed in 169.50s` (dieselben 11).
+  - `docker compose --profile test run --rm --no-deps test pytest -q tests/ueberweisung` → `64 passed in 2.60s`;
+    achtmal hintereinander gegen fakeredis und dreimal gegen echtes Redis, jedes Mal 64 bestanden.
+  - Soll-Vergleich Versand: Das Soll der Überweisung hat kein Feld für die drei Agenten von B19. Geprüft ist
+    stattdessen für 200 Überweisungen des Generators, dass das Versand-Ergebnis keinen PII-Wert aus
+    `soll.pii`, kein Pseudonym, keinen Freitext und keinen Feldinhalt enthält: 200 von 200
+    (`test_keine_pii_im_versand_ueber_generator_faelle`, schlägt bei weniger fehl). Fachrichtung und Standort
+    kommen in diesem Test aus dem Soll, nicht von den Agenten von B18.
+  - Simulierter Rücklauf für `UEB-000001` bis `UEB-001000`: 741 kommen (1 bis 10 Tage), 107 Irrläufer, 152 nie.
+    Befehl: `docker compose --profile test run --rm --no-deps test python -c "…"` mit `Counter` über
+    `ruecklauf_plan(f'UEB-{n:06d}').art` für n = 1…1000.
+- Rot gewordene fremde Tests (nicht geändert). Grund A: neuer Schritt 6 `ds-policy-pruefer`, die Tests nennen
+  feste Schrittkennungen. Grund B: Die Tests warten im Netz auf `abgeschlossen`; mit Stub-Vorstufen endet der
+  Versand jetzt mit `fail` (Eskalation), und auch mit gebauten Vorstufen wartet der Rücklauf simulierte Tage,
+  außerdem sind es 9 statt 8 Schritte.
+  - A: `tests/test_netzwerk.py::test_kritiker_ablehnung_eskaliert_an_menschen`,
+    `::test_frist_14_tage_ruft_fristenwaechter_dann_weiter`;
+    `tests/test_haertung.py::test_b02_9_frist_und_rechtzeitiges_ergebnis_ueberholen_sich_nicht`,
+    `::test_b02_12_behandler_ohne_antwort_eskaliert`;
+    `tests/nachpruefung/test_b02_nach_befunde.py::test_n8_unlesbarer_zurueckgestellter_eintrag_blockiert_die_fristen`
+    (beide Varianten).
+  - B: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende`,
+    `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`;
+    `tests/betrieb/test_audit.py::test_audit_trail_ist_lueckenlos_je_fall`;
+    `tests/betrieb/test_watchdog_e2e.py::test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren`;
+    `tests/fallstrom/test_gen_ueberweisung_diktat.py::test_ueberweisung_aus_dem_generator_laeuft_durch_das_playbook`.
+  - Nicht gelaufen, vermutlich ebenso betroffen: Prüfertests unter `docs/pruefung/`, die acht Schritte einer
+    Überweisung erwarten (sie gehören nicht zur Suite).
+- Grenzen:
+  - Der Befundrücklauf ist simuliert, auch im Live-Modus: Es gibt keine Gegenstelle. Der „Befund“ besteht nur
+    aus Kennungen (Fallkennung, Pseudonym, Kennung der Mock-Nachricht), ohne Inhalt.
+  - Der Live-Pfad von `ueb-befund-ruecklauf` (echtes Modell) ist nicht geprüft; kein echter API-Aufruf.
+  - Solange `ueb-facharzt-matcher` ein Stub ist, „versendet“ der Mock nichts (`fail` → Eskalation). In diesem
+    Worktree endet deshalb jede Überweisung im laufenden Netz eskaliert. Das Zusammenspiel mit den echten
+    Agenten von B18 und B24 ist ungeprüft; die Netztests ersetzen die Stubs von B18 durch Ergebnisse in der
+    Form des Vertrags.
+  - Zweifelt das Modell bei gleichen Kennungen, wird nicht zugeordnet; der Fall läuft dann in die Frist.
+  - Nach einem Irrläufer oder bei „kommt nie“ bleibt der Auftrag bis Tag 60 zurückgestellt
+    (`MAX_WARTETAGE`, technische Obergrenze). Ist der Fall dann beendet, verwirft ihn die Engine (Test); ist
+    er eskaliert und offen, endet der Schritt mit `fail` und einem späten, von der Engine ignorierten Ergebnis.
+  - Wird ein Fall wiederholt (`wiederholen`), zählt die Wartezeit weiter ab dem gespeicherten Versand.
+  - `make mock` (ganzes Netz in Compose) habe ich nicht gestartet; geprüft ist nur das Netz in einem Prozess.
+- Annahmen (Setzungen des Beispielsystems, nicht prüfbar):
+  - Anteile des simulierten Rücklaufs: 75 % kommen nach 1 bis 10 Tagen, 10 % Irrläufer, 15 % nie; abgeleitet
+    aus SHA-256 der Fallkennung.
+  - `inhalt_felder` = Pflichtfelder der Fachrichtung, die der Parser mit Inhalt geliefert hat; weitere Felder
+    (z. B. `icd_codes`) gehen nicht in den Versand.
+  - Ein nicht zuordenbarer Befund wird als `ops.alert` mit `art: "befund-nicht-zuordenbar"` gemeldet
+    (einmal je Fall und Schritt, Merker in Redis `ueb:befund:nicht-zuordenbar:<fall>:<schritt>`).
+- Wünsche an den Lead:
+  - Frist: Das Playbook hat fest 14 Tage, `ueberweisungsregel` liefert je Fachrichtung andere Werte (z. B.
+    KARD 10, ORTH 21). Der Wächter meldet beides (`frist_tage` aus dem Tool, Hinweis in `belege`), der Timeout
+    richtet sich nur nach dem Playbook. Entscheidung nötig, ob das so bleiben soll.
+  - Playbook-Version auf 2 gesetzt, weil sich die Schrittfolge ändert (laufende Fälle der Version 1 würden
+    sonst falsch indiziert; die Engine eskaliert sie bei Versionswechsel). Bitte bestätigen.
+  - Zusatzfelder über den Vertrag hinaus (`belege`, `verworfen`, `zuordnung_eindeutig`, `tage_seit_versand`)
+    und `versendet: false` bei `fail`: bitte in den Vertrag aufnehmen oder streichen lassen.
+  - Die oben genannten 11 fremden Tests an 9 Schritte, den neuen Schritt 6 und das Warten anpassen.
 
 ### T43 Arztbrief A (Struktur, Entwurf, ICD)
 - Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: offen

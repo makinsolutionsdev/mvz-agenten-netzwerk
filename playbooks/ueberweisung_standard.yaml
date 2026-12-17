@@ -1,6 +1,6 @@
 # Überweisung: vom Eingang bis zum Befundrücklauf. Versand ist immer ein Mock.
 name: ueberweisung_standard
-version: 1
+version: 2
 description: Überweisung prüfen, passende Fachrichtung zuordnen, (Mock-)Versand, Befundrücklauf überwachen.
 trigger: case.type == "ueberweisung"
 human_review: false
@@ -14,6 +14,8 @@ steps:
   - agent: ueb-facharzt-matcher
   - agent: krit-ueberweisung
     on_reject: { action: eskalation, grund: Kritiker widerspricht }
+  - agent: ds-policy-pruefer
+    on_reject: { action: eskalation, grund: Datenschutzbefund vor dem Versand }
   - agent: ueb-versand-kim-mock
   - agent: ueb-befund-ruecklauf
     timeout: 14d
