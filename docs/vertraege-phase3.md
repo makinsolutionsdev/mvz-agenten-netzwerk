@@ -184,3 +184,44 @@ Antworten auf die Wünsche der Bau-Agenten. Maßgeblich für die Prüfer B25–B
   kein prüfbares Ergebnis vor, liefert er `ok` mit `geprueft: []` (offen: Regeltext verlangt „nicht bestanden“).
 - **Nicht zusammengeführt:** die Hilfsdateien der Paare (`_hilfen_b18/_b19`, `_b20/_b21`, `_b22/_b23`,
   `intake_hilfen_b17`) und die mehrfach vorhandenen Injection-Musterlisten.
+
+## 6. Nachtrag nach Prüfung und Nacharbeit (Lead, 2026-12-17)
+
+Geändert durch die Nacharbeit zu den Prüfberichten B25–B28 (`docs/pruefung/phase3/`). Wo dieser Abschnitt den
+Abschnitten 3 und 5 widerspricht, gilt dieser.
+
+- **Überweisung (3.2):** `ueb-versand-kim-mock` versendet nur bei `vollstaendig: true` von `ueb-vollstaendigkeit`,
+  sonst `versendet: false` und `fail`. `ueb-befund-ruecklauf` arbeitet nur für eine versendete Überweisung
+  (`versendet: true` und `nachricht_id`), sonst sofort `fail`. Ein Feld nur aus dem Modell gilt beim Parser nur mit
+  Feldbezeichnung und Doppelpunkt unmittelbar davor, nicht verneint, kein Platzhalter. Kein ICD-Code für Verneintes,
+  Ausgeschlossenes oder Familienanamnese. Eine umschriebene Fachrichtung gilt nur, wenn eine Wortform der Liste
+  `_BEZEICHNUNGEN` (Code, `_hilfen_b18.py`) im Wunsch steht, `fachrichtung_suchen` den Namen bestätigt und das Modell
+  dieselbe nennt (Grenze: Die Liste ist Code, kein Tool-Ergebnis). Widerspruch zwischen Diagnosetext und ICD-Code → `fail`.
+- **Arztbrief (3.3):** Eine Quelle gilt nur als ganze Sinneinheit (Satz oder Zeilenglied); Aussagen mit Zahl und
+  Therapie-Aussagen sind wörtliche Auszüge; eine Aussage steht im Abschnitt ihrer Quelle. `brief-plausi` liest Präparat
+  und Dosis aus dem Diktat selbst und bekommt den Datenblock `entwurf_gestrichen`. Neue Hinweisarten:
+  `medikation_nicht_lesbar` (blockiert), `doppeltes_schema`. Als Anweisung erkannte Sätze sind kein Briefinhalt.
+- **Abrechnung (3.4):** Playbook Version 2, Schrittfolge: … `abr-korrektur-vorschlag`, `abr-bericht`,
+  `krit-abrechnung`, `abr-quartals-aggregator`. Eine Hilfsdatei `src/agents/abrechnung/_hilfen.py`. Jeder Prüfer
+  liefert `nicht_pruefbar: [{ziffer, grund}]`; solche Ziffern stehen nie in `korrekt_abrechenbar`, und
+  `pruefung_vollstaendig` ist dann `false`. Eine „Ziffer“, die nicht aus fünf ASCII-Ziffern besteht, ist nicht prüfbar
+  (kein Fund `unbekannte_ziffer`). Quartal nur `JJJJ-Qn` (2000–2099), sonst `fail` beim Aggregator. Weitere Felder:
+  `nicht_gefunden`, `punktsummen` (aus `ebm_lookup`), `faelle_unvollstaendig`, `hinweis`, `stand: vor_freigabe`.
+  In Modellaufrufe und Bericht gehen nur geprüfte Kennungen. Modelltexte laufen durch eine Wortprüfung
+  (`pruefe_modelltext`) und werden sonst durch einen festen Satz ersetzt (Grenze: Wortliste, nicht vollständig).
+  Festlegungen ohne fachlichen Beleg: Höchstalter 120, höchstens 500 Zeilen und 100 verschiedene Ziffern je Fall.
+- **Datenschutz (3.5):** Der Scanner liest alle Textfelder und liefert zusätzlich `felder_geschwaerzt: {feld: text}`;
+  neue Art `email`. PII in freien Textfeldern (`fragestellung`, `diagnose`, `vorbefunde`, `medikation`, `anamnese`,
+  `befund`, `therapie`, `empfehlung`) wird geschwärzt und führt nicht allein zum `reject`; in allen anderen Feldern
+  bleibt es `reject`. Fachagenten lesen Textfelder aus `felder_geschwaerzt`, soweit vorhanden. Der Policy-Prüfer
+  liefert bei „nichts prüfbar“ `fail` mit `nicht_pruefbar` (Standardbehandlung der Engine: Eskalation).
+- **Eingang (3.1):** Der Klassifizierer schwärzt den Freitext selbst mit `muster.py`, bevor er ihn an das Modell gibt.
+  `dringend` nur mit einem Zitat, das einen nicht verneinten Ausdruck der Eile aus der Code-Liste enthält; das Zitat
+  zur Fachrichtung muss Namen, Berufsbezeichnung oder Stichwort der bestätigten Fachrichtung enthalten.
+- **Kern:** Ein vor der Frist fälliger zurückgestellter Auftrag geht der Frist vor (Schonzeit `release_grace_s`,
+  Standard `step_timeout_s`); „wiederholen“ verschiebt die Frist eines Schritts nicht. Stubs geben nur Typ und
+  Feldnamen an das Modell.
+- **Offen nach der Nacharbeit:** einheitliche Injection-Erkennung über alle Gruppen (B28-4), einheitliche Form von
+  `belege`/`verworfen` (B28-5), `alter_geschlecht_pruefen` in `brief-icd-vorschlag` (B28-6), Eingang für die Antwort
+  auf eine Rückfrage, Namen ohne Anrede oder Rolle im Scanner, Widerspruch Regeltext Eingang/Zeitangaben, Generatoren
+  lesen die Wissens-DB direkt (B28-11), Sättigung bei 3600 Fällen/h (L3-1). Die Nacharbeit ist nicht unabhängig nachgeprüft.
