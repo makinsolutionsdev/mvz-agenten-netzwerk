@@ -1,7 +1,7 @@
 # Session haupt__5bedd7fc-2d31-45f9-a877-c2b0dc1111fb
 
-- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:05:15.367Z
-- Einträge: 355, Tool-Aufrufe: 161, gestartete Subagenten: 2
+- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:07:30.726Z
+- Einträge: 364, Tool-Aufrufe: 164, gestartete Subagenten: 2
 
 ### 07:18:49 Auftraggeber
 
@@ -1846,3 +1846,109 @@ Prüfe nochmal die Ergebnisse und gib mir Bescheid
 
 - 09:05:15 `Bash` → `python3 - <<'PYEOF' p='STAND.md'; s=open(p).read() old="danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`)." assert s.count(old)==1 s=s.replace`
 - 09:05:15 `mcp__ccd_turn__update_plan` 
+
+  ```text
+  3 Session-Dateien nach docs/session-logs exportiert.
+  Leak-Suche Arbeitsstand: 0 Dateien
+  115 passed in 7.70s
+  6c9566b: 0
+  4539321: 0
+  0aa2fb4: 0
+  5260d39: 0
+  752a73d: 0
+         0
+         0
+  ```
+
+
+  ```text
+  Plan updated: step 5 of 5 is in progress.
+  ```
+
+### 09:05:35 Claude
+
+Die Session-Logs waren nicht dokumentiert – das ist jetzt nachgeholt, und die erneute Prüfung bestätigt die Ergebnisse aus Phase 1.
+
+## Session-Logs
+- **Vorher:** Im Repo lag nur das Aktivitätslog; der Export der eigentlichen Session-Logs war nie gelaufen.
+- **Jetzt:** [docs/session-logs/INDEX.md](docs/session-logs/INDEX.md) listet 3 Sessions: die Lead-Session ab deinem Auftrag sowie die Prüfer B01 und B02. Die Leak-Suche nach Namen und Keys ergibt 0 Treffer, im Arbeitsstand und in allen 5 lokalen Commits.
+- **Verbessert:** Der Export unterscheidet jetzt, wer spricht (du, Claude, automatische Zusammenfassung, Agentenmeldung), und nennt den Auftrag je Subagent. Vorher standen auch Systemtexte unter „Auftraggeber/System“.
+- **Für die Zukunft gemerkt:** `make sessions` samt Leak-Suche und Commit läuft vor jedem Phasenbericht. Das steht in [CLAUDE.md](CLAUDE.md) unter „Arbeitsweise“, als E15 in [STAND.md](STAND.md) und in meinen Notizen für kommende Sessions.
+- **Einschränkung:** Der Export hinkt immer um den laufenden Schritt hinterher; diese Antwort landet erst beim nächsten Export im Repo.
+
+Die Logs zeigen bisher 2 koordinierte Agenten, nicht 30–40. Die große Zahl entsteht erst ab Phase 2.
+
+## Commit-Autor
+Bleibt beim Platzhalter „Lead (B00)“; ich frage nicht mehr danach.
+
+## Erneute Prüfung der Ergebnisse
+
+| Prüfung | Ergebnis |
+|---|---|
+| `make test` (ruff + pytest, nachgebildetes Redis) | 115 bestanden |
+| dieselbe Suite gegen Redis 7 | 115 bestanden |
+| Registry und Playbooks (`runner --check`) | 40 Agenten, 1 Playbook |
+| `CASES_PER_HOUR=3600 make mock` | 10 von 10 Diensten gesund, 40 Lebenszeichen (38 Stubs) |
+| Watchdog getötet | zurück nach 16,7 s |
+| Agent `ueb-parser` getötet | zurück nach 7,6 s |
+| Prozess `eingang` abgestürzt | von Docker neu gestartet (RestartCount 0 → 1) |
+| Datenbank nach den Ausfällen | 31 Fälle abgeschlossen, je genau 8 Schritte, 0 doppelte Schritte, 0 Fälle ohne Zustand, 0 Dead Letter |
+| Container-Logs | kein Traceback |
+
+Der Prozess-Absturz ist damit jetzt sauber belegt; im letzten Bericht war das nur über die Container-Laufzeit geschlossen.
+
+Unverändert offen bleiben die Punkte aus dem Bericht: Meine Behebung der 38 Befunde ist nicht unabhängig nachgeprüft, es gab noch keinen echten API-Aufruf, und erst 1 von 4 Playbooks existiert.
+
+Alles ist lokal committet, nichts gepusht.
+
+Soll ich Phase 2 mit den vier Strängen und der Nachprüfung durch B01 und B02 starten?
+
+### 09:06:52 Auftraggeber
+
+Ok hast du jetzt alles abgeschlossen? Steht alles im Stand.md? Gib mir Bescheid ob ich clearen kann.
+
+- 09:06:56 `Bash` → `git status --short | wc -l; sed -n 1,12p STAND.md; grep -n "Übergabe\|Nächster Schritt\|tar" STAND.md CLAUDE.md | head; sed -n '/^## Wünsche an den Lead/,$p' STAND.md | head -20; docker compose ps -q `
+- 09:07:02 `Bash` → `git status --short; ls /private/tmp/claude-501/s/698623415381/scratchpad/b01 /private/tmp/claude-501/s/698623415381/scratchpad/b02; grep -n "ruff" -A 8 pyproject.toml | head -30; grep -n "testpaths\|n`
+
+  ```text
+  M docs/dev-activity.jsonl
+  /private/tmp/claude-501/s/698623415381/scratchpad/b01:
+  __init__.py
+  conftest.py
+  live_stats.py
+  test_b01_agent.py
+  test_b01_sqlite.py
+  up2.log
+  up3.log
+  
+  /private/tmp/claude-501/s/698623415381/scratchpad/b02:
+  __init__.py
+  test_b02_engine.py
+  test_b02_llm.py
+  17:dev = ["pytest", "pytest-asyncio", "ruff", "fakeredis[lua]"]
+  18-
+  19-[tool.setuptools.packages.find]
+  20-include = ["src*"]
+  21-
+  22:[tool.ruff]
+  23-line-length = 110
+  24-target-version = "py312"
+  25-extend-exclude = [".claude/worktrees", "docs/session-logs"]
+  26-
+  27:[tool.ruff.lint]
+  28-select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S105", "S106"]
+  29-ignore = ["E501"]
+  30-
+  31:[tool.ruff.lint.per-file-ignores]
+  32-".claude/hooks/*.py" = ["UP"]
+  33-"scripts/export_sessions.py" = ["UP"]
+  34-
+  35-[tool.pytest.ini_options]
+  36-asyncio_mode = "auto"
+  37-asyncio_default_fixture_loop_scope = "function"
+  38-testpaths = ["tests"]
+  39-pythonpath = ["."]
+  38:testpaths = ["tests"]
+  ```
+
+- 09:07:30 `Bash` → `S=/private/tmp/claude-501/s/698623415381/scratchpad; mkdir -p docs/pruefung/phase1/b01 docs/pruefung/phase1/b02 && cp $S/b01/*.py docs/pruefung/phase1/b01/ && cp $S/b02/*.py docs/pruefung/phase1/b02/ `

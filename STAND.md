@@ -8,6 +8,55 @@ Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert,
 
 Aktuelle Phase: **1 – Grundgerüst gebaut, von B01 und B02 geprüft, 38 Befunde bearbeitet; Nachprüfung der Behebung offen. Phase 2 wartet auf Freigabe** (2026-12-17)
 
+## Übergabe (Stand 2026-12-17, nach Phase 1)
+
+Wer hier neu einsteigt, liest zuerst `CLAUDE.md`, dann diesen Abschnitt.
+
+**Wo wir stehen:** Phase 0 und 1 sind gebaut, geprüft und nachgearbeitet (T00–T17). Der Auftraggeber hat den
+Bericht zu Phase 1 erhalten. **Phase 2 ist geplant, aber noch NICHT freigegeben** – nicht ohne ausdrückliches
+Ja des Auftraggebers starten. Abgabe ist am 2026-12-18.
+
+**Feste Absprachen mit dem Auftraggeber:**
+- Vor jeder Phase Plan zeigen und auf Freigabe warten; nach jeder Phase kurzer Bericht: was fertig ist, was
+  schiefging, was korrigiert wurde.
+- Vor jedem Phasenbericht `make sessions`, Leak-Suche, Commit (E15).
+- Commits lokal mit Platzhalter-Autor „Lead (B00)“; kein Push ohne ausdrückliche Anweisung.
+- Antworten auf Deutsch.
+
+**Plan Phase 2 (zur Freigabe vorgelegt):** vier Stränge parallel, jeder Build-Agent im eigenen Worktree und nur
+in den Ordnern seines Auftrags; Prüfer starten, sobald ihr Strang fertig meldet. Aufgaben T20–T33 unten.
+- Wissen: B03, B04, B05 bauen · B06 prüft
+- Betrieb: B07, B08 bauen · B09 prüft
+- Fallstrom: B10, B11, B12 bauen · B13 prüft
+- Dashboard: B14, B15 bauen · B16 prüft
+- Zusätzlich: B01 und B02 prüfen die Behebung aus Phase 1 nach (ihre Originaltests: `docs/pruefung/`).
+- Danach führt der Lead die Worktrees zusammen, wiederholt Suite (beide Redis-Varianten) und Live-Nachweis.
+
+**Offene Punkte aus Phase 1, die in Aufträge für Phase 2 gehören:**
+- B07 (T24): Budgetzähler beim Start aus `llm_calls` abgleichen (A07); Test für die Zählung von 401/403/404
+  im Circuit Breaker (B02-15).
+- B08 (T25): Tests für wachsenden Neustart-Abstand und `ops.alert` des Watchdogs (B01-8), Hänger-Neustart
+  Ende-zu-Ende (B01-9); Kürzung von `stream:events` klären (B01-11).
+- B11 (T28): Generator setzt nach Neustart Zähler und Zufallsfolge fort (B01-14).
+- B14/B15 (T31/T32): `make mock` nennt bereits eine Dashboard-Adresse, die es noch nicht gibt (F16).
+- Nicht behoben, in der README unter „Grenzen“ nennen: Ein per `docker compose kill` beendeter Container
+  bleibt aus (B01-3).
+
+**Was noch ganz fehlt (Phasen 2–5):** 38 von 40 Agenten sind Stubs; 3 von 4 Playbooks; Wissensbasis;
+Dashboard; Orchestrator mit Runbooks; Kritiker; `make eval` und `make chaos` (bisher Platzhalter mit
+Fehlermeldung); README; 1-Stunden-Lauf im Mock.
+
+**Vom Auftraggeber noch gebraucht (nicht für Phase 2):** API-Key in der Secret-Datei und ein kleines Budget
+für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
+
+**Handgriffe, die Zeit sparen:**
+- Vor „getestet“ immer beides: `make test` und `make test-int` (F14).
+- Fremde Tests per tar-Pipe in den Container und mit Zeitgrenze starten (`docs/pruefung/README.md`, F13, F15).
+- Der Sperr-Hook lehnt jeden Shell-Befehl ab, der den Namen der Secret-Datei enthält; solche Dateien über
+  Write/Edit anlegen. Namen nie im Klartext in Befehle tippen (F17).
+- Live-Nachweis: `CASES_PER_HOUR=3600 make mock`, Befehle `kill`/`crash` als JSON in die Redis-Liste
+  `control:<gruppe>`, Zustand mit `docker compose exec engine python -m src.core.health status`, danach `make down`.
+
 ---
 
 ## Phase 0 – Vorbereitung

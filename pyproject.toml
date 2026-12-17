@@ -22,7 +22,7 @@ include = ["src*"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-extend-exclude = [".claude/worktrees", "docs/session-logs"]
+extend-exclude = [".claude/worktrees", "docs/session-logs", "docs/pruefung"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S105", "S106"]
