@@ -38,6 +38,11 @@ Besetzung: [docs/build-agenten.md](docs/build-agenten.md)
 - Kein Agent prüft seine eigene Arbeit. Befunde der Prüfer und ihre Behebung stehen in STAND.md.
 - Fertig heißt: ruff sauber, pytest grün im Mock-Modus, eigener Block in STAND.md aktualisiert.
 - In STAND.md ändert jeder Agent nur seinen eigenen Block (und trägt bei Bedarf Annahmen ein).
+- Am Ende jeder Phase testet der Lead das Ergebnis selbst, nicht nur über die Testsuite: Netz starten
+  (`make mock`), Fälle durchlaufen lassen, das Neue der Phase von Hand ausprobieren (Dashboard im Browser
+  bedienen, Freigaben und Rückfragen auslösen, einzelne Fallverläufe und Ergebnisse lesen, Störungen
+  auslösen). Der Phasenbericht nennt, was so ausprobiert wurde, was dabei auffiel und was nicht
+  ausprobiert werden konnte. Grüne Tests allein gelten nicht als „selbst getestet“.
 - Kein Push ohne ausdrückliche Anweisung des Auftraggebers.
 - Dokumentation der Arbeit: Nach jeder Phase und vor jedem Phasenbericht führt der Lead `make sessions`
   aus (Export nach `docs/session-logs/`, Übersicht in `INDEX.md`), durchsucht den Export nach Namen und
