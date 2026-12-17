@@ -1,0 +1,340 @@
+"""Exakte Lookups über der Wissensbasis (Vertrag 1.3).
+
+Grundsätze, die für alle acht Funktionen gelten:
+- Es wird nie geraten. Unbekannter Schlüssel → `gefunden: false`, kein „ähnlicher Code“, keine
+  unscharfe Suche.
+- Eingaben werden nur getrimmt (Leerraum am Rand). **Codes** (EBM, ICD, Fachrichtung, Standort) werden
+  danach zeichengenau verglichen, also MIT Unterscheidung von Groß- und Kleinschreibung: `i10.9` ist
+  nicht `I10.9`, `kard` ist nicht `KARD`. **Namen** (Fachrichtungsname, Region) werden ohne
+  Unterscheidung von Groß- und Kleinschreibung verglichen (`str.casefold`), sonst ebenfalls exakt.
+- Ungültige Eingaben (leer, falscher Typ, negatives Alter, Geschlecht außer w/m) liefern
+  `{"fehler": "<Text>"}` und keine Exception, weil das Ergebnis als Tool-Ergebnis ans Modell geht.
+  Fehler der Datenbank selbst (z. B. fehlende Tabelle) sind kein Eingabefehler und werden nicht verdeckt.
+- Nur lesende, parametrisierte SQL-Abfragen. Eingaben stehen nie im SQL-Text.
+- Jede Funktion nimmt optional `conn`. Nur ohne `conn` wird `src.knowledge.schema.connect()` benutzt
+  (Import erst im Aufruf).
+
+Die Inhalte der Wissensbasis sind ein vereinfachter Beispielauszug, keine Originalkataloge.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+MAX_CODE_LAENGE = 64
+MAX_NAME_LAENGE = 200
+MAX_LISTE = 100
+REGIONEN = ("Nord", "Süd", "Ost", "West", "Mitte")
+GESCHLECHTER = ("w", "m")
+
+Ergebnis = dict[str, Any]
+
+
+# -- Hilfen --------------------------------------------------------------------------------
+def _verbindung(conn: sqlite3.Connection | None) -> sqlite3.Connection:
+    if conn is not None:
+        return conn
+    from src.knowledge.schema import connect  # bewusst erst hier: Modul gehört B03 (Vertrag 1.2)
+
+    return connect()
+
+
+def _zeilen(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+    """Führt eine lesende Abfrage aus; unabhängig von der row_factory der Verbindung."""
+    cur = conn.execute(sql, params)
+    spalten = [d[0] for d in cur.description]
+    return [dict(zip(spalten, zeile, strict=True)) for zeile in cur.fetchall()]
+
+
+def _zeile(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+    zeilen = _zeilen(conn, sql, params)
+    return zeilen[0] if zeilen else None
+
+
+def _fehler(text: str) -> Ergebnis:
+    return {"fehler": text}
+
+
+def _text(wert: Any, feld: str, max_laenge: int = MAX_CODE_LAENGE) -> tuple[str, str | None]:
+    """Prüft und trimmt eine Texteingabe. Gibt (Wert, Fehlertext oder None) zurück."""
+    if not isinstance(wert, str):
+        return "", f"{feld} muss ein Text sein, erhalten: {type(wert).__name__}"
+    wert = wert.strip()
+    if not wert:
+        return "", f"{feld} darf nicht leer sein"
+    if len(wert) > max_laenge:
+        return "", f"{feld} ist zu lang (höchstens {max_laenge} Zeichen)"
+    return wert, None
+
+
+def _textliste(wert: Any, feld: str, leer_erlaubt: bool) -> tuple[list[str], str | None]:
+    """Prüft eine Liste von Codes, trimmt jeden Eintrag und entfernt Dubletten (Reihenfolge bleibt)."""
+    if not isinstance(wert, list | tuple):
+        return [], f"{feld} muss eine Liste von Texten sein, erhalten: {type(wert).__name__}"
+    if not wert and not leer_erlaubt:
+        return [], f"{feld} darf nicht leer sein"
+    if len(wert) > MAX_LISTE:
+        return [], f"{feld} hat zu viele Einträge (höchstens {MAX_LISTE})"
+    eindeutig: list[str] = []
+    for index, eintrag in enumerate(wert):
+        text, fehler = _text(eintrag, f"{feld}[{index}]")
+        if fehler:
+            return [], fehler
+        if text not in eindeutig:
+            eindeutig.append(text)
+    return eindeutig, None
+
+
+def _platzhalter(anzahl: int) -> str:
+    """`?, ?, ?` für IN-Listen. Enthält nie Eingabewerte, nur Fragezeichen."""
+    return ", ".join("?" for _ in range(anzahl))
+
+
+def _vorhandene(conn: sqlite3.Connection, tabelle_sql: str, codes: list[str]) -> set[str]:
+    if not codes:
+        return set()
+    return {
+        z["code"] for z in _zeilen(conn, tabelle_sql.format(liste=_platzhalter(len(codes))), tuple(codes))
+    }
+
+
+# -- 1. EBM --------------------------------------------------------------------------------
+def ebm_lookup(code: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Schlägt eine EBM-Beispielziffer exakt nach. Treffer: alle Spalten und `diagnose_praefixe`."""
+    code, fehler = _text(code, "code")
+    if fehler:
+        return _fehler(fehler)
+    conn = _verbindung(conn)
+    zeile = _zeile(
+        conn,
+        "SELECT code, bezeichnung, fachrichtung_code, punkte, min_alter, max_alter, geschlecht, "
+        "diagnose_pflicht, max_pro_quartal FROM ebm WHERE code = ?",
+        (code,),
+    )
+    if zeile is None:
+        return {"gefunden": False, "code": code}
+    praefixe = _zeilen(
+        conn, "SELECT icd_praefix FROM ebm_diagnose WHERE ebm_code = ? ORDER BY icd_praefix", (code,)
+    )
+    return {"gefunden": True, **zeile, "diagnose_praefixe": [p["icd_praefix"] for p in praefixe]}
+
+
+# -- 2. ICD --------------------------------------------------------------------------------
+def icd_lookup(code: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Schlägt einen ICD-Beispielcode exakt nach. Treffer: alle Spalten."""
+    code, fehler = _text(code, "code")
+    if fehler:
+        return _fehler(fehler)
+    zeile = _zeile(
+        _verbindung(conn),
+        "SELECT code, bezeichnung, kapitel, geschlecht, min_alter, max_alter FROM icd WHERE code = ?",
+        (code,),
+    )
+    if zeile is None:
+        return {"gefunden": False, "code": code}
+    return {"gefunden": True, **zeile}
+
+
+# -- 3. Ausschlüsse ------------------------------------------------------------------------
+def ausschluss_pruefen(codes: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Prüft eine Liste von EBM-Ziffern auf hinterlegte Ausschlusspaare.
+
+    Die Reihenfolge der Eingabe spielt keine Rolle. Eine doppelt genannte Ziffer ist kein Ausschluss
+    (Doppelabrechnung prüft ein anderer Schritt). Ziffern, die es in der Wissensbasis nicht gibt,
+    stehen in `unbekannt` und nehmen an der Prüfung nicht teil."""
+    eindeutig, fehler = _textliste(codes, "codes", leer_erlaubt=False)
+    if fehler:
+        return _fehler(fehler)
+    conn = _verbindung(conn)
+    bekannt = _vorhandene(conn, "SELECT code FROM ebm WHERE code IN ({liste})", eindeutig)
+    unbekannt = [c for c in eindeutig if c not in bekannt]
+    geprueft = [c for c in eindeutig if c in bekannt]
+    konflikte: list[dict[str, Any]] = []
+    if len(geprueft) >= 2:
+        liste = _platzhalter(len(geprueft))
+        konflikte = _zeilen(
+            conn,
+            f"SELECT code_a, code_b, grund FROM ebm_ausschluss "  # noqa: S608 - nur Fragezeichen eingesetzt
+            f"WHERE code_a IN ({liste}) AND code_b IN ({liste}) ORDER BY code_a, code_b",
+            (*geprueft, *geprueft),
+        )
+    return {"konflikte": konflikte, "unbekannt": unbekannt}
+
+
+# -- 4. Alter und Geschlecht ---------------------------------------------------------------
+def alter_geschlecht_pruefen(
+    code: Any, alter: Any, geschlecht: Any, conn: sqlite3.Connection | None = None
+) -> Ergebnis:
+    """Prüft Alters- und Geschlechtsgrenzen einer EBM-Ziffer oder eines ICD-Codes.
+
+    Grenzen gelten einschließlich: `min_alter = 18` lässt 18 zu, `max_alter = 65` lässt 65 zu.
+    `gruende` nennt jede verletzte Grenze; leer heißt zulässig."""
+    code, fehler = _text(code, "code")
+    if fehler:
+        return _fehler(fehler)
+    if isinstance(alter, bool) or not isinstance(alter, int):
+        return _fehler(f"alter muss eine ganze Zahl in Jahren sein, erhalten: {type(alter).__name__}")
+    if alter < 0:
+        return _fehler("alter darf nicht negativ sein")
+    if not isinstance(geschlecht, str):
+        return _fehler(f"geschlecht muss 'w' oder 'm' sein, erhalten: {type(geschlecht).__name__}")
+    geschlecht = geschlecht.strip()
+    if geschlecht not in GESCHLECHTER:
+        return _fehler("geschlecht muss 'w' oder 'm' sein")
+
+    conn = _verbindung(conn)
+    spalten = "code, min_alter, max_alter, geschlecht"
+    ebm = _zeile(conn, f"SELECT {spalten} FROM ebm WHERE code = ?", (code,))  # noqa: S608 - feste Spaltenliste
+    icd = _zeile(conn, f"SELECT {spalten} FROM icd WHERE code = ?", (code,))  # noqa: S608 - feste Spaltenliste
+    if ebm is None and icd is None:
+        return {"gefunden": False, "code": code}
+    if ebm is not None and icd is not None:
+        return _fehler(
+            "code steht sowohl in der EBM- als auch in der ICD-Tabelle und ist deshalb nicht eindeutig"
+        )
+    art, zeile = ("ebm", ebm) if ebm is not None else ("icd", icd)
+    assert zeile is not None  # noqa: S101 - für die Typprüfung, oben ausgeschlossen
+    gruende: list[str] = []
+    if zeile["min_alter"] is not None and alter < zeile["min_alter"]:
+        gruende.append(
+            f"Alter {alter} liegt unter der Mindestgrenze {zeile['min_alter']} Jahre (einschließlich)"
+        )
+    if zeile["max_alter"] is not None and alter > zeile["max_alter"]:
+        gruende.append(
+            f"Alter {alter} liegt über der Höchstgrenze {zeile['max_alter']} Jahre (einschließlich)"
+        )
+    if zeile["geschlecht"] is not None and zeile["geschlecht"] != geschlecht:
+        gruende.append(f"Geschlecht '{geschlecht}' passt nicht zur Vorgabe '{zeile['geschlecht']}'")
+    return {"gefunden": True, "code": code, "art": art, "zulaessig": not gruende, "gruende": gruende}
+
+
+# -- 5. Diagnosepflicht --------------------------------------------------------------------
+def diagnose_pruefen(ebm_code: Any, icd_codes: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Prüft, ob zu einer EBM-Ziffer eine passende Diagnose vorliegt.
+
+    Vergleich laut Vertrag: Ein ICD-Code passt, wenn er mit einem hinterlegten Präfix beginnt
+    (`I10` passt auf `I10` und `I10.9`, aber nicht auf `I1`). Ohne Diagnosepflicht gilt
+    `pflicht: false, erfuellt: true`. Eine leere Diagnoseliste ist eine gültige Eingabe.
+    `unbekannt` nennt übergebene ICD-Codes, die nicht in der Wissensbasis stehen (nur Hinweis,
+    ändert `erfuellt` nicht)."""
+    ebm_code, fehler = _text(ebm_code, "ebm_code")
+    if fehler:
+        return _fehler(fehler)
+    eindeutig, fehler = _textliste(icd_codes, "icd_codes", leer_erlaubt=True)
+    if fehler:
+        return _fehler(fehler)
+    conn = _verbindung(conn)
+    zeile = _zeile(conn, "SELECT diagnose_pflicht FROM ebm WHERE code = ?", (ebm_code,))
+    if zeile is None:
+        return {"gefunden": False, "ebm_code": ebm_code}
+    pflicht = bool(zeile["diagnose_pflicht"])
+    praefixe = [
+        p["icd_praefix"]
+        for p in _zeilen(conn, "SELECT icd_praefix FROM ebm_diagnose WHERE ebm_code = ?", (ebm_code,))
+    ]
+    passende = [c for c in eindeutig if any(c.startswith(p) for p in praefixe)]
+    bekannt = _vorhandene(conn, "SELECT code FROM icd WHERE code IN ({liste})", eindeutig)
+    return {
+        "gefunden": True,
+        "ebm_code": ebm_code,
+        "pflicht": pflicht,
+        "erfuellt": bool(passende) if pflicht else True,
+        "passende": passende,
+        "unbekannt": [c for c in eindeutig if c not in bekannt],
+    }
+
+
+# -- 6. Fachrichtung -----------------------------------------------------------------------
+def fachrichtung_suchen(name_oder_code: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Sucht eine Fachrichtung über ihren Code (zeichengenau) oder ihren Namen (ohne Groß-/Kleinschreibung).
+
+    Treffer: Zeile der Fachrichtung und `standorte` (Standortzeilen, die sie anbieten)."""
+    suche, fehler = _text(name_oder_code, "name_oder_code", MAX_NAME_LAENGE)
+    if fehler:
+        return _fehler(fehler)
+    conn = _verbindung(conn)
+    zeile = _zeile(conn, "SELECT code, name, beschreibung FROM fachrichtung WHERE code = ?", (suche,))
+    if zeile is None:
+        # Namensvergleich in Python: SQLite vergleicht ohne Zusatz nur ASCII ohne Groß-/Kleinschreibung.
+        alle = _zeilen(conn, "SELECT code, name, beschreibung FROM fachrichtung ORDER BY code")
+        treffer = [z for z in alle if z["name"].strip().casefold() == suche.casefold()]
+        if len(treffer) > 1:
+            return _fehler(
+                "name ist nicht eindeutig, bitte den Code verwenden: " + ", ".join(z["code"] for z in treffer)
+            )
+        zeile = treffer[0] if treffer else None
+    if zeile is None:
+        return {"gefunden": False, "name_oder_code": suche}
+    standorte = _zeilen(
+        conn,
+        "SELECT s.code, s.name, s.ort, s.region FROM standort s "
+        "JOIN standort_fachrichtung sf ON sf.standort_code = s.code "
+        "WHERE sf.fachrichtung_code = ? ORDER BY s.code",
+        (zeile["code"],),
+    )
+    return {"gefunden": True, **zeile, "standorte": standorte}
+
+
+# -- 7. Standort ---------------------------------------------------------------------------
+def standort_suchen(
+    fachrichtung_code: Any, region: Any = None, conn: sqlite3.Connection | None = None
+) -> Ergebnis:
+    """Listet Standorte, die eine Fachrichtung anbieten, optional nur in einer Region.
+
+    `fachrichtung_gefunden: false` unterscheidet „Code unbekannt“ von „kein Standort“."""
+    fachrichtung_code, fehler = _text(fachrichtung_code, "fachrichtung_code")
+    if fehler:
+        return _fehler(fehler)
+    if region is not None:
+        region, fehler = _text(region, "region")
+        if fehler:
+            return _fehler(fehler)
+        passend = [r for r in REGIONEN if r.casefold() == region.casefold()]
+        if not passend:
+            return _fehler("region muss eine von " + ", ".join(REGIONEN) + " sein")
+        region = passend[0]
+    conn = _verbindung(conn)
+    if _zeile(conn, "SELECT code FROM fachrichtung WHERE code = ?", (fachrichtung_code,)) is None:
+        return {"fachrichtung_gefunden": False, "treffer": []}
+    sql = (
+        "SELECT s.code, s.name, s.ort, s.region FROM standort s "
+        "JOIN standort_fachrichtung sf ON sf.standort_code = s.code WHERE sf.fachrichtung_code = ?"
+    )
+    params: tuple[Any, ...] = (fachrichtung_code,)
+    if region is not None:
+        sql += " AND s.region = ?"
+        params += (region,)
+    return {"fachrichtung_gefunden": True, "treffer": _zeilen(conn, sql + " ORDER BY s.code", params)}
+
+
+# -- 8. Überweisungsregel ------------------------------------------------------------------
+def ueberweisungsregel(fachrichtung_code: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Liefert Pflichtfelder, Befundfrist und Hinweis für Überweisungen an eine Fachrichtung."""
+    fachrichtung_code, fehler = _text(fachrichtung_code, "fachrichtung_code")
+    if fehler:
+        return _fehler(fehler)
+    zeile = _zeile(
+        _verbindung(conn),
+        "SELECT fachrichtung_code, pflichtfelder, befund_frist_tage, hinweis "
+        "FROM ueberweisungsregel WHERE fachrichtung_code = ?",
+        (fachrichtung_code,),
+    )
+    if zeile is None:
+        return {"gefunden": False, "fachrichtung_code": fachrichtung_code}
+    try:
+        pflichtfelder = json.loads(zeile["pflichtfelder"])
+    except (TypeError, ValueError):
+        pflichtfelder = None
+    if not isinstance(pflichtfelder, list) or not all(isinstance(f, str) for f in pflichtfelder):
+        return _fehler(
+            f"Wissensbasis fehlerhaft: pflichtfelder für {fachrichtung_code} ist keine JSON-Liste von Texten"
+        )
+    return {
+        "gefunden": True,
+        "fachrichtung_code": zeile["fachrichtung_code"],
+        "pflichtfelder": pflichtfelder,
+        "befund_frist_tage": zeile["befund_frist_tage"],
+        "hinweis": zeile["hinweis"],
+    }
