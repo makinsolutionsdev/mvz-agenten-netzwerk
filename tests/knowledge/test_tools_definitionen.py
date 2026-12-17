@@ -22,6 +22,7 @@ NAMEN = [
     "fachrichtung_suchen",
     "standort_suchen",
     "ueberweisungsregel",
+    "icd_suchen",
 ]
 
 # name → (schema-gültige Eingabe, Erwartung an das Ergebnis)
@@ -58,6 +59,20 @@ BEISPIELE: dict[str, list[tuple[dict, dict]]] = {
         ({"fachrichtung_code": "TFA"}, {"gefunden": True, "befund_frist_tage": 14}),
         ({"fachrichtung_code": "TFD"}, {"gefunden": False}),
     ],
+    "icd_suchen": [
+        (
+            {"text": "Befund unauffällig. V. a. testdiagnose b, Kontrolle in vier Wochen."},
+            {
+                "gefunden": True,
+                "treffer": [{"code": "E11.9", "bezeichnung": "Testdiagnose B"}],
+                "abgeschnitten": False,
+            },
+        ),
+        (
+            {"text": "Testdiagnosen ohne Buchstaben"},
+            {"gefunden": False, "treffer": [], "abgeschnitten": False},
+        ),
+    ],
 }
 
 # name → Eingaben, die das Schema ablehnt; `fn` muss trotzdem ein fehler-dict liefern (keine Exception).
@@ -88,10 +103,18 @@ SCHEMA_UNGUELTIG: dict[str, list[dict]] = {
         {"fachrichtung_code": ["TFA"]},
         {"fachrichtung_code": "TFA", "region": "Nord"},
     ],
+    "icd_suchen": [
+        {},
+        {"text": 5},
+        {"text": ["Testdiagnose B"]},
+        {"text": "x", "conn": None},
+        {"diagnose": "x"},
+    ],
 }
 
 
-def test_tools_enthaelt_genau_die_acht_definitionen():
+def test_tools_enthaelt_genau_die_neun_definitionen():
+    assert len(NAMEN) == 9
     assert list(TOOLS) == NAMEN
     for name, tool in TOOLS.items():
         assert isinstance(tool, Tool)

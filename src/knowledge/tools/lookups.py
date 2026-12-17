@@ -1,6 +1,6 @@
 """Exakte Lookups über der Wissensbasis (Vertrag 1.3).
 
-Grundsätze, die für alle acht Funktionen gelten:
+Grundsätze, die für alle neun Funktionen gelten (`icd_suchen` vergleicht Wörter statt Codes, siehe dort):
 - Es wird nie geraten. Unbekannter Schlüssel → `gefunden: false`, kein „ähnlicher Code“, keine
   unscharfe Suche.
 - Eingaben werden nur getrimmt (Leerraum am Rand). **Codes** (EBM, ICD, Fachrichtung, Standort) werden
@@ -25,14 +25,19 @@ Die Inhalte der Wissensbasis sind ein vereinfachter Beispielauszug, keine Origin
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
+import unicodedata
 from typing import Any
 
 MAX_CODE_LAENGE = 64
 MAX_NAME_LAENGE = 200
 MAX_LISTE = 100  # verschiedene Einträge nach dem Entfernen von Dubletten
 MAX_LISTE_ROH = 10_000  # rohe Einträge, reiner Schutz vor übergroßen Eingaben
+MAX_SUCHTEXT_LAENGE = 20_000  # Zeichen; ein Diktat oder ein Absatz passt, mehr nimmt `icd_suchen` nicht an
+MAX_SUCHTREFFER = 10
+BEZEICHNUNG_VORSATZ = "Beispiel:"  # Kennzeichnung am Anfang jeder Bezeichnung der Wissensbasis
 REGIONEN = ("Nord", "Süd", "Ost", "West", "Mitte")
 GESCHLECHTER = ("w", "m")
 
@@ -379,4 +384,87 @@ def ueberweisungsregel(fachrichtung_code: Any, conn: sqlite3.Connection | None =
         "pflichtfelder": pflichtfelder,
         "befund_frist_tage": zeile["befund_frist_tage"],
         "hinweis": zeile["hinweis"],
+    }
+
+
+# -- 9. ICD-Suche über die Bezeichnung -----------------------------------------------------
+# „V. a.“ / „V.a.“ (Verdacht auf) als eigenes Kürzel, nicht als Ende eines längeren Wortes.
+_VERDACHT = re.compile(r"(?<!\w)[Vv]\.\s*[Aa]\.")
+
+
+def _wortzeichen(zeichen: str) -> bool:
+    """Buchstabe, Ziffer oder Kombinationszeichen (zerlegter Umlaut); alles andere trennt Wörter."""
+    return zeichen.isalnum() or unicodedata.category(zeichen).startswith("M")
+
+
+def _klein(zeichen: str) -> str:
+    """Kleinbuchstabe nur für ein gewöhnliches Paar, das in beide Richtungen aufgeht (wie
+    `_gleiches_zeichen`): Das Kelvin-Zeichen bleibt, was es ist, und wird kein `k` (B06-3)."""
+    klein = zeichen.lower()
+    return klein if len(klein) == 1 and klein.upper() == zeichen else zeichen
+
+
+def _wort(roh: str) -> str:
+    """Normalisiert ein Wort: NFC (zerlegter Umlaut = zusammengesetzter Umlaut), dann Kleinschreibung.
+
+    NFC würde einzelne Verwechslungszeichen auf gewöhnliche Buchstaben abbilden (Kelvin-Zeichen → `K`,
+    Ångström-Zeichen → `Å`). Ein Wort mit einem solchen Zeichen bleibt deshalb unverändert und trifft
+    nichts (B06-3)."""
+    if all(unicodedata.normalize("NFC", z) == z for z in roh):
+        roh = unicodedata.normalize("NFC", roh)
+    return "".join(_klein(z) for z in roh)
+
+
+def _wortmenge(text: str) -> frozenset[str]:
+    """Menge der normalisierten Wörter eines Textes. Satzzeichen und Leerraum trennen Wörter."""
+    getrennt = "".join(z if _wortzeichen(z) else " " for z in text)
+    return frozenset(_wort(w) for w in getrennt.split())
+
+
+def _bezeichnung_wortmenge(bezeichnung: str) -> frozenset[str]:
+    """Wortmenge einer Bezeichnung der Wissensbasis ohne den Vorsatz „Beispiel:“."""
+    kern = bezeichnung.strip()
+    if _name_gleich(kern[: len(BEZEICHNUNG_VORSATZ)], BEZEICHNUNG_VORSATZ):
+        kern = kern[len(BEZEICHNUNG_VORSATZ) :]
+    return _wortmenge(kern)
+
+
+def icd_suchen(text: Any, conn: sqlite3.Connection | None = None) -> Ergebnis:
+    """Findet die ICD-Beispielcodes, deren Bezeichnung vollständig in einem Text steht.
+
+    Der Text darf ein Feld, ein Satz oder ein ganzes Diktat sein. Ein Eintrag trifft genau dann, wenn
+    **jedes** Wort seiner Bezeichnung als ganzes Wort im Text vorkommt (Wortmenge der Bezeichnung ist
+    Teilmenge der Wortmenge des Textes). Reihenfolge und Abstand der Wörter spielen keine Rolle,
+    zusätzliche Wörter im Text auch nicht. Keine unscharfe Suche, keine Ähnlichkeit, keine Teilwörter:
+    Fehlt ein Wort oder steht es nur als Teil eines längeren Wortes da, trifft der Eintrag nicht.
+
+    Normalisierung auf beiden Seiten: Groß-/Kleinschreibung egal (nur gewöhnliche Paare, keine
+    Unicode-Faltung, B06-3), NFC, Satzzeichen trennen Wörter. Der Vorsatz „Beispiel:“ der Bezeichnung und
+    ein „V. a.“ / „V.a.“ im Text zählen nicht.
+
+    Folgen dieser Regel, die der Aufrufer kennen muss: Ist die Wortmenge einer Bezeichnung Teilmenge
+    einer anderen, liefert ein Text mit der längeren beide Codes. Und die Wörter müssen nicht
+    nebeneinander stehen; in einem langen Text können sie aus verschiedenen Sätzen stammen. Das Tool
+    liefert Kandidaten aus dem Wortlaut, keine Diagnose.
+
+    Ausgabe: `{"gefunden", "treffer": [{"code", "bezeichnung"}], "abgeschnitten"}`; Treffer nach Code
+    sortiert, höchstens 10. Kein Treffer ist ein gültiges Ergebnis."""
+    if not isinstance(text, str):
+        return _fehler(f"text muss ein Text sein, erhalten: {type(text).__name__}")
+    if not text.strip():
+        return _fehler("text darf nicht leer sein")
+    if len(text) > MAX_SUCHTEXT_LAENGE:
+        return _fehler(f"text ist zu lang (höchstens {MAX_SUCHTEXT_LAENGE} Zeichen)")
+    woerter = _wortmenge(_VERDACHT.sub(" ", text))
+    treffer: list[dict[str, Any]] = []
+    if woerter:
+        for zeile in _zeilen(_verbindung(conn), "SELECT code, bezeichnung FROM icd"):
+            gesucht = _bezeichnung_wortmenge(zeile["bezeichnung"])
+            if gesucht and gesucht <= woerter:  # leere Wortmenge träfe sonst jeden Text
+                treffer.append({"code": zeile["code"], "bezeichnung": zeile["bezeichnung"]})
+    treffer.sort(key=lambda t: t["code"])
+    return {
+        "gefunden": bool(treffer),
+        "treffer": treffer[:MAX_SUCHTREFFER],
+        "abgeschnitten": len(treffer) > MAX_SUCHTREFFER,
     }

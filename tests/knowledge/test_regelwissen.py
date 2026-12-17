@@ -10,7 +10,8 @@ import pytest
 from src.knowledge import regeln
 from src.knowledge.regeln import BEREICHE, load
 
-# Toolnamen aus Vertrag 1.3. Im Regeltext darf in Backticks nur einer dieser Namen stehen.
+# Toolnamen aus Vertrag 1.3 (mit `icd_suchen` aus dem Nachtrag nach B13). Im Regeltext darf in Backticks
+# nur einer dieser Namen stehen.
 TOOLNAMEN = frozenset(
     {
         "ebm_lookup",
@@ -21,6 +22,7 @@ TOOLNAMEN = frozenset(
         "fachrichtung_suchen",
         "standort_suchen",
         "ueberweisungsregel",
+        "icd_suchen",
     }
 )
 
