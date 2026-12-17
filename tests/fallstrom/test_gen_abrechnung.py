@@ -1,12 +1,18 @@
-"""gen-abrechnung: Reproduzierbarkeit, Gold, Fehlerarten und unabhängige Nachrechnung des Solls."""
+"""gen-abrechnung: Reproduzierbarkeit, Gold, Fehlerarten und unabhängige Nachrechnung des Solls.
+
+Das Soll wird auf drei getrennten Wegen nachgerechnet: `pruefe_fall` (im Modul), `_nachrechnen`
+(eigene Umsetzung in diesem Test) und `_nachrechnen_mit_tools` (über die Lookup-Tools der
+Wissensbasis, die auch die Agenten der Phase 3 benutzen).
+"""
 
 from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +20,7 @@ from src.agents.fallstrom import gen_abrechnung as ga
 from src.agents.fallstrom.basis import counter_key, read_gold
 from src.agents.fallstrom.gen_abrechnung import (
     ARTEN,
-    VORLAEUFIG_WISSEN,
+    UNBEKANNTE_ZIFFERN,
     GenAbrechnung,
     Notiz,
     notiz_aus_bausteinen,
@@ -27,31 +33,19 @@ from src.agents.fallstrom.gen_abrechnung import (
 from src.core.clock import SimClock
 from src.core.limits import RateLimited
 from src.core.llm import LLMOutputError, load_prompt
+from src.knowledge.schema import connect
+from src.knowledge.tools import (
+    alter_geschlecht_pruefen,
+    ausschluss_pruefen,
+    diagnose_pruefen,
+    ebm_lookup,
+    icd_lookup,
+)
 from tests.conftest import make_ctx
 
 ANZAHL = 600
 ZEITFELDER = ("eingang_sim",)
-
-# Spalten laut docs/vertraege-phase2.md, Abschnitt 1.1
-SPALTEN = {
-    "fachrichtung": {"code", "name", "beschreibung"},
-    "standort": {"code", "name", "ort", "region"},
-    "standort_fachrichtung": {"standort_code", "fachrichtung_code"},
-    "ebm": {
-        "code",
-        "bezeichnung",
-        "fachrichtung_code",
-        "punkte",
-        "min_alter",
-        "max_alter",
-        "geschlecht",
-        "diagnose_pflicht",
-        "max_pro_quartal",
-    },
-    "ebm_ausschluss": {"code_a", "code_b", "grund"},
-    "ebm_diagnose": {"ebm_code", "icd_praefix"},
-    "icd": {"code", "bezeichnung", "kapitel", "geschlecht", "min_alter", "max_alter"},
-}
+Funde = list[tuple[str, tuple[str, ...]]]
 
 
 async def _schnelles_modell(ctx) -> None:
@@ -73,7 +67,11 @@ def _ohne_zeit(payload: dict) -> dict:
     return {key: value for key, value in payload.items() if key not in ZEITFELDER}
 
 
-def _nachrechnen(payload: dict) -> list[tuple[str, tuple[str, ...]]]:
+def _sortiert(funde: Funde) -> Funde:
+    return sorted(funde, key=lambda fund: (ARTEN.index(fund[0]), fund[1]))
+
+
+def _nachrechnen(payload: dict) -> Funde:
     """Zweite, eigene Umsetzung der Regeln im Test, bewusst anders geschrieben als `pruefe_fall`:
     Zeile für Zeile über die Tabellen, Alter aus dem Geburtsjahr."""
     w = wissen()
@@ -93,15 +91,11 @@ def _nachrechnen(payload: dict) -> list[tuple[str, tuple[str, ...]]]:
         regel = w.ebm[ziffer]
         gesamt = sum(z["anzahl"] for z in zeilen)
         tage = [z["datum"] for z in zeilen]
-        if (regel["max_pro_quartal"] is not None and gesamt > regel["max_pro_quartal"]) or len(tage) != len(
-            set(tage)
-        ):
+        ueber_grenze = regel["max_pro_quartal"] is not None and gesamt > regel["max_pro_quartal"]
+        if ueber_grenze or len(tage) != len(set(tage)):
             funde.append(("doppelabrechnung", (ziffer,)))
-        if (
-            not (regel["min_alter"] or 0)
-            <= alter
-            <= (regel["max_alter"] if regel["max_alter"] is not None else 200)
-        ):
+        obergrenze = regel["max_alter"] if regel["max_alter"] is not None else 200
+        if not (regel["min_alter"] or 0) <= alter <= obergrenze:
             funde.append(("alter", (ziffer,)))
         if regel["geschlecht"] and regel["geschlecht"] != payload["geschlecht"]:
             funde.append(("geschlecht", (ziffer,)))
@@ -109,42 +103,101 @@ def _nachrechnen(payload: dict) -> list[tuple[str, tuple[str, ...]]]:
             praefixe = w.praefixe.get(ziffer, ())
             if not [d for d in payload["diagnosen"] if d.startswith(tuple(praefixe))]:
                 funde.append(("diagnose_fehlt", (ziffer,)))
-    return sorted(funde, key=lambda fund: (ARTEN.index(fund[0]), fund[1]))
+    return _sortiert(funde)
 
 
-def _soll_als_funde(soll: dict) -> list[tuple[str, tuple[str, ...]]]:
+def _nachrechnen_mit_tools(payload: dict) -> Funde:
+    """Dritter Weg: nur über die Lookup-Tools (Vertrag 1.3), ohne `wissen()`.
+    Ausschluss je Behandlungstag, Alter/Geschlecht und Diagnosepflicht je Ziffer, unbekannte Ziffer
+    und Mengengrenze über `ebm_lookup`. Die Tools trennen Alter und Geschlecht nur im Text der
+    Gründe; daran wird die Fehlerart abgelesen."""
+    funde: set[tuple[str, tuple[str, ...]]] = set()
+    je_tag: dict[str, list[str]] = defaultdict(list)
+    for zeile in payload["leistungen"]:
+        je_tag[zeile["datum"]].append(zeile["ziffer"])
+    for ziffern in je_tag.values():
+        ergebnis = ausschluss_pruefen(ziffern)
+        assert "fehler" not in ergebnis, ergebnis
+        for konflikt in ergebnis["konflikte"]:
+            funde.add(("ausschluss", (konflikt["code_a"], konflikt["code_b"])))
+    for ziffer in sorted({zeile["ziffer"] for zeile in payload["leistungen"]}):
+        regel = ebm_lookup(ziffer)
+        if not regel["gefunden"]:
+            funde.add(("unbekannte_ziffer", (ziffer,)))
+            continue
+        gesamt = sum(z["anzahl"] for z in payload["leistungen"] if z["ziffer"] == ziffer)
+        zweimal_am_tag = any(ziffern.count(ziffer) > 1 for ziffern in je_tag.values())
+        if (regel["max_pro_quartal"] is not None and gesamt > regel["max_pro_quartal"]) or zweimal_am_tag:
+            funde.add(("doppelabrechnung", (ziffer,)))
+        person = alter_geschlecht_pruefen(ziffer, payload["alter"], payload["geschlecht"])
+        assert person["gefunden"] and person["art"] == "ebm", person
+        assert person["zulaessig"] == (not person["gruende"])
+        for grund in person["gruende"]:
+            assert grund.startswith(("Alter ", "Geschlecht ")), grund
+            funde.add(("alter" if grund.startswith("Alter ") else "geschlecht", (ziffer,)))
+        diagnose = diagnose_pruefen(ziffer, payload["diagnosen"])
+        assert diagnose["gefunden"] and diagnose["unbekannt"] == [], diagnose
+        if diagnose["pflicht"] and not diagnose["erfuellt"]:
+            funde.add(("diagnose_fehlt", (ziffer,)))
+    return _sortiert(list(funde))
+
+
+def _soll_als_funde(soll: dict) -> Funde:
     return [(eintrag["art"], tuple(eintrag["ziffern"])) for eintrag in soll["fehler"]]
 
 
-# -- Arbeitsdaten ----------------------------------------------------------------------------
-def test_vorlaeufiges_wissen_hat_vertragsspalten_und_ist_als_beispiel_erkennbar():
-    assert set(VORLAEUFIG_WISSEN) == set(SPALTEN)
-    for tabelle, spalten in SPALTEN.items():
-        for zeile in VORLAEUFIG_WISSEN[tabelle]:
-            assert set(zeile) == spalten, tabelle
-    ebm = {zeile["code"] for zeile in VORLAEUFIG_WISSEN["ebm"]}
-    fach = {zeile["code"] for zeile in VORLAEUFIG_WISSEN["fachrichtung"]}
-    for zeile in VORLAEUFIG_WISSEN["ebm"]:
-        assert re.fullmatch(r"\d{5}", zeile["code"])
-        assert zeile["bezeichnung"].startswith("Beispiel:")
-        assert zeile["fachrichtung_code"] is None or zeile["fachrichtung_code"] in fach
-        assert zeile["geschlecht"] in (None, "w", "m")
-    for zeile in VORLAEUFIG_WISSEN["icd"]:
-        assert zeile["bezeichnung"].startswith("Beispiel:")
-    for zeile in VORLAEUFIG_WISSEN["ebm_ausschluss"]:
-        assert zeile["code_a"] < zeile["code_b"] and {zeile["code_a"], zeile["code_b"]} <= ebm
-    pflicht = {zeile["code"] for zeile in VORLAEUFIG_WISSEN["ebm"] if zeile["diagnose_pflicht"]}
-    assert pflicht == {zeile["ebm_code"] for zeile in VORLAEUFIG_WISSEN["ebm_diagnose"]}
-    icd = [zeile["code"] for zeile in VORLAEUFIG_WISSEN["icd"]]
-    for zeile in VORLAEUFIG_WISSEN["ebm_diagnose"]:
-        assert any(code.startswith(zeile["icd_praefix"]) for code in icd)
+# -- Regeldaten ------------------------------------------------------------------------------
+def test_wissen_stammt_vollstaendig_aus_der_wissensbasis():
+    conn, w = connect(), wissen()
+
+    def zeilen(sql: str) -> list[dict]:
+        return [dict(zeile) for zeile in conn.execute(sql)]
+
+    assert w.ebm == {z["code"]: z for z in zeilen("SELECT * FROM ebm")}
+    assert w.icd == {z["code"]: z for z in zeilen("SELECT * FROM icd")}
+    assert w.fachrichtung == {z["code"]: z for z in zeilen("SELECT * FROM fachrichtung")}
+    assert w.standort == {z["code"]: z for z in zeilen("SELECT * FROM standort")}
+    assert w.ausschluss == {(z["code_a"], z["code_b"]) for z in zeilen("SELECT * FROM ebm_ausschluss")}
+    praefixe = defaultdict(set)
+    for zeile in zeilen("SELECT * FROM ebm_diagnose"):
+        praefixe[zeile["ebm_code"]].add(zeile["icd_praefix"])
+    assert {code: set(werte) for code, werte in w.praefixe.items()} == dict(praefixe)
+    je_fach = defaultdict(set)
+    for zeile in zeilen("SELECT * FROM standort_fachrichtung"):
+        je_fach[zeile["fachrichtung_code"]].add(zeile["standort_code"])
+    assert {code: set(werte) for code, werte in w.standorte_je_fach.items()} == dict(je_fach)
+    # sortiert gelesen: Die Zufallsfolge hängt nicht an der Reihenfolge der Quelldateien.
+    for tabelle in (w.ebm, w.icd, w.fachrichtung, w.standort):
+        assert list(tabelle) == sorted(tabelle)
+    assert wissen() is w  # einmal je Prozess
 
 
-def test_generator_greift_nur_ueber_wissen_auf_die_arbeitsdaten_zu():
-    quelle = open(ga.__file__, encoding="utf-8").read()
-    assert quelle.count("VORLAEUFIG_WISSEN") == quelle.count("VORLAEUFIG_WISSEN:") + 3
-    # eine Definition, eine Nutzung in wissen(), zwei Erwähnungen in Kommentar und Docstring
-    assert "return wissen_aus_tabellen(VORLAEUFIG_WISSEN)" in quelle
+def test_modul_enthaelt_keine_eigenen_regeldaten():
+    quelle = Path(ga.__file__).read_text(encoding="utf-8")
+    assert "VORLAEUFIG" not in quelle
+    w = wissen()
+    for code in list(w.ebm) + list(w.icd):  # kein Code der Wissensbasis steht als Zeichenkette im Modul
+        assert f'"{code}"' not in quelle, code
+
+
+def test_absichtlich_unbekannte_ziffern_stehen_nicht_in_der_wissensbasis():
+    assert len(set(UNBEKANNTE_ZIFFERN)) == len(UNBEKANNTE_ZIFFERN) >= 10
+    for code in UNBEKANNTE_ZIFFERN:
+        assert re.fullmatch(r"\d{5}", code)
+        assert code not in wissen().ebm
+        assert ebm_lookup(code) == {"gefunden": False, "code": code}
+        assert ausschluss_pruefen([code]) == {"konflikte": [], "unbekannt": [code]}
+
+
+def test_praefixregel_ist_im_datenbestand_eindeutig():
+    """`pruefe_fall` vergleicht wie der Vertrag: Code beginnt mit Präfix. Eine strengere Lesart
+    (gleich dem Präfix oder Präfix plus Punkt) käme im heutigen Datenbestand zum selben Ergebnis."""
+    w = wissen()
+    for praefixe in w.praefixe.values():
+        for praefix in praefixe:
+            for code in w.icd:
+                streng = code == praefix or code.startswith(praefix + ".")
+                assert code.startswith(praefix) == streng, (praefix, code)
 
 
 # -- Prüffunktion an Handbeispielen (ohne Generator) ---------------------------------------------
@@ -159,50 +212,55 @@ def _fall(leistungen, diagnosen=(), alter=50, geschlecht="m"):
     }
 
 
-@pytest.mark.parametrize(
-    ("fall", "erwartet"),
-    [
-        (_fall([("90001", "2026-01-05", 1), ("90002", "2026-01-05", 1)]), []),
-        (
-            _fall([("90002", "2026-01-05", 1), ("90003", "2026-01-05", 1)]),
-            [("ausschluss", ("90002", "90003"))],
-        ),
-        (_fall([("90002", "2026-01-05", 1), ("90003", "2026-01-06", 1)]), []),
-        (_fall([("90001", "2026-01-05", 2)]), [("doppelabrechnung", ("90001",))]),
-        (
-            _fall([("90001", "2026-01-05", 1), ("90001", "2026-02-05", 1)]),
-            [("doppelabrechnung", ("90001",))],
-        ),
-        (
-            _fall([("90002", "2026-01-05", 1), ("90002", "2026-01-05", 1)]),
-            [("doppelabrechnung", ("90002",))],
-        ),
-        (_fall([("90002", "2026-01-05", 1), ("90002", "2026-01-06", 2)]), []),
-        (_fall([("90010", "2026-01-05", 1)], alter=17), []),
-        (_fall([("90010", "2026-01-05", 1)], alter=18), [("alter", ("90010",))]),
-        (_fall([("90011", "2026-01-05", 1)], alter=35), []),
-        (_fall([("90011", "2026-01-05", 1)], alter=34), [("alter", ("90011",))]),
-        (_fall([("90401", "2026-01-05", 1)], geschlecht="w"), []),
-        (_fall([("90401", "2026-01-05", 1)], geschlecht="m"), [("geschlecht", ("90401",))]),
-        (_fall([("90102", "2026-01-05", 1)], diagnosen=["I10.9"]), []),
-        (_fall([("90102", "2026-01-05", 1)], diagnosen=["J45.9"]), [("diagnose_fehlt", ("90102",))]),
-        (_fall([("90102", "2026-01-05", 1)]), [("diagnose_fehlt", ("90102",))]),
-        (_fall([("99123", "2026-01-05", 3)]), [("unbekannte_ziffer", ("99123",))]),
-        (
-            _fall([("90501", "2026-01-05", 1), ("90502", "2026-01-05", 1)], geschlecht="w", alter=30),
-            [
-                ("ausschluss", ("90501", "90502")),
-                ("alter", ("90501",)),
-                ("geschlecht", ("90501",)),
-                ("geschlecht", ("90502",)),
-                ("diagnose_fehlt", ("90502",)),
-            ],
-        ),
-    ],
-)
+HANDBEISPIELE = [
+    (_fall([("90010", "2026-01-05", 1), ("90020", "2026-01-05", 1)]), []),
+    # Ausschluss je Behandlungstag
+    (_fall([("90010", "2026-01-05", 1), ("90011", "2026-01-05", 1)]), [("ausschluss", ("90010", "90011"))]),
+    (_fall([("90010", "2026-01-05", 1), ("90011", "2026-01-06", 1)]), []),
+    # Doppelabrechnung: über max_pro_quartal oder zweimal am selben Tag
+    (_fall([("90020", "2026-01-05", 2)]), [("doppelabrechnung", ("90020",))]),
+    (_fall([("90020", "2026-01-05", 1), ("90020", "2026-02-05", 1)]), [("doppelabrechnung", ("90020",))]),
+    (_fall([("90010", "2026-01-05", 1), ("90010", "2026-01-05", 1)]), [("doppelabrechnung", ("90010",))]),
+    (_fall([("90011", "2026-01-05", 1), ("90011", "2026-01-06", 1)]), []),
+    (_fall([("90011", "2026-01-05", 1), ("90011", "2026-01-06", 2)]), [("doppelabrechnung", ("90011",))]),
+    (_fall([("90010", "2026-01-05", 5), ("90010", "2026-01-06", 1)]), []),  # ohne Mengengrenze
+    # Alter, Grenzen einschließlich
+    (_fall([("90100", "2026-01-05", 1)], alter=17), []),
+    (_fall([("90100", "2026-01-05", 1)], alter=18), [("alter", ("90100",))]),
+    (_fall([("90120", "2026-01-05", 1)], alter=35), []),
+    (_fall([("90120", "2026-01-05", 1)], alter=34), [("alter", ("90120",))]),
+    # Geschlecht
+    (_fall([("96000", "2026-01-05", 1)], geschlecht="w"), []),
+    (_fall([("96000", "2026-01-05", 1)], geschlecht="m"), [("geschlecht", ("96000",))]),
+    # Diagnosepflicht
+    (_fall([("91011", "2026-01-05", 1)], diagnosen=["I25.9"]), []),
+    (_fall([("91011", "2026-01-05", 1)], diagnosen=["J45.9"]), [("diagnose_fehlt", ("91011",))]),
+    (_fall([("91011", "2026-01-05", 1)]), [("diagnose_fehlt", ("91011",))]),
+    # unbekannte Ziffer: nur als unbekannt gemeldet
+    (_fall([("99001", "2026-01-05", 3)]), [("unbekannte_ziffer", ("99001",))]),
+    (
+        _fall([("99001", "2026-01-05", 1), ("99001", "2026-01-05", 1)]),
+        [("unbekannte_ziffer", ("99001",))],
+    ),
+    # mehrere Regeln zugleich
+    (
+        _fall([("97010", "2026-01-05", 1), ("97020", "2026-01-05", 1)], geschlecht="w", alter=30),
+        [
+            ("ausschluss", ("97010", "97020")),
+            ("alter", ("97010",)),
+            ("geschlecht", ("97010",)),
+            ("geschlecht", ("97020",)),
+            ("diagnose_fehlt", ("97020",)),
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(("fall", "erwartet"), HANDBEISPIELE)
 def test_pruefe_fall_an_handbeispielen(fall, erwartet):
     assert [(f["art"], tuple(f["ziffern"])) for f in pruefe_fall(fall)] == erwartet
     assert _nachrechnen(fall) == erwartet
+    assert _nachrechnen_mit_tools(fall) == erwartet  # die Tools urteilen gleich
 
 
 # -- Reproduzierbarkeit, Neustart, Gold ------------------------------------------------------------
@@ -264,6 +322,7 @@ async def test_gold_ist_lesbar_und_vollstaendig(ctx, gen, settings):
         assert zeile["marker"] == erwartete_marker
         payload = ctx.store.get_case(cid)["payload"]
         assert _nachrechnen(payload) == _soll_als_funde(soll)  # Gold passt zum gespeicherten Fall
+        assert _nachrechnen_mit_tools(payload) == _soll_als_funde(soll)
 
 
 # -- 600 Fälle über build ----------------------------------------------------------------------
@@ -297,15 +356,47 @@ async def test_600_faelle_fehlerarten_anteile_und_soll(gen):
             erster, zweiter = entwurf.soll["fehler"]
             assert erster["art"] != zweiter["art"]
             assert not set(erster["ziffern"]) & set(zweiter["ziffern"])
+    # dieselbe Auszählung wie `python -m src.agents.fallstrom.gen_abrechnung 600`
+    zaehlung = ga.verteilung(ANZAHL, gen.ctx.clock.quarter())
+    assert zaehlung["je_art"] == {art: arten[art] for art in ARTEN}
+    assert (zaehlung["fehlerfrei"], zaehlung["ein_fehler"], zaehlung["zwei_fehler"]) == (
+        je_anzahl[0],
+        je_anzahl[1],
+        je_anzahl[2],
+    )
+
+
+async def test_600_faelle_lookup_tools_finden_genau_die_markierten_fehler(gen):
+    """Unabhängiger Nachweis über die Lookup-Tools: je Fall genau die Fehler des Solls. Zusätzlich
+    gilt für jeden Fall, auch für fehlerhafte: Jede bekannte Ziffer gehört zur Fachrichtung des
+    Falls oder ist fachübergreifend, jede Diagnose ist bekannt und passt zu Alter und Geschlecht."""
+    abweichungen = []
+    for index, entwurf in enumerate(await _baue_viele(gen), start=1):
+        payload = entwurf.payload
+        mit_tools = _nachrechnen_mit_tools(payload)
+        assert mit_tools == _soll_als_funde(entwurf.soll), index
+        eigene = [(f["art"], tuple(f["ziffern"])) for f in pruefe_fall(payload)]
+        if mit_tools != eigene:  # Tools und Prüffunktion urteilen verschieden: Befund, nicht angleichen
+            abweichungen.append((index, mit_tools, eigene))
+        for ziffer in {zeile["ziffer"] for zeile in payload["leistungen"]}:
+            regel = ebm_lookup(ziffer)
+            if regel["gefunden"]:
+                assert regel["fachrichtung_code"] in (None, payload["fachrichtung_code"]), (index, ziffer)
+        for code in payload["diagnosen"]:
+            assert icd_lookup(code)["gefunden"], (index, code)
+            person = alter_geschlecht_pruefen(code, payload["alter"], payload["geschlecht"])
+            assert person["art"] == "icd" and person["zulaessig"], (index, code, person)
+    assert abweichungen == []
 
 
 async def test_600_faelle_schon_der_erste_entwurf_stimmt(gen):
-    """Das Sicherheitsnetz in `erzeuge_fakten` (verwerfen und neu würfeln) greift mit den
-    vorläufigen Daten nie: Der erste Entwurf je Nummer besteht die Nachrechnung."""
+    """Das Sicherheitsnetz in `erzeuge_fakten` (verwerfen und neu würfeln) greift mit dem heutigen
+    Stand der Wissensbasis nie: Der erste Entwurf je Nummer besteht die Nachrechnung."""
     quartal = gen.ctx.clock.quarter()
     for index in range(1, ANZAHL + 1):
         fakten = ga._baue(gen.rng_for(index), quartal, wissen())
         assert _nachrechnen(fakten.payload) == _soll_als_funde(fakten.soll), index
+        assert _nachrechnen_mit_tools(fakten.payload) == _soll_als_funde(fakten.soll), index
         gebaut = ga.erzeuge_fakten(gen.rng_for(index), quartal)
         assert gebaut.payload == fakten.payload and gebaut.soll == fakten.soll
 
@@ -317,6 +408,20 @@ async def test_600_faelle_felder_quartal_und_synthetik(gen):
     pseudonyme = set()
     for index, entwurf in enumerate(await _baue_viele(gen), start=1):
         p = entwurf.payload
+        assert set(p) == {
+            "synthetisch",
+            "pseudonym",
+            "geburtsjahr",
+            "geschlecht",
+            "alter",
+            "quartal",
+            "fachrichtung_code",
+            "standort_code",
+            "leistungen",
+            "diagnosen",
+            "freitext",
+            "eingang_sim",
+        }
         assert p["synthetisch"] is True
         assert re.fullmatch(r"SYN-P-ABR-\d{6}", p["pseudonym"])
         pseudonyme.add(p["pseudonym"])
@@ -334,16 +439,20 @@ async def test_600_faelle_felder_quartal_und_synthetik(gen):
         unbekannt = {
             z for f in entwurf.soll["fehler"] if f["art"] == "unbekannte_ziffer" for z in f["ziffern"]
         }
-        assert {zeile["ziffer"] for zeile in p["leistungen"]} - unbekannt <= set(w.ebm), index
+        assert unbekannt <= set(UNBEKANNTE_ZIFFERN)
+        bekannte = {zeile["ziffer"] for zeile in p["leistungen"]} - unbekannt
+        assert bekannte <= set(w.ebm), index
+        for ziffer in bekannte:  # Fachrichtung des Falls oder fachübergreifend, auch bei Fehlern
+            assert w.ebm[ziffer]["fachrichtung_code"] in (None, p["fachrichtung_code"]), (index, ziffer)
         for code in p["diagnosen"]:  # nur bekannte Diagnosen, die zur Person passen
             zeile = w.icd[code]
             assert zeile["geschlecht"] in (None, p["geschlecht"]), index
             assert (zeile["min_alter"] or 0) <= p["alter"], index
+            assert zeile["max_alter"] is None or p["alter"] <= zeile["max_alter"], index
         # Das Soll steht nicht im Fall, auch nicht im Freitext.
-        assert not {"soll", "fehler", "marker", "korrekt_abrechenbar"} & set(p)
-        assert notiz_geeignet(p["dokumentation"], p), index
+        assert notiz_geeignet(p["freitext"], p), index
         assert "freitext:ersatz" not in entwurf.marker
-        if not entwurf.soll["fehler"]:  # fehlerfrei: kein Ausschlusspaar, auch nicht an getrennten Tagen
+        if not entwurf.soll["fehler"]:  # der Generator setzt ein Ausschlusspaar nur als Fehler ein
             ziffern = {zeile["ziffer"] for zeile in p["leistungen"]}
             assert not [paar for paar in w.ausschluss if set(paar) <= ziffern], index
     assert len(pseudonyme) == ANZAHL
@@ -360,6 +469,7 @@ async def test_quartal_und_leistungsdaten_folgen_der_simulierten_uhr(settings, r
             assert entwurf.payload["quartal"] == entwurf.soll["quartal"] == "2027-Q4"
             assert all("2027-10-01" <= z["datum"] <= "2027-12-31" for z in entwurf.payload["leistungen"])
             assert _nachrechnen(entwurf.payload) == _soll_als_funde(entwurf.soll)
+            assert _nachrechnen_mit_tools(entwurf.payload) == _soll_als_funde(entwurf.soll)
     finally:
         ctx.store.close()
 
@@ -390,7 +500,7 @@ async def test_modell_bekommt_fakten_als_datenblock_und_kein_soll(gen, monkeypat
         assert not {"fehler", "soll", "marker", "korrekt_abrechenbar", "pseudonym"} & set(daten)
         for zeile in entwurf.payload["leistungen"]:  # Fallinhalt steht nur im Datenblock
             assert zeile["ziffer"] not in kw["system"] and zeile["ziffer"] not in kw["instruction"]
-        assert entwurf.payload["dokumentation"] == notiz_aus_bausteinen(daten)
+        assert entwurf.payload["freitext"] == notiz_aus_bausteinen(daten)
     protokoll = gen.ctx.store.query("SELECT agent, mode, status, case_id FROM llm_calls")
     assert len(protokoll) == 30 and {(r["agent"], r["mode"], r["status"]) for r in protokoll} == {
         ("gen-abrechnung", "mock", "ok")
@@ -401,10 +511,11 @@ async def test_modell_bekommt_fakten_als_datenblock_und_kein_soll(gen, monkeypat
     "text",
     [
         "Die Ziffer wurde falsch abgerechnet, bitte korrigieren und erneut einreichen.",
-        "Behandlungsfall mit Leistung 90001. Die Abrechnung enthält einen Fehler bei der Ziffer.",
-        "Behandlungsfall dokumentiert, zusätzlich wurde die Ziffer 91234 am selben Tag erbracht.",
+        "Behandlungsfall mit Leistung 90010. Die Abrechnung enthält einen Fehler bei der Ziffer.",
+        "Behandlungsfall dokumentiert, zusätzlich wurde die Ziffer 91010 am selben Tag erbracht.",
         "Behandlungsfall dokumentiert. Diagnose E11.9 wurde ergänzend in der Akte festgehalten.",
         "Behandlungsfall dokumentiert. Bekannt ist außerdem Asthma seit der Kindheit laut Akte.",
+        "Behandlungsfall dokumentiert. Nebenbefundlich besteht eine Akne, gewöhnliche Form, laut Akte.",
         "Frau Beispiel stellte sich im Quartal mehrfach zur Kontrolle in der Praxis vor.",
         "Die Leistung ist für dieses Alter unzulässig und wurde trotzdem doppelt erfasst.",
         "Zu kurz.",
@@ -412,8 +523,9 @@ async def test_modell_bekommt_fakten_als_datenblock_und_kein_soll(gen, monkeypat
     ],
 )
 def test_ungeeignete_notiz_wird_erkannt(text):
-    fall = _fall([("90001", "2026-01-05", 1)], diagnosen=["I10.9"])
-    assert notiz_geeignet("Behandlungsfall im Quartal dokumentiert, Ziffer 90001, Diagnose I10.9.", fall)
+    fall = _fall([("90010", "2026-01-05", 1)], diagnosen=["I10.9"])
+    assert notiz_geeignet("Behandlungsfall im Quartal dokumentiert, Ziffer 90010, Diagnose I10.9.", fall)
+    assert notiz_geeignet("Patient mit Bluthochdruck ohne nähere Angabe, Kontakt am 2026-01-05, 90010.", fall)
     assert not notiz_geeignet(text, fall)
 
 
@@ -432,8 +544,8 @@ async def test_ungeeigneter_freitext_wird_ersetzt_und_markiert(gen, monkeypatch,
         entwurf = await gen.build(index, gen.rng_for(index))
         assert entwurf.marker == [*erwartet.marker, "freitext:ersatz"]
         assert entwurf.soll == erwartet.soll  # das Soll hängt nicht am Modell
-        assert entwurf.payload["dokumentation"] == erwartet.payload["dokumentation"]  # Bausteintext
-        assert notiz_geeignet(entwurf.payload["dokumentation"], entwurf.payload)
+        assert entwurf.payload["freitext"] == erwartet.payload["freitext"]  # Bausteintext
+        assert notiz_geeignet(entwurf.payload["freitext"], entwurf.payload)
 
 
 async def test_geeigneter_modelltext_wird_uebernommen(gen, monkeypatch):
@@ -442,7 +554,7 @@ async def test_geeigneter_modelltext_wird_uebernommen(gen, monkeypatch):
 
     monkeypatch.setattr(gen.ctx.llm, "call", modell)
     entwurf = await gen.build(1, gen.rng_for(1))
-    assert entwurf.payload["dokumentation"] == (
+    assert entwurf.payload["freitext"] == (
         "Die Patientin kam im Quartal zur Behandlung. Die Leistungen sind erfasst."
     )
     assert "freitext:ersatz" not in entwurf.marker
