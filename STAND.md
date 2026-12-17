@@ -6,9 +6,21 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **2 – Breite, abgeschlossen bis auf die Nachprüfung der Nacharbeit. Alle vier Stränge gebaut, geprüft (B06, B09, B13, B16) und zusammengeführt; Phase 3 wartet auf die Freigabe des Auftraggebers** (2026-12-17)
+Aktuelle Phase: **2 – Breite, Nachprüfung der Nacharbeit läuft (freigegeben 2026-12-17). Danach Phase 3 (freigegeben mit derselben Anweisung, E18). Vor Beginn von Phase 4 dem Auftraggeber Bescheid geben** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
+
+**Anweisung des Auftraggebers nach dem Bericht zu Phase 2 (2026-12-17), wörtlich:** „Ja und gib mir Bescheid wenn Phase 4 beginnt.“
+Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfung der Nacharbeit durch die vier Prüfer laufen soll.
+- Reihenfolge: (1) Nachprüfung der Nacharbeit aller vier Stränge durch unabhängige Prüfer, Befunde beheben, Suite beidseitig.
+  (2) Phase 3 nach `docs/zerlegungsplan.md` (T40–T51). (3) Sobald Phase 4 beginnt: dem Auftraggeber Bescheid geben.
+- Lesart des Leads (E18): Die Anweisung gibt Phase 3 frei, ohne dass der Plan noch einmal gezeigt wird. Für Phase 4 ist
+  nur „Bescheid geben“ verlangt; der Lead schickt die Meldung zusammen mit dem Bericht zu Phase 3.
+- Der Auftraggeber leert den Gesprächsverlauf zwischendurch. Dieser Abschnitt ist deshalb die einzige Übergabe: Wer neu
+  einsteigt, liest hier, was läuft, und sieht unter `docs/pruefung/phase2/<prüfer>/nachpruefung.md` nach, welche
+  Nachprüfung schon einen Bericht hat. Fehlt ein Bericht, wird diese Nachprüfung neu gestartet.
+- Nachprüfung, Stand: gestartet 2026-12-17 mit vier neuen Prüfern (NP-Wissen, NP-Betrieb, NP-Fallstrom, NP-Dashboard),
+  Ausgangsstand `2d4c00f`. Ergebnisse stehen in den Blöcken T23, T26, T30, T33, sobald sie da sind.
 
 **Endstand Phase 2 (2026-12-17):**
 - `make test` → `837 passed, 2 skipped`, ruff sauber · `make test-int` → `837 passed, 1 skipped, 1 xfailed` (xfail = B02-N6).
@@ -1165,7 +1177,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     Verschwinden der Störungszeilen. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
 
 ### T33 Prüfung Dashboard
-- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14/B15 läuft
+- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14 und B15 zusammengeführt (`93a1157`, `d967f0b`); die Tabelle unten zeigt noch den Stand der Aufträge, die Nachprüfung trägt den tatsächlichen Stand ein
 - Bericht, Skripte und 27 Bildschirmfotos: `docs/pruefung/phase2/b16/`. Geprüft gegen das laufende Netz (Mock, `CASES_PER_HOUR=3600`), Stand `c430c6f`.
 - Gehalten hat: Oberfläche gegen echte API ohne Feldabweichung, ohne JS-Ausnahme; 14 Zahlenvergleiche Anzeige ↔ API ↔ Quelle (SQLite/Redis) ohne Abweichung; kein schreibender Endpunkt (alle Schreibmethoden 405; 6468 Anfragen in 60 s ließen Redis und SQLite unverändert); Injektions- und XSS-Proben ohne Wirkung; API übersteht Redis-Ausfall (503 statt Absturz) und erholt sich.
 - **Ungeprüft** (laut B16): andere Browser, Bildschirmleser, große Datenmengen (gemessen bis rund 700 Fälle), Dead Letter und Freigaben mit Daten aus dem echten Netz, mehr als ein Replikat.
@@ -1298,6 +1310,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 | E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, Prüfung durch B13 |
 | E17 | 2026-12-17 | Das Soll für ICD-Codes bleibt, obwohl sie im Fall teils nur als Bezeichnung stehen; in Phase 3 kommt ein neuntes Lookup-Tool `icd_suchen(text)` | Befund B13-1: Ohne Suche nach Bezeichnung kann ein Agent nur raten. Das Soll zu kürzen hieße, die eigentliche Aufgabe (Kodieren aus dem Diktat) aus der Messung zu nehmen | entschieden, Umsetzung in T43 |
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
+| E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | Nachprüfung läuft |
 
 ## Annahmen
 
