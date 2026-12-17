@@ -59,8 +59,12 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   9 Überweisungen in Rückfrage, 17 warten nach dem Mock-Versand auf den Befund. Aus dem früheren Lauf sind 29
   Überweisungen nach Befundrücklauf abgeschlossen (damit erstmals live gesehen); 33 alte Abrechnungen wurden eskaliert,
   weil das Playbook auf Version 2 wechselte (Verhalten der Engine bei geändertem Playbook). Nicht live gesehen: Fristenwächter.
-  **Als Nächstes: Phase 4** (Kritiker, Orchestrator, Eval, Chaos, README) nach `docs/zerlegungsplan.md`; der Auftraggeber
-  ist mit dem Bericht zu Phase 3 zu benachrichtigen. Offen für Phase 4: einheitliche Injection-Erkennung und Form von
+  **Als Nächstes: Phase 4** (Kritiker, Orchestrator, Eval, Chaos, README) nach `docs/zerlegungsplan.md`. Der Bericht zu
+  Phase 3 mit der Meldung „Phase 4 beginnt“ ist am 2026-12-17 an den Auftraggeber gegangen. Auf die Frage des Leads, ob
+  Phase 4 nach dem Leeren des Verlaufs mit diesem Umfang starten soll, antwortete er wörtlich: „Ja kann ich leeren? Hast
+  du alles gespeichert?“ Lesart des Leads (E20): Phase 4 ist freigegeben; unabhängige Nachprüfung der Nacharbeit und
+  Live-Stichprobe mit echtem Modell nur, wenn der Auftraggeber sie ausdrücklich vorzieht. Wer neu einsteigt, fragt im
+  Zweifel einmal nach und beginnt dann mit dem Plan für Phase 4. Offen für Phase 4: einheitliche Injection-Erkennung und Form von
   `belege`/`verworfen` (B28-4, B28-5; `muster.py` kennt die fünf Merkmale aus B33 nicht), `alter_geschlecht_pruefen` in
   `brief-icd-vorschlag` (B28-6), Sättigung (L3-1), Eingang für die Antwort auf eine Rückfrage, `on_fail` für
   `ds-policy-pruefer`, Abrechnung liest strukturierte Felder nur über geprüfte Kennungen (kein `felder_geschwaerzt` nötig),
