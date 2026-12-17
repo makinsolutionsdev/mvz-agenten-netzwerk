@@ -158,3 +158,29 @@ Zahl der Schritte einer Überweisung, `ohne_playbook`), ändert niemand; sie wer
 
 Fertig heißt: `make test` und `make test-int` grün (bis auf gemeldete fremde Tests), eigener Block in
 `STAND.md` aktualisiert (nur der eigene), ein Commit im eigenen Worktree, kein Push.
+
+## 5. Nachtrag nach dem Zusammenführen (Lead, 2026-12-17)
+
+Antworten auf die Wünsche der Bau-Agenten. Maßgeblich für die Prüfer B25–B28.
+
+- **Zusatzfelder sind zulässig.** Über die Tabellen in Abschnitt 3 hinaus darf jeder Fachagent liefern:
+  `injection_verdacht: bool`, `belege: [{aussage, quelle}]`, `verworfen: [{wert, grund}]`, `nicht_pruefbar`,
+  `geprueft`, `begruendung` sowie die in den STAND-Blöcken T40–T47 genannten Felder. Pflicht bleiben die Felder der Tabellen.
+  Eine einheitliche Form von `belege`/`verworfen` über alle Agenten ist nicht nachgezogen (Prüfpunkt für T51).
+- **Injection ändert das Ergebnis nicht und eskaliert nicht von selbst.** Der Verdacht wird gemeldet
+  (`injection_verdacht`), die fachliche Auswertung läuft auf dem übrigen Inhalt weiter. Der Regeltext Datenschutz,
+  der bei einem Aushebelungsversuch die Eskalation verlangt, ist damit strenger als der Bau; das steht als offener
+  Punkt in STAND (Kritiker in Phase 4 können darauf eskalieren).
+- **Überweisung:** Playbook-Version 2 mit `ds-policy-pruefer` unmittelbar vor dem Versand ist bestätigt. Die Frist
+  auf den Befund ist fest 14 Tage aus dem Playbook; die Frist je Fachrichtung aus `ueberweisungsregel` wird vom
+  Fristenwächter nur gemeldet (Grenze). `ueb-facharzt-matcher` ohne `on_fail`: Standardbehandlung der Engine (Eskalation).
+- **Arztbrief:** Der Vergleich der Medikation im Entwurf mit dem Diktat liegt in `brief-plausi`, weil
+  `brief-medikation-abgleich` vor dem Entwurf läuft. Blockierende Hinweise nach B21-A1.
+- **Abrechnung:** Quartalsabschluss mit `versatz_quartale = 1` (fällig, wenn das Folgequartal zu Ende ist).
+  Fehlt das Ergebnis eines Prüfers, bleibt `korrekt_abrechenbar` leer.
+- **Eingang:** Dringlichkeit wird im Mock auch aus kurzfristigen Zeitangaben gelesen, weil die dringenden
+  Generator-Fälle die Eile nicht wörtlich benennen; das widerspricht dem Regeltext `eingang.md` (offen, Grenze).
+- **Datenschutz:** Mailadressen haben keine eigene Art und werden nicht gemeldet (Grenze). Liegt dem Policy-Prüfer
+  kein prüfbares Ergebnis vor, liefert er `ok` mit `geprueft: []` (offen: Regeltext verlangt „nicht bestanden“).
+- **Nicht zusammengeführt:** die Hilfsdateien der Paare (`_hilfen_b18/_b19`, `_b20/_b21`, `_b22/_b23`,
+  `intake_hilfen_b17`) und die mehrfach vorhandenen Injection-Musterlisten.

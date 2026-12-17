@@ -25,10 +25,17 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   in den Blöcken T23, T26, T30, T33. Suite danach: `make test` → `1295 passed, 2 skipped, 7 xfailed`; `make test-int` →
   `1295 passed, 1 skipped, 7 xfailed, 1 xpassed` (xfailed: sechs offene NP09-Befunde und B02-N6; der achte Test, NP09-7,
   ist zeitabhängig und besteht gegen echtes Redis).
-- Phase 3, Stand (2026-12-17): Vertrag `docs/vertraege-phase3.md` steht (`cdfbbab`). Gestartet sind sechs Bau-Agenten in eigenen
-  Worktrees: B17 (T40), B19 (T42), B21 (T44), B22 (T45), B23 (T46), B24 (T47), dazu ein Bau-Agent für das Tool `icd_suchen`.
-  `icd_suchen` ist zusammengeführt (`f065841`); B18 (T41) und B20 (T43) sind danach gestartet. Alle acht Bau-Agenten laufen. Danach: zusammenführen, Suite beidseitig,
-  Prüfer B25–B28 (T48–T51), Nacharbeit, Live-Nachweis, Export, Bericht, Meldung vor Phase 4.
+- Phase 3, Stand (2026-12-17): Vertrag `docs/vertraege-phase3.md` (mit Nachtrag in Abschnitt 5). **Alle acht Bau-Agenten
+  (B17–B24, T40–T47) und `icd_suchen` sind fertig und auf `main` zusammengeführt.** 17 ältere Netz-, Watchdog- und
+  Nachprüfungstests, die noch die Überweisung mit acht Schritten erwarteten, hat der Lead angepasst (`b878992`, kein
+  Produktivcode). Suite danach: `make test` → `2362 passed, 3 skipped, 7 xfailed`; `make test-int` →
+  `2362 passed, 2 skipped, 7 xfailed, 1 xpassed`; `runner --check` → `OK: 40 Agenten, 4 Playbooks`.
+  Noch Stub: die sechs Kritiker, `orchestrator`, `eval-runner` (Phase 4).
+  **Als Nächstes:** Prüfer B25–B28 (T48–T51) in eigenen Worktrees, Befunde beheben lassen, Live-Nachweis im Mock,
+  CLAUDE.md „Konventionen“ auf Stand Phase 3, `make sessions` + Leak-Suche + Commit, Bericht zu Phase 3 **mit der Meldung
+  an den Auftraggeber, dass Phase 4 beginnt**. Wer neu einsteigt: zuerst `git worktree list` und Branches mit Commits nach
+  `b878992` ansehen (Prüfberichte unter `docs/pruefung/phase3/<prüfer>/`).
+  Alle Messungen der Bau-Agenten (Trefferquoten 100 %) messen den Mock gegen den Mock-Generator, nicht ein Modell.
   Vorgaben aus der Nachprüfung: `icd_suchen` nach T30 (Wortmengen), Alter aus `quartal` (NP13-8).
   Entscheidung des Leads (E19): `abrechnung_quartal` und `arztbrief_standard` enden mit `human_review: true`.
 
