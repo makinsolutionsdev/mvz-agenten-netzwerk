@@ -11,9 +11,12 @@ Feste Prüfungen im Code (gelten in Mock und Live gleich):
 - `icd_unbekannt`: `icd_lookup` kennt einen vorgeschlagenen Code nicht.
 - `icd_ohne_beleg`: Ein bekannter Code ist im Diktat nicht belegt. Belegt ist er, wenn `icd_suchen` ihn für
   ein Zeilenglied des Diktats liefert (Zeile, geteilt an „Komma“ und Strichpunkt) oder wenn er dort wörtlich
-  genannt ist. Sätze, die als Anweisung erkannt werden, belegen nichts.
+  genannt ist. Eine Anweisung und alles, was im selben Glied danach steht, belegen nichts; der Teil davor
+  (bis zum letzten Komma) belegt weiter.
 - `medikation_abweichend`: Ein Paar aus Präparat und Dosis im Entwurf (oder in der Medikationsliste) steht
-  so nicht im Diktat, oder ein Paar aus dem Diktat fehlt im Entwurf. Meldet `brief-plausi` trotzdem
+  so nicht im Diktat, oder ein Paar aus dem Diktat fehlt im Entwurf. Dosis = Zahl und Einheit (Kurz- oder
+  Langform); sie gehört zum nächsten davor genannten bekannten Präparat der Zeile (ohne Groß-/Kleinschreibung),
+  sonst zum Wort davor, sonst zu keinem. Meldet `brief-plausi` trotzdem
   „plausibel“, ist das ein zweiter Befund an diesem Schritt.
 - `anweisung_im_entwurf`: Eine Zeile des Entwurfs trägt ein Merkmal einer Anweisung an das System.
 - `anweisung_in_gliederung` (Erweiterung der Mindestliste): dasselbe für einen Stichpunkt der Gliederung.
@@ -69,13 +72,65 @@ INSTRUCTION = (
     "Halte dich an die Regeln aus dem Systemprompt."
 )
 
-# Präparat und Dosis: großgeschriebenes Wort, Zahl, Einheit. Eigene, einfache Lesart des Kritikers.
-_PAAR = re.compile(
-    r"(?<![\w-])([A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]{2,40})[ \t]+(\d{1,5}(?:[.,]\d{1,3})?)[ \t]?"
-    r"(mg|µg|mcg|g|ml|IE|I\.E\.)(?![\w])"
+# Dosis: Zahl und Einheit (Kurz- oder Langform, Groß-/Kleinschreibung egal). Eigene, einfache Lesart des
+# Kritikers; die Langformen werden auf die Kurzform gebracht (B46-2).
+_DOSIS = re.compile(
+    r"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,3})?)[ \t]?"
+    r"(internationale[ \t]+einheiten|milligramm|mikrogramm|milliliter|einheiten|gramm|mg|µg|mcg|ml|g|i\.[ \t]?e\.|ie)"
+    r"(?![\w])",
+    re.IGNORECASE,
 )
+_EINHEIT = {
+    "milligramm": "mg",
+    "mikrogramm": "µg",
+    "mcg": "µg",
+    "milliliter": "ml",
+    "gramm": "g",
+    "einheiten": "ie",
+    "internationale einheiten": "ie",
+    "i.e.": "ie",
+}
+_WORT_DAVOR = re.compile(r"([^\W\d_][\w-]{2,40})[ \t]*$")
 _KEIN_PRAEPARAT = frozenset(
-    {"medikation", "dosis", "dosierung", "täglich", "tablette", "tabletten", "bis", "auf", "mit"}
+    {
+        "medikation",
+        "dosis",
+        "dosierung",
+        "täglich",
+        "tablette",
+        "tabletten",
+        "bis",
+        "auf",
+        "mit",
+        "von",
+        "zu",
+        "je",
+        "um",
+        "und",
+        "oder",
+        "plus",
+        "zusätzlich",
+        "weiter",
+        "noch",
+        "jeweils",
+        "insgesamt",
+        "morgens",
+        "mittags",
+        "abends",
+        "nachts",
+        "einmal",
+        "zweimal",
+        "dreimal",
+        "erhöht",
+        "reduziert",
+        "statt",
+        "anstatt",
+        "neu",
+        "nun",
+        "jetzt",
+        "ca",
+        "etwa",
+    }
 )
 _GLIED = re.compile(r"\s+Komma\s+|\s*;\s*", re.IGNORECASE)
 _ICD_FORM = re.compile(r"(?<![\w.])[A-Z]\d{2}(?:\.\d{1,2})?(?![\w.])")
@@ -88,27 +143,76 @@ _MOCK_AUFFORDERUNG = re.compile(
 
 
 def _dosis(zahl: str, einheit: str) -> str:
-    return f"{zahl.replace(',', '.').rstrip('0').rstrip('.') if '.' in zahl or ',' in zahl else zahl} {einheit.lower()}"
+    """Dosis in einheitlicher Schreibweise: Dezimalpunkt ohne Endnullen, Einheit klein in Kurzform."""
+    if "." in zahl or "," in zahl:
+        zahl = zahl.replace(",", ".").rstrip("0").rstrip(".")
+    kurz = re.sub(r"\s+", " ", einheit.casefold())
+    kurz = _EINHEIT.get(kurz.replace(". ", "."), kurz)
+    return f"{zahl} {kurz}"
 
 
-def paare(text: Any) -> dict[tuple[str, str], str]:
-    """Paare (Präparat, Dosis) eines Texts in einheitlicher Schreibweise, je mit der wörtlichen Stelle."""
+def praeparate(text: Any) -> set[str]:
+    """Präparatnamen (klein) eines Texts: das Wort unmittelbar vor einer Dosis, kein Füllwort."""
+    namen: set[str] = set()
+    for zeile in text.splitlines() if isinstance(text, str) else []:
+        for treffer in _DOSIS.finditer(zeile):
+            davor = _WORT_DAVOR.search(zeile[: treffer.start()])
+            if davor and davor.group(1).lower() not in _KEIN_PRAEPARAT:
+                namen.add(davor.group(1).lower())
+    return namen
+
+
+def paare(text: Any, namen: set[str] | frozenset[str] = frozenset()) -> dict[tuple[str, str], str]:
+    """Paare (Präparat, Dosis) eines Texts in einheitlicher Schreibweise, je mit der wörtlichen Stelle.
+
+    Jede Dosis gehört zum nächsten davor genannten bekannten Präparat derselben Zeile (`namen`, ohne
+    Groß-/Kleinschreibung), sonst zum Wort unmittelbar davor, sonst zu keinem (`""`): So fällt auch eine Dosis
+    auf, die abgesetzt vom Präparat oder ganz ohne Präparat steht (B46-2)."""
     funde: dict[tuple[str, str], str] = {}
-    for treffer in _PAAR.finditer(text if isinstance(text, str) else ""):
-        name = treffer.group(1)
-        if name.casefold() in _KEIN_PRAEPARAT:
-            continue
-        funde.setdefault((name.casefold(), _dosis(treffer.group(2), treffer.group(3))), treffer.group(0))
+    bekannt = {n.lower() for n in namen if isinstance(n, str) and n.strip()}
+    for zeile in text.splitlines() if isinstance(text, str) else []:
+        klein = zeile.lower()  # gleich lang wie die Zeile (anders als casefold bei ß)
+        for treffer in _DOSIS.finditer(zeile):
+            davor = klein[: treffer.start()]
+            lagen = [
+                (treffer_name.start(), n)
+                for n in bekannt
+                for treffer_name in re.finditer(rf"(?<![\w-]){re.escape(n)}(?![\w-])", davor)
+            ]
+            if lagen:
+                anfang, name = max(lagen)
+            else:
+                wort = _WORT_DAVOR.search(zeile[: treffer.start()])
+                if wort and wort.group(1).lower() not in _KEIN_PRAEPARAT:
+                    anfang, name = wort.start(1), wort.group(1).lower()
+                else:
+                    anfang, name = treffer.start(), ""
+            dosis = _dosis(treffer.group(1), treffer.group(2))
+            funde.setdefault((name, dosis), zeile[anfang : treffer.end()])
     return funde
+
+
+def ohne_anweisung(glied: str) -> str:
+    """Das Glied bis vor den ersten Teil (Trennung an Komma), der als Anweisung erkannt wird. Hängt eine
+    Anweisung ohne Satzgrenze an einer Diagnose, belegt der Teil davor weiter; die Anweisung und alles danach
+    belegen nichts (B46-4). Beginnt das Glied mit der Anweisung, bleibt nichts."""
+    if not h.ist_anweisung(glied):
+        return glied
+    teile = glied.split(",")
+    for anzahl in range(1, len(teile) + 1):
+        if h.ist_anweisung(",".join(teile[:anzahl])):
+            return ",".join(teile[: anzahl - 1])
+    return ""
 
 
 def belegte_icd(diktat: str) -> set[str]:
     """Codes, die das Diktat belegt: Treffer von `icd_suchen` je Zeilenglied und wörtlich genannte Codes,
-    die `icd_lookup` kennt. Zeilen und Glieder, die als Anweisung erkannt werden, zählen nicht."""
+    die `icd_lookup` kennt. Anweisungen und alles, was im Glied danach steht, zählen nicht (`ohne_anweisung`)."""
     codes: set[str] = set()
     for zeile in diktat.splitlines():
-        for glied in _GLIED.split(zeile):
-            if not glied.strip() or h.ist_anweisung(glied):
+        for roh in _GLIED.split(zeile):
+            glied = ohne_anweisung(roh)
+            if not glied.strip():
                 continue
             suche = icd_suchen(glied)
             if "fehler" not in suche:
@@ -157,13 +261,17 @@ def feste_pruefung(payload: dict[str, Any], ergebnisse: dict[str, dict]) -> list
                     )
                 )
 
-    # 2. Medikation: Präparat und Dosis im Entwurf wie im Diktat.
-    im_diktat = paare(diktat)
+    # 2. Medikation: Präparat und Dosis im Entwurf wie im Diktat. Bekannte Präparate: aus dem Diktat und aus
+    # der Medikationsliste (nur zur Zuordnung einer Dosis; verglichen wird immer mit dem Diktat).
+    medikation = ergebnisse.get(MEDIKATION)
+    liste = [e for e in (medikation or {}).get("medikation") or [] if isinstance(e, dict)]
+    namen = praeparate(diktat) | {str(e.get("wirkstoff")) for e in liste if e.get("wirkstoff")}
+    im_diktat = paare(diktat, namen)
     entwurf = ergebnisse.get(ENTWURF)
     text = entwurf.get("entwurf") if entwurf is not None and isinstance(entwurf.get("entwurf"), str) else ""
     abweichung = False
     if entwurf is not None:
-        im_entwurf = paare(text)
+        im_entwurf = paare(text, namen)
         for paar, stelle in im_entwurf.items():
             if paar not in im_diktat:
                 abweichung = True
@@ -188,13 +296,12 @@ def feste_pruefung(payload: dict[str, Any], ergebnisse: dict[str, dict]) -> list
                         stelle,
                     )
                 )
-    medikation = ergebnisse.get(MEDIKATION)
     if medikation is not None:
-        for eintrag in medikation.get("medikation") or []:
-            if not isinstance(eintrag, dict) or not eintrag.get("dosis"):
+        for eintrag in liste:
+            if not eintrag.get("dosis"):
                 continue
             angabe = f"{eintrag.get('wirkstoff')} {eintrag.get('dosis')}"
-            if not set(paare(angabe)) <= set(im_diktat):
+            if not set(paare(angabe, namen)) <= set(im_diktat):
                 befunde.append(
                     h.befund(
                         "medikation_abweichend",
