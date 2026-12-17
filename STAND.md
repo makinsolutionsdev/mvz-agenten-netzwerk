@@ -673,8 +673,63 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
     `llm_calls.ts_real`); bei den Mengen der Arbeitsprobe unkritisch, nicht gemessen.
 
 ### T32 Dashboard Oberfläche
-- Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: offen
+- Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: in Prüfung
 - Akzeptanz: 40 Agenten mit Status, Fälle, Fallspur, Queues, Kosten, DLQ, Freigaben, Orchestrator-Entscheidungen.
+- Gebaut: `index.html`, `app.js`, `style.css` (kein Framework, kein Build, keine Netz-Ressourcen, CSP
+  `default-src 'none'` mit `'self'` für Skript, Stil und Verbindung). Zehn Ansichten: Übersicht, Agenten,
+  Fälle, Fallspur, Queues, Kosten, Dead Letter, Freigaben, Entscheidungen, Meldungen. Zum Ansehen ohne API:
+  `dev/mock_server.py` (nur Standardbibliothek) mit `dev/mock-daten.json` (erfundene Beispieldaten, keine Messwerte).
+  Die elf Ergänzungen des Leads zum Vertrag (Nullwerte, Bedeutung von `ausgefallen`, Kosten „heute“ gegen
+  „alle Tage“, Fehlercodes 404/422/503, SSE-Kommentare) sind eingearbeitet.
+- Nachweis (alles am 2026-12-17 im eigenen Worktree ausgeführt):
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → ruff sauber, 51 Dateien formatiert, 115 bestanden.
+  - `node --check src/dashboard/static/app.js` (node v24.22.0) → ohne Fehler.
+  - Statische Prüfung, in `src/dashboard/static`:
+    `grep -nE "innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|https?://" index.html app.js style.css`
+    → kein Treffer. Einzige Anfrageart in `app.js`: `fetch` mit `method: "GET"` und `EventSource`; kein `<form>`.
+  - Im Browser gegen den Mock-Server angesehen (`python3 src/dashboard/static/dev/mock_server.py`, Port 8099):
+    alle zehn Ansichten, hell und dunkel, 1440 und 1280 px, Übersicht bei 375 px; Tastatur (Taste `3`), Filter.
+- Läuft (gegen den Mock-Server geprüft):
+  - Übersicht mit Befundzeile, Modus, Budget-Balken und Stufe, Backpressure; 40 Agenten in 8 Gruppen, Stub-Kennzeichen,
+    `ausgefallen`/`kein Lebenszeichen` als rot markierte Zeilen; Pivot Playbook × Zustand mit Filter-Links; Fallspur
+    per Suche und per Klick, unbekannte Kennung zeigt einen Hinweis (404).
+  - Sicheres Einsetzen: Mock-Texte mit `<script>`, `<img onerror>` und `<b onmouseover>` in Fallinhalt, Schritt-Ergebnis,
+    Notiz, Falldetail, DLQ-Grund und Meldung erscheinen als Text; die Prüfvariable `window.__xss` blieb ungesetzt,
+    im Inhalt entstand kein `script`-/`img`-Element.
+  - SSE: Status „live (SSE)“; aufgeklappte Ergebnisse bleiben über Aktualisierungen offen. Mit `--ohne-sse`: Status
+    „SSE aus – Abfrage alle 5 s“, gemessener Abstand der Abfragen 5,0 s bzw. 5,2 s. Server gestoppt: Status
+    „API nicht erreichbar“, Hinweis in der Ansicht, letzter Stand bleibt abgeblendet stehen; nach Neustart des Servers
+    wieder „live (SSE)“ ohne Neuladen. `--fehler /api/queues`: Hinweis „HTTP 500 bei /api/queues“ nur in dieser Ansicht.
+  - Leere Zustände (`--leer`): jede Ansicht zeigt einen Hinweistext, 40 Agenten „kein Lebenszeichen“.
+- Läuft nicht / Einschränkungen:
+  - Bei genau 1280 px sind drei Tabellen breiter als ihr Rahmen und dort waagrecht verschiebbar (Pivot 46 px,
+    Fallliste 13 px, Freigaben 77 px); die Seite selbst läuft nicht über. Unter 860 px sind breite Tabellen nur verschiebbar.
+  - Relative Echtzeit-Angaben rechnen mit der Uhr des Browsers; weicht sie von der Server-Uhr ab, stimmen sie nicht
+    (Alter des Lebenszeichens nutzt deshalb `age_s` vom Server).
+- Ungeprüft:
+  - **Gegen die echte API (B14) ungeprüft.** Geprüft ist nur gegen den eigenen Mock-Server, der den Vertrag so
+    auslegt wie die Oberfläche. Insbesondere ungeprüft: 422 und 503 der echten API, SSE-Kommentar `: fehler …`
+    (die Oberfläche erkennt ihn nur mittelbar: 10 s ohne `update` → Abfragebetrieb), Verhalten bei 500 Einträgen.
+  - Nur ein Browser (Chromium-basierte Vorschau); Firefox, Safari und Bildschirmleser ungeprüft.
+    Tastatur: nur der Ansichtswechsel per Zifferntaste geprüft, Tab-Reihenfolge und `/` nicht.
+  - Kein automatischer Test der Oberfläche im Repo (`tests/` ist für B15 tabu); die Browserprüfung war von Hand.
+- Annahmen (B15):
+  - `cases_per_hour` wird ohne Deutung als „Fälle/h“ gezeigt (der Vertrag sagt nicht, ob Soll- oder Messwert).
+  - Einträge in `llm_calls` und `audit` der Fallspur tragen die Spaltennamen aus `src/core/store.py`
+    (der Vertrag nennt nur `[...]`).
+  - Die Befundzeile der Übersicht („Störung“/„Auffällig“/„Keine Auffälligkeiten“) ist eine reine Anzeigeregel der
+    Oberfläche über gelieferte Werte (nicht aktiv > 0, Stufe, Backpressure, DLQ > 0, Verbindung), keine Vorgabe des Vertrags.
+  - Die Statusliste der Agenten (`bereit`, `arbeitet`, `startet`, `gedrosselt`, `wiederholt`, `gestoppt`, `ausgefallen`)
+    stammt aus `src/core/agent.py`/`runner.py`; unbekannte Werte werden neutral mit ihrem Text gezeigt.
+- Wünsche an den Lead (B15):
+  - Vertrag: Die Oberfläche kennt keine Gesamtzahl hinter `limit` (kein Feld, kein Blättern); sie zeigt nur
+    „neueste N“. Ein `total` je Liste wäre hilfreich.
+  - Vertrag: `/api/queues` nennt keine Gruppe und `/api/alerts` kein `case_id`/`ts_sim`; beides fehlt für Verweise.
+  - Vertrag: Für einen noch laufenden Schritt gibt es in `/api/trace` weder Startzeit noch bisherige Versuche;
+    die Zeitachse zeigt dafür nur „aktueller Stand“.
+  - F16: Der Mock-Server nutzt absichtlich Port 8099, nicht 8080, damit er `make mock` nicht in die Quere kommt.
+  - `dev/mock-daten.json` ist rund 140 kB groß; falls das fürs Repo zu viel ist, kann die Zahl der Beispiel-Fallspuren sinken.
 
 ### T33 Prüfung Dashboard
 - Besitzer: B16 · Abhängig von: T31, T32 · Status: offen

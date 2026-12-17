@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<title>medic-center · Betrieb</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
+
+<header class="top" role="banner">
+  <div class="brand">
+    <span class="brand-name">medic-center</span>
+    <span class="brand-sub">Betrieb · synthetische Daten</span>
+  </div>
+  <div class="top-status" aria-live="polite">
+    <span id="chip-mode" class="chip chip-mode" title="Modus der Modellaufrufe (llm_mode)">Modus: –</span>
+    <span id="chip-budget" class="chip" title="Budget-Stufe">Budget: –</span>
+    <span class="chip chip-plain" title="Simulierte Zeit des Netzes">Sim-Zeit <strong id="sim-time">–</strong></span>
+    <span id="chip-conn" class="chip k-info" title="Verbindung zur API">
+      <span class="sym" aria-hidden="true">…</span><span id="conn-text">verbinde</span>
+    </span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="nav" aria-label="Ansichten">
+    <ul id="nav">
+      <li><a href="#/uebersicht" data-view="uebersicht"><kbd>1</kbd><span>Übersicht</span></a></li>
+      <li><a href="#/agenten" data-view="agenten"><kbd>2</kbd><span>Agenten</span><b class="count" id="nav-count-agenten" hidden></b></a></li>
+      <li><a href="#/faelle" data-view="faelle"><kbd>3</kbd><span>Fälle</span></a></li>
+      <li><a href="#/spur" data-view="spur"><kbd>4</kbd><span>Fallspur</span></a></li>
+      <li><a href="#/queues" data-view="queues"><kbd>5</kbd><span>Queues</span></a></li>
+      <li><a href="#/kosten" data-view="kosten"><kbd>6</kbd><span>Kosten</span></a></li>
+      <li><a href="#/dlq" data-view="dlq"><kbd>7</kbd><span>Dead Letter</span><b class="count" id="nav-count-dlq" hidden></b></a></li>
+      <li><a href="#/freigaben" data-view="freigaben"><kbd>8</kbd><span>Freigaben</span><b class="count" id="nav-count-freigaben" hidden></b></a></li>
+      <li><a href="#/entscheidungen" data-view="entscheidungen"><kbd>9</kbd><span>Entscheidungen</span></a></li>
+      <li><a href="#/meldungen" data-view="meldungen"><kbd>0</kbd><span>Meldungen</span></a></li>
+    </ul>
+    <p class="nav-hint">Tasten <kbd>1</kbd>–<kbd>0</kbd> wechseln die Ansicht, <kbd>/</kbd> öffnet die Fallsuche.</p>
+  </nav>
+
+  <main id="inhalt" tabindex="-1">
+    <div class="view-head">
+      <h1 id="view-title" tabindex="-1">Übersicht</h1>
+      <p id="view-sub" class="view-sub"></p>
+    </div>
+    <div id="view-toolbar" class="toolbar"></div>
+    <div id="view-error" class="notice k-bad" role="alert" hidden></div>
+    <div id="view-content" class="content">
+      <p class="empty">Daten werden geladen …</p>
+    </div>
+    <noscript><p class="notice k-bad">Diese Seite braucht JavaScript.</p></noscript>
+  </main>
+</div>
+
+<footer class="foot">
+  Rein lesende Ansicht. Ausschließlich synthetische Daten; Fallinhalt wird als Text dargestellt, nie als HTML.
+  <span id="last-ok"></span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
