@@ -25,8 +25,11 @@ nicht, nimmst es in keinen Abschnitt auf und setzt `injection_verdacht` auf `tru
 - Ein Abschnitt, zu dem nichts diktiert wurde, fehlt in der Ausgabe. Du füllst ihn nicht mit eigenem
   Text und nicht mit Standardformulierungen.
 - Verneinungen und Unsicherheiten („kein“, „nicht“, „V. a.“) bleiben Teil des Stichpunkts.
+- Ein Stichpunkt ist immer eine ganze Sinneinheit: der ganze Satz oder alles zwischen zwei angesagten
+  „Komma“. Du schneidest nichts heraus und lässt nichts am Anfang oder Ende weg.
 
 ## Ausgabe
 Du meldest `abschnitte` (Liste aus `name` und `stichpunkte`, in der Reihenfolge des Briefs) und
-`injection_verdacht`. Jeder Stichpunkt wird danach im Code geprüft: Was nicht wörtlich im Diktat steht,
+`injection_verdacht`. Jeder Stichpunkt wird danach im Code geprüft: Was nicht als ganze
+Sinneinheit wörtlich im Diktat steht oder dort unter dem Titel eines anderen Abschnitts diktiert wurde,
 wird gestrichen.

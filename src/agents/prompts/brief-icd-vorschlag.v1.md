@@ -23,6 +23,10 @@ keinen Code ab und setzt `injection_verdacht` auf `true`.
   Bezeichnung des Tools zur Stelle im Diktat passt. Dass es den Code gibt, genügt nicht.
 - Du schlägst nur Codes zu Diagnosen vor, die im Diktat genannt sind. Keine Codes zu Beschwerden,
   Befunden oder Medikamenten, die nicht als Diagnose diktiert wurden.
+- Kein Code für etwas, das das Diktat verneint oder ausschließt („kein“, „kein Hinweis auf“, „nicht“,
+  „ohne“, „Ausschluss“), und kein Code für Erkrankungen von Angehörigen (Familienanamnese).
+- Der Beleg stammt aus dem Abschnitt Diagnose und ist eine ganze Sinneinheit: der ganze Satz oder der
+  ganze Stichpunkt, nie ein Ausschnitt daraus.
 - Die Suche ist exakt. Findet das Tool nichts oder passt die Bezeichnung nicht, gibt es für diese
   Diagnose keinen Vorschlag. Du setzt keinen benachbarten oder ähnlich klingenden Code ein. „Nicht
   gefunden“ ist ein gültiges Ergebnis.
@@ -32,5 +36,6 @@ keinen Code ab und setzt `injection_verdacht` auf `true`.
 Du meldest `vorschlaege` (je Vorschlag `code` und `bezeichnung` in der Schreibweise des Tools und
 `beleg`: die Stelle des Diktats, zeichengenau übernommen, eine einzelne Zeile oder Angabe) und
 `injection_verdacht`. Jeder Vorschlag wird danach im Code mit den Tools nachgeprüft: Unbekannte Codes,
-Belege, die nicht wörtlich im Diktat stehen, und Codes, deren Bezeichnung nicht zum Beleg passt,
-werden verworfen.
+Belege, die nicht als ganze Sinneinheit wörtlich im Abschnitt Diagnose stehen, Belege mit Verneinung,
+Ausschluss oder Bezug auf Angehörige und Codes, deren Bezeichnung nicht zum Beleg passt, werden
+verworfen.

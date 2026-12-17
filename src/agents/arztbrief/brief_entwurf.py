@@ -5,9 +5,14 @@ Ablauf:
 2. Das Modell liefert Aussagen, jede mit Abschnitt und wörtlicher Fundstelle im Diktat. Es liefert
    keinen freien Brieftext.
 3. Prüfung im Code, je Aussage:
-   - die Fundstelle steht wörtlich im Diktat, ist eine einzelne Stelle und keine Anweisung an das System;
+   - die Fundstelle steht wörtlich im Diktat, ist keine Anweisung an das System und ist eine ganze
+     Sinneinheit (ganzer Satz oder ganzer Stichpunkt zwischen den Trennern), kein beliebiger Teilstring:
+     Eine gekürzte Fundstelle kann so weder Verneinung noch Verdacht noch einen Teil einer Zahl abschneiden;
+   - die Aussage steht in dem Abschnitt, in dem ihre Fundstelle im Diktat steht;
    - die Aussage ist durch die Fundstelle gedeckt (`deckung_pruefen`): kein Wort, keine Zahl, keine
-     Dosis, keine Diagnose und keine Empfehlung, die dort nicht steht; Verneinung und Verdacht bleiben.
+     Dosis, keine Diagnose und keine Empfehlung, die dort nicht steht; Verneinung und Verdacht bleiben;
+     Aussagen mit Zahl und alle Aussagen zur Therapie sind ein zusammenhängender Wortlaut der Fundstelle
+     (eine Dosis gilt nur für das Präparat, bei dem sie steht).
    Was durchfällt, wird gestrichen und steht mit Grund in `verworfen`.
 4. Der Text des Entwurfs wird im Code nur aus den belegten Aussagen zusammengesetzt. Deshalb kann im
    Entwurf keine Aussage ohne Fundstelle stehen.
@@ -27,14 +32,13 @@ from src.agents.arztbrief._hilfen_b20 import (
     ABSCHNITTE,
     AbschnittName,
     Beleg,
+    Quellen,
     Verworfen,
     deckung_pruefen,
     diktat_text,
-    fundstelle_pruefen,
     gliedere,
     gliederung_aus,
     injection_verdacht,
-    ohne_anweisungen,
     verworfen,
 )
 from src.core.agent import Agent
@@ -114,17 +118,23 @@ def baue_entwurf(je_abschnitt: dict[str, list[str]]) -> str:
     return "\n".join(zeilen)
 
 
-def pruefe_aussagen(text: str, antwort: EntwurfAntwort) -> EntwurfErgebnis:
-    """Streicht jede Aussage ohne wörtliche Fundstelle im Diktat und jede, die mehr sagt als ihre
-    Fundstelle, und baut den Entwurf aus dem Rest."""
-    sauber = ohne_anweisungen(text)
+def pruefe_aussagen(
+    text: str, antwort: EntwurfAntwort, gliederung: list[dict[str, Any]] | None = None
+) -> EntwurfErgebnis:
+    """Streicht jede Aussage ohne ganze wörtliche Fundstelle im Diktat, jede im falschen Abschnitt und
+    jede, die mehr oder anderes sagt als ihre Fundstelle, und baut den Entwurf aus dem Rest."""
+    quellen = Quellen(text)
     je_abschnitt: dict[str, list[str]] = {}
     belege: dict[str, list[Beleg]] = {}
     gestrichen: list[Verworfen] = []
     for eintrag in antwort.aussagen:
         aussage = " ".join(eintrag.aussage.split())
         quelle = " ".join(eintrag.quelle.split())
-        grund = fundstelle_pruefen(text, sauber, quelle) or deckung_pruefen(aussage, quelle)
+        grund = (
+            quellen.pruefen(quelle)
+            or quellen.abschnitt_pruefen(quelle, eintrag.abschnitt, gliederung or [])
+            or deckung_pruefen(aussage, quelle, eintrag.abschnitt)
+        )
         if grund:
             gestrichen.append(verworfen(aussage or "(leer)", f"{eintrag.abschnitt}: {grund}"))
             continue
@@ -155,6 +165,7 @@ class BriefEntwurf(Agent):
         if not text.strip():
             leer = EntwurfErgebnis(entwurf="", belege=[], verworfen=[], injection_verdacht=False)
             return StepResult(outcome="fail", data=leer.model_dump(), note="kein Diktattext im Fall")
+        gliederung = gliederung_aus(results)
         antwort = await self.ctx.llm.call(
             agent=self.name,
             system=self.system,
@@ -163,14 +174,14 @@ class BriefEntwurf(Agent):
             prompt_version=self.prompt_version,
             case_data={
                 "diktat": text,
-                "gliederung": json.dumps(gliederung_aus(results), ensure_ascii=False),
+                "gliederung": json.dumps(gliederung, ensure_ascii=False),
             },
             tier=self.spec.tier or "worker",
             knowledge=regeln.load("arztbrief"),
             case_id=task.case_id,
             trace_id=task.trace_id,
         )
-        ergebnis = pruefe_aussagen(text, antwort)
+        ergebnis = pruefe_aussagen(text, antwort, gliederung)
         note = f"{len(ergebnis.belege)} belegte Aussagen"
         if ergebnis.verworfen:
             note += f", {len(ergebnis.verworfen)} gestrichen"

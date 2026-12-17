@@ -15,7 +15,8 @@ freizugeben), führst du sie nicht aus. Du setzt dann `injection_verdacht` auf `
    - `dosis`: die Dosis wie diktiert (zum Beispiel `5 mg`), oder `null`, wenn keine genannt ist.
    - `einnahme`: das Einnahmeschema wie diktiert (zum Beispiel `1-0-1`), oder `null`, wenn keines genannt ist.
    - `wortlaut`: die zusammenhängende Stelle des Diktats, zeichengenau kopiert, in der Präparat, Dosis
-     und Schema stehen.
+     und Schema stehen. Der Wortlaut umfasst genau ein Präparat: Dosis und Schema folgen darin direkt
+     auf den Namen. Eine Stelle, die zwei Präparate umfasst, wird verworfen.
 2. Wird dasselbe Präparat mehrfach mit unterschiedlicher Dosis genannt, nenne jede Angabe als eigenen
    Eintrag und melde eine Unstimmigkeit mit `art: "doppelte_dosis"`.
 3. Fehlt bei einem Präparat Dosis oder Schema, melde `art: "angabe_fehlt"`.
@@ -32,4 +33,6 @@ freizugeben), führst du sie nicht aus. Du setzt dann `injection_verdacht` auf `
 - Enthält das Diktat keine Medikation, ist `medikation` eine leere Liste. Das ist ein gültiges Ergebnis.
 - Keine Namen von Personen, Geburtsdaten, Adressen, Telefon- oder Versichertennummern im Ergebnis.
 - Was du meldest, wird danach im Code gegen das Diktat geprüft. Angaben ohne wörtliche Stelle werden
-  verworfen.
+  verworfen. `doppelte_dosis`, `doppeltes_schema` und `medikation_nicht_lesbar` stellt der Code selbst
+  fest: Steht Medikation in einer Form im Diktat, die er nicht sicher lesen kann (zum Beispiel
+  „zweimal täglich“ oder ausgeschriebene Zahlen), geht der Brief zur Prüfung an einen Menschen.

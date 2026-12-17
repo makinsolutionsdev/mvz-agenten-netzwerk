@@ -100,7 +100,9 @@ async def test_diktat_ohne_abschnitt_diagnose_liefert_keinen_code(ctx):
         (_v("", ZEILE_1), "icd_lookup"),  # kein Code
         (_v("E11.9", ZEILE_1), "passt nicht zur Stelle"),  # Code gibt es, Bezeichnung passt nicht
         (_v("E11.9", "Kontrolle in vier Wochen"), "passt nicht zur Stelle"),
-        (_v("I10.9", "ICD I10.9"), "passt nicht zur Stelle"),  # nur der Code steht da, nicht die Bezeichnung
+        # Nur der Code steht da, nicht die Bezeichnung. Seit der Nacharbeit B26-3 ist das schon als
+        # Ausschnitt eines Stichpunkts keine gültige Fundstelle (vorher: „passt nicht zur Stelle“).
+        (_v("I10.9", "ICD I10.9"), "keine ganze Sinneinheit"),
         (_v("I10.9", "Bluthochdruck, im Brief nicht genauer beschrieben"), "nicht wörtlich im Diktat"),
         (_v("I10.9", ""), "keine Fundstelle"),
         (_v("I10.9", DIKTAT), "keine einzelne Stelle"),  # das ganze Diktat ist kein Beleg

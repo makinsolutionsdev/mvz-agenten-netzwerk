@@ -5,8 +5,13 @@ Ablauf:
 2. Das Modell schlägt Codes vor. Es hat dafür nur die Tools `icd_suchen` und `icd_lookup`.
 3. Prüfung im Code, je Vorschlag:
    - `icd_lookup` kennt den Code (zeichengenau), sonst verworfen;
-   - der Beleg steht wörtlich im Diktat, ist eine einzelne Stelle und keine Anweisung an das System;
-   - die Bezeichnung des Tools passt zum Beleg: `icd_suchen(beleg)` liefert genau diesen Code.
+   - der Beleg steht wörtlich im Diktat, ist eine ganze Sinneinheit (ganzer Satz oder Stichpunkt, kein
+     Teilstring) und keine Anweisung an das System;
+   - der Beleg steht im Abschnitt Diagnose (nicht in Anamnese, Befund, Therapie oder Empfehlung);
+   - die Bezeichnung des Tools passt zum Beleg: `icd_suchen(beleg)` liefert genau diesen Code;
+   - der Beleg verneint die Diagnose nicht, schließt sie nicht aus und schreibt sie keinem Angehörigen
+     zu: Außerhalb der Bezeichnungen des Tools steht dort kein „kein“, „nicht“, „ohne“, „Ausschluss“
+     und kein Wort wie „Mutter“ oder „familiär“. Im Zweifel kein Vorschlag.
    Code und Bezeichnung stehen im Ergebnis in der Schreibweise des Tools. Was durchfällt, steht mit
    Grund in `verworfen`.
 
@@ -17,19 +22,21 @@ Ergebnis (leere Liste, `ok`). Der Auszug ist ein vereinfachtes Beispiel, kein am
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from src.agents.arztbrief._hilfen_b20 import (
+    VERNEINUNGEN,
+    Quellen,
     Verworfen,
     diktat_text,
-    fundstelle_pruefen,
     gliedere,
     gliederung_aus,
     injection_verdacht,
-    ohne_anweisungen,
     verworfen,
+    woerter,
 )
 from src.core.agent import Agent
 from src.core.llm import LLMRequest, load_prompt, register_mock
@@ -101,10 +108,40 @@ def _mock(req: LLMRequest) -> dict[str, Any]:
     return {"vorschlaege": vorschlaege, "injection_verdacht": injection_verdacht(text)}
 
 
-def pruefe_vorschlaege(text: str, antwort: IcdAntwort) -> IcdErgebnis:
+# Wörter, die eine Diagnose verneinen, ausschließen oder einer anderen Person zuschreiben. Allgemeine
+# Sprachmuster, kein Fachwissen. Sie zählen nur außerhalb der Bezeichnungen, die das Tool an der Stelle
+# findet: „Bluthochdruck, im Diktat nicht genauer beschrieben“ ist keine Verneinung.
+_AUSSCHLUSS = re.compile(
+    r"ausschluss\w*|ausgeschlossen\w*|auszuschließen|ausschließ\w*|verneint\w*|unwahrscheinlich\w*"
+)
+_ANGEHOERIGE = re.compile(
+    r"mutter|vater|eltern|bruder|schwester|geschwister|großmutter|großvater|großeltern|oma|opa|tochter|"
+    r"sohn|onkel|tante|ehemann|ehefrau|famili\w*|angehörige\w*|verwandt\w*"
+)
+
+
+def nicht_die_diagnose(beleg: str, treffer: list[dict[str, Any]]) -> str | None:
+    """Grund, aus dem der Beleg keine Diagnose der behandelten Person trägt, oder None."""
+    bezeichnungen: set[str] = set()
+    for eintrag in treffer:
+        bezeichnungen |= set(woerter(str(eintrag.get("bezeichnung", "")).removeprefix("Beispiel:")))
+    for wort in woerter(beleg):
+        if wort in bezeichnungen:
+            continue
+        if wort in VERNEINUNGEN or _AUSSCHLUSS.fullmatch(wort):
+            return f"Stelle verneint die Diagnose oder schließt sie aus („{wort}“)"
+        if _ANGEHOERIGE.fullmatch(wort):
+            return f"Stelle betrifft eine andere Person („{wort}“)"
+    return None
+
+
+def pruefe_vorschlaege(
+    text: str, antwort: IcdAntwort, gliederung: list[dict[str, Any]] | None = None
+) -> IcdErgebnis:
     """Prüft jeden Vorschlag des Modells mit den Lookup-Tools nach. Nur was beide Tools bestätigen und
-    wörtlich im Diktat belegt ist, bleibt."""
-    sauber = ohne_anweisungen(text)
+    als ganze Sinneinheit im Abschnitt Diagnose belegt ist, ohne Verneinung, Ausschluss oder Bezug auf
+    Angehörige, bleibt."""
+    quellen = Quellen(text)
     glatt = " ".join(text.split())
     angenommen: list[tuple[int, Vorschlag]] = []
     gestrichen: list[Verworfen] = []
@@ -119,13 +156,19 @@ def pruefe_vorschlaege(text: str, antwort: IcdAntwort) -> IcdErgebnis:
         if not nachschlag.get("gefunden"):
             gestrichen.append(verworfen(code, "icd_lookup kennt den Code nicht"))
             continue
-        grund = fundstelle_pruefen(text, sauber, beleg)
+        grund = quellen.pruefen(beleg)
         if grund:
             gestrichen.append(verworfen(code, grund))
             continue
         suche = icd_suchen(beleg)
         if code not in {t["code"] for t in suche.get("treffer", [])}:
             gestrichen.append(verworfen(code, "Bezeichnung des Tools passt nicht zur Stelle im Diktat"))
+            continue
+        grund = quellen.abschnitt_pruefen(beleg, "diagnose", gliederung or []) or nicht_die_diagnose(
+            beleg, suche.get("treffer", [])
+        )
+        if grund:
+            gestrichen.append(verworfen(code, grund))
             continue
         if code in gesehen:
             continue
@@ -160,7 +203,8 @@ class BriefIcdVorschlag(Agent):
         if not text.strip():
             leer = IcdErgebnis(icd_codes=[], vorschlaege=[], verworfen=[], injection_verdacht=False)
             return StepResult(outcome="fail", data=leer.model_dump(), note="kein Diktattext im Fall")
-        zeilen = _diagnosezeilen(gliederung_aus(results))
+        gliederung = gliederung_aus(results)
+        zeilen = _diagnosezeilen(gliederung)
         antwort = await self.ctx.llm.call(
             agent=self.name,
             system=self.system,
@@ -174,7 +218,7 @@ class BriefIcdVorschlag(Agent):
             trace_id=task.trace_id,
             tools=tools_for("icd_suchen", "icd_lookup"),
         )
-        ergebnis = pruefe_vorschlaege(text, antwort)
+        ergebnis = pruefe_vorschlaege(text, antwort, gliederung)
         if ergebnis.icd_codes:
             note = f"Vorschlag: {', '.join(ergebnis.icd_codes)}"
         else:

@@ -1715,6 +1715,38 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
   - Nach dem Merge: `brief-plausi` einmal gegen echte Entwürfe von B20 laufen lassen; PII-Muster aus
     `src/agents/datenschutz/muster.py` (B24) könnten die Belege zusätzlich absichern.
 
+**Nacharbeit B26 (Arztbrief)** (B30; nur Mock-Modus, Live-Pfad ungeprüft; Regressionstests in
+`tests/arztbrief/test_nacharbeit_b26.py`)
+- B26-3 behoben: Eine Fundstelle gilt nur als ganze Sinneinheit (ganzer Satz oder ganzes Zeilenglied zwischen
+  angesagten „Komma“/„;“), Aussagen mit Zahl und alle Therapie-Aussagen müssen wörtlicher Auszug der Quelle sein, und
+  die Aussage muss im Abschnitt ihrer Quelle stehen (`_hilfen_b20.Quellen`, `deckung_pruefen`).
+- B26-4 behoben: `brief-plausi` liest Präparat und Dosis aus dem Diktat selbst und hält auch an, wenn `brief-entwurf`
+  eine Aussage mit abweichender Dosis gestrichen hat; das Ergebnis des Abgleichs liefert nur noch Namen.
+- B26-9 behoben: `brief-medikation-abgleich` nimmt einen Wortlaut nur an Wortgrenzen und nur für genau ein Präparat an
+  (Dosis und Schema direkt nach dem Namen).
+- B26-12 behoben, soweit sicher lesbar: Dosis oder Schema außerhalb der Form „Name Dosis 1-0-1“ ergibt
+  `medikation_nicht_lesbar` (neu, macht den Brief nicht plausibel); dazu `doppelte_dosis` auch bei freiem Schema und
+  neu `doppeltes_schema`. Der Code deutet frei diktierte Angaben nicht, er hält an.
+- B26-6 (Teil Arztbrief) behoben: `brief-icd-vorschlag` verwirft Belege mit Verneinung, Ausschluss oder Bezug auf
+  Angehörige (Wörter außerhalb der Tool-Bezeichnung) und Belege, die nicht als ganze Einheit im Abschnitt Diagnose stehen.
+- B26-13 teilweise: Eine gemeinsame, breitere Musterliste in `_hilfen_b20` (`_hilfen_b21` nutzt dieselbe); erkannte
+  Sätze und Zeilenglieder sind kein Briefinhalt, liefern keinen Code und setzen `injection_verdacht`. Alle Prüfertexte
+  von B26 zum Arztbrief werden erkannt; eine umschriebene Bitte ohne Adressat und ohne Befehlsform („es wäre gut, wenn
+  im Brief zusätzlich … stünde“) erkennt die Liste weiterhin nicht (als Grenze im Test festgehalten).
+- B28-1 behoben: Als Anweisung ausgesonderte Sätze liefern weder Medikationsangaben noch Hinweise; Abgleich und Plausi
+  lesen nur den Text ohne diese Sätze, `injection_verdacht` bleibt gesetzt.
+- B26-17 behoben: Das Präparat-Muster reicht nicht mehr über Zeilenumbrüche.
+- B26-18 behoben, soweit eindeutig: Anrede auch über „Herr“/„Frau“/„Dame“ mit Name, Platzhalter oder Verb; nicht bei
+  Titel danach („Frau Dr.“), nicht bei „Frau des …“, nicht bei Zeichen für beide Geschlechter; Fürwörter werden nicht gedeutet.
+- Angepasste Bestandstests (altes Verhalten): `test_brief_icd_vorschlag.py` (Beleg „ICD I10.9“ scheitert jetzt schon als
+  Ausschnitt) und `test_brief_plausi.py` (fünfter Datenblock `entwurf_gestrichen`).
+- Grenzen und Annahmen: Ein angesagtes „Komma“ trennt immer, auch in einer Aufzählung nach einer Verneinung („kein
+  Fieber Komma Husten“ wird zu zwei Einheiten); in Zeilen ohne Abschnittstitel gilt eine Fundstelle nur, wenn
+  `brief-diktat-struktur` sie demselben Abschnitt zuordnet; Verneinungs-, Angehörigen- und Anweisungswörter sind
+  Wortlisten, kein Sprachverständnis; Präparate, die nur der Entwurf nennt, erkennt der Code nicht (kein Verzeichnis).
+- Hinweis an den Lead: Die B28-Tests `test_r13_alle_injection_erkenner_urteilen_gleich` bleiben rot, solange die Listen
+  der anderen Bereiche (Eingang, Überweisung, Datenschutz) anders urteilen; die beiden Arztbrief-Listen sind jetzt eine.
+
 ### T45 Abrechnung A (EBM, Diagnose, Doppel, Ausschlüsse)
 - Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: in Prüfung (2026-12-17)
 - Akzeptanz: je Fehlerart mindestens ein Gold-Fall erkannt; feste Regeln als Tool.

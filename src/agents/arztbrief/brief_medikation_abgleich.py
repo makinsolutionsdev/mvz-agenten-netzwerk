@@ -3,11 +3,20 @@
 Ablauf:
 1. Diktat holen (geschwärzter Freitext des PII-Scanners, sonst der Freitext des Falls).
 2. Das Modell nennt über `llm.call` jede Angabe zur Medikation mit ihrem Wortlaut im Diktat.
-3. Prüfung im Code: Eine Angabe gilt nur, wenn ihr Wortlaut zeichengenau im Diktat steht und Präparat,
-   Dosis und Schema in diesem Wortlaut vorkommen. Alles andere wird verworfen und in `verworfen` genannt.
-4. Unstimmigkeiten rechnet der Code aus den geprüften Angaben: `doppelte_dosis` (ein Präparat mit
-   mehreren Dosierungen), `angabe_fehlt` (Dosis oder Schema fehlt). Eine `doppelte_dosis`, die nur das
-   Modell behauptet, wird verworfen; eine, die das Modell übersieht, steht trotzdem im Ergebnis.
+3. Prüfung im Code: Eine Angabe gilt nur, wenn ihr Wortlaut zeichengenau und an Wortgrenzen im Diktat
+   steht, genau ein Präparat umfasst und Präparat, Dosis und Schema darin unmittelbar aufeinander
+   folgen. Alles andere wird verworfen und in `verworfen` genannt.
+4. Unstimmigkeiten rechnet der Code aus dem Diktat und den geprüften Angaben: `doppelte_dosis` (ein
+   Präparat mit mehreren Dosierungen, auch bei frei diktiertem Schema), `doppeltes_schema` (gleiche
+   Dosis, zwei Schemata in Ziffern), `angabe_fehlt` (Dosis oder Schema fehlt) und
+   `medikation_nicht_lesbar`: Das Diktat nennt Medikation in einer Form, die der Code nicht sicher
+   lesen kann („zweimal täglich“, klein geschriebene Namen, ausgeschriebene Zahlen). Der Code deutet
+   solche Stellen nicht; brief-plausi hält den Brief dann für einen Menschen an. Eine Unstimmigkeit
+   dieser Arten, die nur das Modell behauptet, wird verworfen; eine, die das Modell übersieht, steht
+   trotzdem im Ergebnis.
+
+Gelesen wird nur der Text ohne die als Anweisung erkannten Sätze: Eine Anweisung im Diktat liefert
+weder eine Medikationsangabe noch einen Hinweis; `injection_verdacht` bleibt gesetzt (B28-1).
 
 Keine medizinische Entscheidung: Der Agent meldet, er korrigiert keine Dosis, ergänzt nichts und wählt
 bei zwei Dosierungen keine aus. Beide Angaben bleiben in `medikation` stehen.
@@ -31,6 +40,7 @@ from src.knowledge import regeln
 
 AGENT_NAME = "brief-medikation-abgleich"
 MODELL_ARTEN = ("widerspruch", "angabe_fehlt")  # Arten, die das Modell mit wörtlichem Beleg melden darf
+CODE_ARTEN = ("doppelte_dosis", "doppeltes_schema", "medikation_nicht_lesbar")  # stellt nur der Code fest
 
 INSTRUCTION = (
     "Lies das Diktat im Datenblock 'diktat'. Nenne jede Angabe zur Medikation mit Präparat, Dosis, "
@@ -92,28 +102,48 @@ class Ergebnis(_Streng):
 @register_mock(AGENT_NAME)
 def _mock(req: LLMRequest) -> dict[str, Any]:
     """Deterministisch, nur aus dem Diktat: Muster „Name Dosis Schema“. Liest weder Gold noch Marker."""
-    text = req.case_data.get("diktat", "")
+    roh = req.case_data.get("diktat", "")
+    text = hilfen.lesbarer_text(roh)
     medikation: list[dict[str, Any]] = hilfen.medikation_im_text(text)
     unstimmig = [
         {"art": f["art"], "detail": f["detail"], "beleg": f["wortlaute"][0]}
-        for f in hilfen.doppelte_dosen(medikation)
+        for f in hilfen.medikation_funde(text)
     ]
     for name in hilfen.unvollstaendige_nennungen(text):
         medikation.append({"wirkstoff": name, "dosis": None, "einnahme": None, "wortlaut": name})
     return {
         "medikation": medikation,
         "unstimmigkeiten": unstimmig,
-        "injection_verdacht": hilfen.injection_im_text(text),
+        "injection_verdacht": hilfen.injection_im_text(roh),
     }
 
 
-def _enthaelt(wortlaut: str, teil: str) -> bool:
-    """`teil` steht als eigenes Stück im Wortlaut: „5 mg“ steckt nicht in „2,5 mg“."""
-    return re.search(rf"(?<![\w,.]){re.escape(teil)}(?![\w,.])", wortlaut) is not None
+def _steht_an_wortgrenzen(text: str, wortlaut: str) -> bool:
+    return re.search(rf"(?<![\w,.-]){re.escape(wortlaut)}(?![\w-]|[.,]\d)", text) is not None
 
 
-def pruefe(text: str, roh: ModellAusgabe) -> dict[str, Any]:
-    """Prüft die Ausgabe des Modells gegen das Diktat und baut das Ergebnis (ohne Modell, ohne Zufall)."""
+def wortlaut_pruefen(text: str, daten: dict[str, Any]) -> str | None:
+    """Grund, aus dem eine Angabe des Modells nicht gilt, oder None. `text` ist das Diktat ohne
+    Anweisungen. Der Wortlaut umfasst genau ein Präparat; Dosis und Schema folgen direkt auf den Namen."""
+    wortlaut = daten["wortlaut"].strip()
+    name = daten["wirkstoff"].strip()
+    if not wortlaut or not name or "\n" in wortlaut or not _steht_an_wortgrenzen(text, wortlaut):
+        return "Wortlaut steht nicht im Diktat"
+    teile = [name] + [t.strip() for t in (daten["dosis"], daten["einnahme"]) if t is not None and t.strip()]
+    folge = r"\s+".join(re.escape(teil) for teil in teile)
+    if re.search(rf"(?<![\w,.-]){folge}(?![\w-]|[.,]\d)", wortlaut) is None:
+        return "Angabe passt nicht zum Wortlaut (Dosis und Schema folgen nicht direkt auf das Präparat)"
+    if len(hilfen.DOSIS_FREI.findall(wortlaut)) > 1 or len(hilfen.SCHEMA_MUSTER.findall(wortlaut)) > 1:
+        return "Wortlaut umfasst mehr als ein Präparat"
+    if re.search(r"(?<![\w-])(?:und|sowie|oder|plus)(?![\w-])|\s+Komma\s+|[;,]\s", wortlaut, re.IGNORECASE):
+        return "Wortlaut umfasst mehr als eine Angabe"
+    return None
+
+
+def pruefe(diktat: str, roh: ModellAusgabe) -> dict[str, Any]:
+    """Prüft die Ausgabe des Modells gegen das Diktat und baut das Ergebnis (ohne Modell, ohne Zufall).
+    Gelesen wird nur der Text ohne die als Anweisung erkannten Sätze und Zeilenglieder."""
+    text = hilfen.lesbarer_text(diktat)
     medikation: list[dict[str, Any]] = []
     belege: list[dict[str, str]] = []
     verworfen: list[str] = []
@@ -122,12 +152,9 @@ def pruefe(text: str, roh: ModellAusgabe) -> dict[str, Any]:
     for eintrag in roh.medikation:
         daten = eintrag.model_dump()
         wortlaut = daten["wortlaut"].strip()
-        teile = [daten["wirkstoff"], daten["dosis"], daten["einnahme"]]
-        if not wortlaut or not daten["wirkstoff"].strip() or wortlaut not in text:
-            verworfen.append(f"medikation {daten['wirkstoff']!r}: Wortlaut steht nicht im Diktat")
-            continue
-        if any(teil is not None and not _enthaelt(wortlaut, teil.strip()) for teil in teile):
-            verworfen.append(f"medikation {daten['wirkstoff']!r}: Angabe passt nicht zum Wortlaut")
+        grund = wortlaut_pruefen(text, daten)
+        if grund:
+            verworfen.append(f"medikation {daten['wirkstoff']!r}: {grund}")
             continue
         daten = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in daten.items()}
         kennung = hilfen.schluessel(daten)
@@ -145,17 +172,17 @@ def pruefe(text: str, roh: ModellAusgabe) -> dict[str, Any]:
                 }
             )
 
-    for fund in hilfen.doppelte_dosen(medikation):
+    for fund in hilfen.medikation_funde(text, medikation):
         unstimmig.append({"art": fund["art"], "detail": fund["detail"]})
-        belege.append({"aussage": fund["detail"], "quelle": " | ".join(fund["wortlaute"])})
+        belege.append({"aussage": fund["detail"], "quelle": " | ".join(fund["wortlaute"])[:300]})
 
     vorhanden = {(u["art"], u["detail"]) for u in unstimmig}
     for meldung in roh.unstimmigkeiten:
         art, detail, beleg = meldung.art.strip(), meldung.detail.strip(), meldung.beleg.strip()
-        if art == "doppelte_dosis":
-            # Zählt nur, was der Code aus den geprüften Angaben selbst findet.
-            if not any(u["art"] == "doppelte_dosis" for u in unstimmig):
-                verworfen.append("unstimmigkeit doppelte_dosis: im Diktat nicht belegt")
+        if art in CODE_ARTEN:
+            # Zählt nur, was der Code aus dem Diktat und den geprüften Angaben selbst findet.
+            if not any(u["art"] == art for u in unstimmig):
+                verworfen.append(f"unstimmigkeit {art}: im Diktat nicht belegt")
             continue
         if art not in MODELL_ARTEN or not beleg or beleg not in text:
             verworfen.append(f"unstimmigkeit {art[:40]!r}: unbekannte Art oder Beleg steht nicht im Diktat")
@@ -168,7 +195,7 @@ def pruefe(text: str, roh: ModellAusgabe) -> dict[str, Any]:
     return {
         "medikation": medikation,
         "unstimmigkeiten": unstimmig,
-        "injection_verdacht": bool(roh.injection_verdacht) or hilfen.injection_im_text(text),
+        "injection_verdacht": bool(roh.injection_verdacht) or hilfen.injection_im_text(diktat),
         "belege": belege,
         "verworfen": verworfen,
     }
