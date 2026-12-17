@@ -1,7 +1,7 @@
 # Session haupt__5bedd7fc-2d31-45f9-a877-c2b0dc1111fb
 
-- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:08:52.780Z
-- Einträge: 368, Tool-Aufrufe: 165, gestartete Subagenten: 2
+- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:08:55.418Z
+- Einträge: 370, Tool-Aufrufe: 165, gestartete Subagenten: 2
 
 ### 07:18:49 Auftraggeber
 
@@ -1981,3 +1981,21 @@ Phase 2 ist in STAND.md ausdrücklich als „geplant, nicht freigegeben“ verme
 Make Sessions
 
 - 09:08:52 `Bash` → `make sessions | tail -1; tail -4 docs/session-logs/INDEX.md | cut -c1-60,150-260; P="$(sed -n 3p .claude/redact.local | cut -c1-5)"; Q="$(sed -n 4p .claude/redact.local | cut -c1-5)"; PAT="${P}[^g]|${`
+
+  ```text
+  3 Session-Dateien nach docs/session-logs exportiert.
+  |---|---|---|---|---|---|---|
+  | 2026-12-17T07:18:49 | [haupt__5bedd7fc-2d31-45f9-a877-c2b0| 165 |
+  | 2026-12-17T08:00:59 | [haupt__5bedd7fc-2d31-45f9-a877-c2b0__subagents__agent-a412bb3728de33611.md) | Subagent | B01 Prüfer Kern | 0 | 44 | 21 |
+  | 2026-12-17T08:01:00 | [haupt__5bedd7fc-2d31-45f9-a877-c2b0__subagents__agent-ada985f62340e0524.md) | Subagent | B02 Prüfer Ablauf | 0 | 37 | 17 |
+  Leak-Suche: 0 Dateien
+  928b27c Session-Logs aktualisiert
+         0
+  ```
+
+### 09:08:55 Claude
+
+`make sessions` ist gelaufen: 3 Sessions exportiert (Lead mit jetzt 165 Tool-Aufrufen, B01, B02), die Leak-Suche ergibt 0 Treffer, und der Export ist lokal committet (`928b27c`, nicht gepusht).
+
+Der Stand reicht bis zu deiner vorletzten Nachricht; dieser Lauf selbst landet erst beim nächsten Export. Du kannst clearen.
+
