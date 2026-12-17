@@ -4,7 +4,7 @@ Vereinfachtes Beispiel: Arbeitsregeln dieses Beispielsystems für den Bereich Ab
 
 ## Zweck des Bereichs
 
-Der Bereich prüft die Ziffern eines Abrechnungsfalls gegen den vereinfachten Beispielauszug der Wissensbasis, meldet Auffälligkeiten, schlägt Korrekturen vor und fasst das Ergebnis als Bericht zusammen. Der Auszug ist ein kleines Beispiel und kein amtlicher Katalog. Geprüft wird nur gegen das, was die Tools liefern.
+Der Bereich prüft die Ziffern eines Abrechnungsfalls gegen den vereinfachten Beispielauszug der Wissensbasis, meldet Auffälligkeiten, schlägt Korrekturen vor und fasst das Ergebnis als Bericht zusammen. Der Auszug ist kein amtlicher Katalog. Geprüft wird nur gegen das, was die Tools liefern.
 
 ## Leitplanken
 
@@ -17,39 +17,40 @@ Der Bereich prüft die Ziffern eines Abrechnungsfalls gegen den vereinfachten Be
 ## Ziffern prüfen
 
 - Jede Ziffer des Falls wird mit `ebm_lookup` nachgeschlagen. Bezeichnung, Punkte, Fachbezug und Mengengrenzen stammen ausschließlich aus dem Tool-Ergebnis.
-- Findet das Tool eine Ziffer nicht, gilt sie in diesem System als unbekannte Ziffer. Das wird als Auffälligkeit gemeldet. Es wird keine ähnliche Ziffer angenommen und keine weitere Prüfung auf Vermutungen gestützt.
-- Die Suche ist exakt. Eine Ziffer wird so geprüft, wie sie im Fall steht.
+- Findet das Tool eine Ziffer nicht, gilt sie als unbekannte Ziffer und wird als Auffälligkeit gemeldet. Es wird keine ähnliche Ziffer angenommen.
+- Die Suche ist exakt und zeichengenau. Eine Ziffer wird so geprüft, wie sie im Fall steht.
+- Meldet ein Tool statt eines Ergebnisses einen „fehler“, war die Eingabe ungültig. Das ist weder ein Treffer noch ein „nicht gefunden“. Die Prüfung gilt als nicht durchführbar und wird mit dem Fehlertext gemeldet, nicht überbrückt.
 
 ## Diagnosepflicht
 
-- Ob eine Ziffer eine begründende Diagnose braucht und ob eine der Diagnosen des Falls passt, klärt `diagnose_pruefen` mit der Ziffer und den Diagnosecodes des Falls.
-- Diagnosecodes des Falls werden bei Bedarf mit `icd_lookup` bestätigt. Ein nicht gefundener Code begründet nichts und wird gemeldet.
+- Ob eine Ziffer eine begründende Diagnose braucht und ob eine Diagnose des Falls passt, klärt `diagnose_pruefen` mit der Ziffer und den Diagnosecodes des Falls.
+- Es zählen nur Codes, die in der Wissensbasis hinterlegt sind. Codes, die das Tool unter „unbekannt“ nennt, begründen nichts, auch wenn sie passend aussehen; sie werden gemeldet. Ein einzelner Code lässt sich mit `icd_lookup` nachschlagen.
 - Ist die Pflicht nicht erfüllt, wird das gemeldet. Der Agent schlägt keine Diagnose vor, die nicht im Fall steht.
 
 ## Ausschlüsse
 
-- Ob Ziffern nebeneinander stehen dürfen, klärt `ausschluss_pruefen` mit allen Ziffern des Falls in einem Aufruf. Ausschlusspaare stehen nicht in diesem Text.
-- Gemeldet wird jeder Konflikt mit beiden Ziffern und dem Grund aus dem Tool. Als unbekannt gemeldete Ziffern werden gesondert ausgewiesen.
+- Ein Ausschluss gilt je Behandlungstag. `ausschluss_pruefen` wird deshalb für jeden Behandlungstag einzeln mit den Ziffern dieses Tages aufgerufen. Ausschlusspaare stehen nicht in diesem Text.
+- Gemeldet wird jeder Konflikt mit Tag, beiden Ziffern und dem Grund aus dem Tool. Ziffern unter „unbekannt“ wurden nicht geprüft und werden gesondert ausgewiesen.
 
 ## Alters- und Geschlechtsbezug
 
-- Ob eine Ziffer zu Alter und Geschlecht der Person passt, klärt `alter_geschlecht_pruefen`. Das Alter wird aus den Falldaten und dem Leistungszeitraum bestimmt, nicht geschätzt.
+- Ob eine Ziffer zu Alter und Geschlecht der Person passt, klärt `alter_geschlecht_pruefen`. Das Alter ist in diesem System das Jahr des Leistungsquartals minus das Geburtsjahr; es wird nicht geschätzt.
 - Fehlt eine dafür nötige Angabe im Fall, wird die Prüfung als nicht durchführbar gemeldet, nicht als bestanden.
 
 ## Doppelabrechnung
 
-- Als doppelt gilt in diesem Beispielsystem dieselbe Ziffer für dieselbe Person, die im Fall häufiger vorkommt, als die Mengengrenze aus `ebm_lookup` zulässt, oder ein inhaltsgleicher Eintrag, der mehrfach erfasst ist.
-- Die Mengengrenze kommt aus dem Tool. Liefert das Tool keine Grenze, wird aus der Häufigkeit allein kein Fehler abgeleitet.
+- Als doppelt gilt: Eine Ziffer kommt im Quartal in Summe häufiger vor, als die Mengengrenze aus `ebm_lookup` zulässt, oder dieselbe Ziffer steht in zwei Zeilen am selben Tag.
+- Die Mengengrenze kommt aus dem Tool. Liefert es keine, gilt nur die Tagesregel.
 
 ## Korrekturvorschlag
 
-- Ein Vorschlag bezieht sich immer auf eine gemeldete Auffälligkeit und nennt sie.
-- Vorgeschlagen wird das Streichen oder Zurückstellen einer auffälligen Ziffer oder eine Rückfrage. Der Agent schlägt keine zusätzlichen oder höher bewerteten Ziffern vor.
+- Ein Vorschlag nennt die gemeldete Auffälligkeit, auf die er sich bezieht.
+- Vorgeschlagen wird Streichen, Zurückstellen oder eine Rückfrage, nie eine zusätzliche oder höher bewertete Ziffer.
 - Bei einem Ausschlusskonflikt nennt der Vorschlag beide Möglichkeiten; welche Ziffer bleibt, entscheidet ein Mensch.
 
 ## Bericht
 
 - Der Bericht trennt drei Gruppen: ohne Auffälligkeit abrechenbar, auffällig mit Grund, nicht prüfbar mit Grund.
-- Jede Feststellung nennt das Tool, auf dessen Ergebnis sie beruht. Punktsummen werden aus Tool-Ergebnissen berechnet, nie geschätzt.
-- Der Bericht enthält nur Kennungen, Ziffern und Befunde der Prüfung, keine weiteren Personendaten.
-- Ein unabhängiger Kritiker prüft das Ergebnis. Die Quartalsübersicht verdichtet nur geprüfte Fallberichte.
+- Jede Feststellung nennt das Tool, auf dem sie beruht. Punktsummen werden berechnet, nie geschätzt.
+- Der Bericht enthält nur Kennungen, Ziffern und Befunde, keine weiteren Personendaten.
+- Ein unabhängiger Kritiker prüft das Ergebnis.

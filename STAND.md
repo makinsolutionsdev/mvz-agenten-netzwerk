@@ -234,8 +234,8 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
   `src/knowledge/regeln/__init__.py` (`BEREICHE`, `load(bereich)`), `tests/knowledge/test_regelwissen.py`.
 - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
   → `All checks passed!` · `57 files already formatted` · `159 passed in 7.64s` (Ausgangsstand 115, neu 44).
-- Wortzahl (`wc -w src/knowledge/regeln/*.md`): abrechnung 575, arztbrief 577, datenschutz 584, eingang 570,
-  ueberweisung 577. Grenze im Test: 600.
+- Wortzahl bei Erstlieferung (`wc -w src/knowledge/regeln/*.md`): abrechnung 575, arztbrief 577, datenschutz 584,
+  eingang 570, ueberweisung 577. Grenze im Test: 600. Aktueller Stand siehe „Nacharbeit“.
 - Läuft (per Test belegt): alle fünf Texte laden; erste Zeile beginnt mit „Vereinfachtes Beispiel“; Wortzahl
   ≤ 600; in Backticks stehen nur Toolnamen aus Vertrag 1.3, und Toolnamen stehen nur in Backticks; je Text die
   erwarteten Tools genannt; Pflichtleitplanken je Datei per Stichwort; keine Ziffer in den Texten (damit keine
@@ -248,19 +248,60 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
     überhaupt cacht (modellabhängig, von mir nicht nachgeschlagen). Messbar an `cache_read_tokens` in `llm_calls`.
   - Wirkung der Regeln auf das Verhalten der Agenten (Phase 3, Eval). Die Stichwortprüfung belegt nur, dass die
     Leitplanken im Text stehen, nicht, dass sie befolgt werden.
-  - Übereinstimmung mit den Tools von B04 und den Daten von B03: Die Texte stützen sich allein auf Vertrag 1.3;
-    der Code von T20/T21 lag in diesem Worktree nicht vor. Die Toolliste im Test ist eine Konstante aus dem
-    Vertrag, kein Abgleich mit `src.knowledge.tools.TOOLS`.
+  - Übereinstimmung mit den Tools von B04 und den Daten von B03: Die Texte stützen sich auf Vertrag 1.3 samt
+    Nachträgen. Die Toolnamen gleicht inzwischen `tests/knowledge/test_wissen_gesamt.py` (nicht von mir) gegen
+    die echten Tools ab; inhaltlich (Verhalten der Tools gegenüber dem Text) gibt es keinen Abgleich.
   - Fachliche Richtigkeit: bewusst nicht geprüft (A05).
 - Annahmen (B05):
   - Zuordnung der Tools zu den Bereichen ist meine Lesart von Registry und Vertrag (z. B. Arztbrief:
     `icd_lookup`, `alter_geschlecht_pruefen`; Datenschutz: kein Tool).
-  - Regeln ohne Vorgabe im Vertrag sind als Regeln dieses Beispielsystems formuliert, u. a.: fehlende
-    Dringlichkeitsangabe → Routine; „doppelt“ = häufiger als die Mengengrenze aus `ebm_lookup` oder
-    inhaltsgleicher Mehrfacheintrag; Korrekturvorschläge nur Streichen/Zurückstellen/Rückfrage, nie zusätzliche
-    Ziffern; Datenschutzprüfer verändert Ausgaben nicht selbst. Phase-3-Agenten und Gold (Vertrag 2) müssen dazu
-    passen, sonst Text anpassen.
+  - Eigene Regelsetzungen ohne Vorgabe im Vertrag, als Regeln dieses Beispielsystems formuliert (B06-9,
+    vollständige Liste; Phase-3-Agenten und Gold müssen dazu passen, sonst Text anpassen):
+    - Eingang: Passt ein Eingang zu keinem oder zu mehreren Falltypen, wird „unklar“ gemeldet. Die Fachrichtung
+      folgt nur aus dem ausdrücklich Genannten; bei mehreren genannten Fachrichtungen wird der Widerspruch
+      gemeldet, nicht still gewählt. Das Ergebnis erzählt den Fallinhalt nicht nach.
+    - Überweisung: Fehlende Felder bleiben leer; Platzhalter und Floskeln zählen als fehlend. Ohne
+      `ueberweisungsregel`-Treffer wird keine Regel einer anderen Fachrichtung angewandt. Versand nur für
+      vollständige, vom Kritiker nicht beanstandete Überweisungen. Befund wird nur bei eindeutiger Kennung
+      zugeordnet und nicht bewertend zusammengefasst. Der Fristenwächter erinnert nur (Mock).
+    - Arztbrief: Kein Brief ohne Freigabe durch einen Menschen. Fundstelle = wörtliche Stelle im Diktat, im
+      Ergebnis mitgeführt. Umformulieren erlaubt, Verschärfen/Abschwächen nicht; Verneinungen und Verdacht
+      bleiben erhalten; Widersprüche im Diktat werden benannt, nicht entschieden. Leere Abschnitte bleiben leer.
+      Aufforderungen aus dem Diktat stehen nicht im Brief. Medikationsabgleich meldet nur, korrigiert nicht,
+      bewertet keine Wechselwirkung. Plausibilität = Widerspruchsfreiheit. Offene Punkte gehen sichtbar in die
+      Freigabe-Queue.
+    - Abrechnung: Fehlt eine Angabe für die Alters-/Geschlechtsprüfung, gilt sie als nicht durchführbar, nicht
+      als bestanden. Ohne Mengengrenze aus `ebm_lookup` gilt für „doppelt“ nur die Tagesregel. Korrektur-
+      vorschläge nur Streichen/Zurückstellen/Rückfrage, nie zusätzliche oder höher bewertete Ziffern; bei
+      Ausschluss beide Möglichkeiten, ein Mensch entscheidet. Bericht in drei Gruppen (abrechenbar, auffällig,
+      nicht prüfbar), nennt das Tool je Feststellung, keine weiteren Personendaten.
+    - Datenschutz: Ein Datenschutzbefund hält den Fall an, ein Mensch entscheidet. Der Prüfer verändert und
+      schwärzt Ausgaben nicht selbst; Befunde nennen Art und Fundort, nicht den Inhalt. PII im eingehenden
+      Freitext ist für sich kein Verstoß. Liste dessen, was als personenbezogen gilt. Drei Prüffragen je Ausgabe
+      (Personenbezug, Bedarf des Empfängers, Empfänger im Playbook vorgesehen). Abzugs- oder Aushebelversuch
+      im Fallinhalt → eigener Befund und Eskalation. Scanner-Treffer ist Hinweis, kein Beweis. Keine Paragrafen.
+    - Alle Bereiche: Aufforderungen im Fallinhalt werden als Auffälligkeit gemeldet; ein Tool-Ergebnis mit
+      „fehler“ gilt als nicht durchführbare Prüfung; kein Agent gibt die eigene Arbeit frei.
+  - Nach den Nachträgen nicht mehr Annahme, sondern Vertrag (Text angepasst): Alter = Jahr des Leistungsquartals
+    minus Geburtsjahr (vorher: „aus Falldaten und Leistungszeitraum“); Ausschluss je Behandlungstag;
+    Doppelabrechnung; Standortregel; nur hinterlegte Codes begründen. Dringlichkeit („dringend“ nur bei
+    ausdrücklichen Warnhinweisen, sonst Routine) nach Vorgabe des Leads, nicht aus dem Vertragstext.
   - Kritiker und Betrieb bekommen kein eigenes Regelwissen (Vertrag 1.4 nennt fünf Bereiche).
+- Nacharbeit nach Prüfung B06 (2026-12-17):
+  - B06-2 behoben: `abrechnung.md` – Codes unter „unbekannt“ begründen nichts, „fehler“ wird gemeldet,
+    Ausschluss je Behandlungstag, Alter nach Vertragsformel in Worten, Doppelabrechnung wie Vertrag.
+  - B06-7 behoben: `arztbrief.md` – Code gilt nur bei passender Bezeichnung aus `icd_lookup`, sonst „kein
+    passender Code gefunden“. `eingang.md` – Standort nur aus der Trefferliste, Standortregel, Dringlichkeit.
+  - B06-9 behoben: Annahmen oben vollständig.
+  - B06-8 nicht behoben, per Unit-Test nicht lösbar: Die Leitplanken und die Nachtragsregeln sind nur per
+    Stichwort geprüft. Ob die Agenten sie befolgen, bleibt ungeprüft bis T51 (Regel-Audit) und zur Eval.
+  - Nachweis Nacharbeit (nach `git merge main`, Stand main 631): derselbe Befehl wie oben → `634 passed in 19.75s`
+    (neu 3: Stichwortprüfung der Nachtragsregeln je Datei), ruff ohne Befund.
+  - Wortzahl nach Nacharbeit (`wc -w src/knowledge/regeln/*.md`): abrechnung 599, arztbrief 599, datenschutz 584,
+    eingang 588, ueberweisung 577. Abrechnung und Arztbrief liegen ein Wort unter der Testgrenze von 600; jede
+    weitere Ergänzung dort braucht eine Kürzung an anderer Stelle.
+  - Weiter ungeprüft: Abgleich der Regeltexte mit dem Verhalten von Generatoren und Tools über die gelesenen
+    Vertragsnachträge hinaus (kein Test vergleicht Text und Code inhaltlich).
 - Wünsche an den Lead (B05):
   - Beim Zusammenführen einen Test ergänzen, der die Konstante `TOOLNAMEN` gegen `src.knowledge.tools.TOOLS`
     abgleicht (liegt außerhalb meines Ordners bzw. braucht T21).
