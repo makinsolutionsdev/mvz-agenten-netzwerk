@@ -188,8 +188,49 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Befunde: –
 
 ### T24 Kosten-Wächter und Rate-Limiter
-- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: offen
+- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: in Prüfung (2026-12-17, wartet auf B09)
 - Akzeptanz: 80 % → Drosselung, 100 % → LLM-Stopp, beides per Test an der Grenze; Token-Bucket; Backoff bei 429/529.
+- Dateien: `src/agents/betrieb/kosten_waechter.py`, `src/agents/betrieb/rate_limiter.py`, `tests/betrieb/test_kosten_waechter.py` (25 Tests, davon 1 erwarteter Fehlschlag), `tests/betrieb/test_rate_limiter.py` (19), `tests/betrieb/test_breaker_konfigfehler.py` (12). Kern, Registry und `conftest.py` unverändert.
+- Nachweis (beide aus dem Worktree, 2026-12-17; Ausgangsstand 115 bestanden, dazu 55 neue plus 1 erwarteter Fehlschlag):
+  - `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"` → `All checks passed!` · `55 files already formatted` · `170 passed, 1 xfailed in 8.61s`
+  - `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q` → `170 passed, 1 xfailed in 7.73s`
+  - `tests/betrieb` zusätzlich 5-mal (fakeredis) und 3-mal (echtes Redis) hintereinander: jedes Mal `55 passed, 1 xfailed`.
+- **Läuft (per Test belegt):**
+  - Grenzen über `ctx.llm.call` im Mock: knapp unter 80 % normal ohne Pause; ab genau 80 % Drosselung, die angewandte Pause ist die vom Regler gesetzte `budget:delay`; knapp unter 100 % geht der Aufruf, wenn die Reservierung hineinpasst, sonst `BudgetStopped` ohne Handler-Aufruf; ab 100 % `BudgetStopped`, kein Aufruf, Kosteneintrag 0, Zähler nicht über Budget.
+  - kosten-waechter: `ops:budget` mit genau den sechs Vertragsfeldern; `budget:delay` steigt von 1 s (80 %) linear auf 5 s (100 %), nie unter `MIN_THROTTLE_S`, nie über ein Viertel des Schritt-Timeouts; `ops.alert` `budget-drossel`/`budget-stopp`/`budget-normal` genau einmal je Wechsel, auch über Neustarts (Stand in `ops:budget:gemeldet`, Meldung und Stand in einer Redis-Transaktion).
+  - Abgleich A07: beim Start (`setup`) und alle 60 s; Summe aus `llm_calls` nur für den echten UTC-Tag (Tagesgrenzen getestet); nur nach oben; Zähler über dem Log (laufende Reservierung) bleibt; unlesbarer oder negativer Zähler wird nicht angefasst und als `stopp` gemeldet. Gegenprobe im Test: ohne Abgleich drosselt der Kern nach Redis-Verlust nicht.
+  - Token-Bucket über `llm.call`: Burst, Wartezeit auf Vorschuss, Ablehnung über `MAX_WAIT_S` ohne Token-Abzug, Nachfüllen bis zum Burst.
+  - Backoff: nach 429 (Mock-Chaos-Schalter und Live-Pfad mit Attrappe) und 529 (Live-Pfad mit Attrappe) kein Aufruf bis `rl:backoff_until`, genau am Ende wieder; `retry-after` aus dem Header bzw. Vorgabe 20 s/30 s; Reservierung wird freigegeben.
+  - rate-limiter: halbiert `rl:config.rate` je neuem Backoff (nie unter 0,5), hebt nach je 30 s ohne Treffer und ohne laufendes Backoff um 0,5 (nie über 5), kappt vorgefundene Werte über 5 sofort; `ops.alert` `rate-backoff` genau einmal je Backoff, auch über Neustarts; Nachzügler im selben Fenster senken und melden nicht erneut; `ops:rate` mit genau den fünf Vertragsfeldern.
+  - Fail-closed ohne Agenten: Drosselung (Kern-Vorgabe 2 s, Nullwert wird zu 0,2 s), Stopp, Bucket und Backoff greifen, ohne dass je ein Regler lief, und gelten nach dessen Ausfall weiter.
+  - Beide Agenten in der echten Schleife (`run()`), ohne `tick`-Fehler; Registry lädt sie statt der Stubs.
+  - B02-15: 401, 403 und 404 werden vom Circuit Breaker gezählt (je einzeln, gemischt, Öffnen nach 5 in Folge, Zurücksetzen durch Erfolg, Halb-offen öffnet nach einem Fehler sofort wieder; 400 zählt nicht). **Der Kern verhält sich wie in STAND.md behauptet, B02-15 kann geschlossen werden.**
+- **Läuft nicht:** `test_kern_abrechnung_ueber_mitternacht_darf_den_neuen_tag_nicht_sperren` ist ein erwarteter Fehlschlag (`xfail`, strikt) und belegt Kern-Befund B07-K1 unten. Sonst nichts bekannt.
+- **Ungeprüft:**
+  - Kein Lauf im Compose-Netz (`make mock`/`make up` startet nur der Lead): Zusammenspiel mit 40 Agenten über Prozessgrenzen und der Abgleich nach einem echten Redis-Neustart sind nur im Test nachgestellt.
+  - Kein Aufruf gegen die echte API: 429/529/401/403/404 kommen von einer Attrappe, die die Fehlerklassen des SDK wirft (A03 bleibt offen).
+  - Mehrere Replikate desselben Betriebsagenten: Die Transaktion mit `WATCH` ist dafür ausgelegt, es gibt aber keinen Test mit zwei gleichzeitigen Instanzen.
+  - Die Regelwerte (Takt 1 s, Abgleich 60 s, Haltezeit 30 s, Verzögerung 1–5 s, Halbieren, +0,5 je 30 s) sind gesetzt, nicht gemessen.
+- Entscheidungen im eigenen Ordner (bitte prüfen, B09):
+  - Meldungen gehen per `XADD` in derselben Form wie `Bus.publish` auf `stream:events`, aber in einer Transaktion mit dem gemerkten Stand, nicht über `ctx.emit`. Nur so ist „genau eine Meldung je Wechsel“ auch bei einem Absturz zwischen Meldung und Merken haltbar.
+  - Entwarnung (`budget-normal` bzw. Rückstufung) wird erst gemeldet, wenn die niedrigere Stufe 30 s bestand; Verschärfung sofort. Grund: Reservierungen heben den Zähler an der Grenze kurz an und geben ihn wieder frei. `ops:budget.level` zeigt immer sofort die echte Stufe.
+  - Abgleich: Gab es für den Tag noch keinen Abgleich in Redis (erster des Tages oder Redis leer), wird die Log-Summe zum Zähler addiert (ein Rest im Zähler kann eine Reservierung nach dem Verlust sein); sonst wird genau auf die Log-Summe angehoben. Das erste kann um die seit dem Verlust schon abgerechneten Kosten zu hoch liegen, nie zu niedrig.
+  - Zusätzliche Schlüssel: `ops:budget:gemeldet`, `ops:budget:abgleich`, `ops:rate:stand`. `rate_limiter.py` importiert vier Hilfen aus `kosten_waechter.py` (kein dritter Dateiname im Auftrag).
+  - Tests holen die Fehlerklassen des SDK über `importlib` (nur für die Attrappe). Das Image bringt als HTTP-Bibliothek des SDK `httpx2` mit, nicht `httpx`.
+- Annahmen (B07):
+  - A07 ist für die Fälle im Test geschlossen; offen bleibt das Fenster von bis zu 60 s zwischen einem Redis-Verlust im laufenden Betrieb und dem nächsten Abgleich. In diesem Fenster zählt der Kern von 0.
+  - Eine Zeile in `llm_calls` trägt den Zeitpunkt des Schreibens, nicht der Buchung. Ein Aufruf über Mitternacht UTC zählt im Log zum neuen Tag.
+  - Mock-Kosten sind simuliert, werden aber wie echte gebucht; der Abgleich summiert deshalb alle Zeilen unabhängig vom Modus.
+- Befunde am Kern (nicht geändert):
+  - **B07-K1** (per Test belegt): `Limits.settle` bucht die Differenz auf den Schlüssel des aktuellen Tages. Reserviert ein Aufruf vor Mitternacht UTC und rechnet danach ab, wird der Zähler des neuen Tages negativ; `spent()` wertet das als ausgeschöpft → LLM-Stopp ohne Kosten, bis jemand den Schlüssel korrigiert. Der Kosten-Wächter hebt diese Sperre bewusst nicht auf (er lockert nichts), meldet sie aber als `budget-stopp` mit `grund`.
+  - **B07-K2** (nur gelesen, kein Test): Im Zustand halb offen setzt `breaker_check` den Schlüssel `cb:<modell>:probe`. Scheitert der Aufruf danach an Budget, Rate oder 429/529, ruft niemand `breaker_success`/`breaker_failure`; der Probe-Platz bleibt bis zum Ablauf (30 s) belegt und verzögert die Erholung.
+  - Hinweis, kein Mangel: Drossel-Pause und Token-Wartezeit laufen innerhalb des Schritt-Timeouts des Agenten. Ein von Hand sehr hoch gesetztes `budget:delay` würde Schritte in die Zeitüberschreitung treiben; der Regler bleibt deshalb unter einem Viertel des Timeouts.
+- Wünsche an den Lead (2026-12-17, B07):
+  - B07-K1 in `src/core/limits.py` beheben (z. B. Tagesschlüssel bei der Reservierung merken und beim Abrechnen denselben verwenden); danach schlägt der strikte `xfail`-Test an und die Markierung kann weg.
+  - Entscheiden, ob der Kosten-Wächter einen negativen Zähler aus `llm_calls` heilen darf. Bisher nein.
+  - Eigener `art`-Wert für eine Korrektur des Zählers (Vorschlag `budget-abgleich`)? Der Vertrag nennt nur drei Werte; die Korrektur steht deshalb bisher nur im Log und in `ops:budget:abgleich`.
+  - Vertrag Abschnitt 3 um die drei zusätzlichen Schlüssel ergänzen, falls das Dashboard sie zeigen soll.
+  - `httpx2` ist nur indirekt über das SDK im Image; wenn Tests die Fehlerklassen brauchen, wäre eine gemeinsame Attrappe in `tests/conftest.py` sinnvoll (liegt jetzt doppelt in zwei Testdateien).
 
 ### T25 Watchdog-Ausbau, Audit-Logger, Backpressure
 - Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: offen
