@@ -5,25 +5,29 @@ Reservierung) rechnet `src/core/limits.py` bei jedem Aufruf selbst. Fällt diese
 sie unverändert weiter. Der Agent tut darüber vier Dinge:
 
 1. Abgleich (Annahme A07): Beim Start und danach regelmäßig vergleicht er den Tageszähler in Redis
-   mit der Summe der Kosten in `llm_calls` für den echten UTC-Tag. Liegt der Zähler darunter, wird
-   er angehoben, nie gesenkt. Ein höherer Zähler ist kein Fehler: Er enthält die laufenden
-   Reservierungen.
-   - Kennt Redis für diesen Tag noch keinen Abgleich (erster Abgleich des Tages oder Redis hat
-     seinen Inhalt verloren), kann der Rest im Zähler eine Reservierung sein, die nach dem Verlust
-     entstand. Dann wird die Summe aus dem Log addiert (Zähler + Log): eher etwas zu hoch als zu
-     niedrig.
-   - Gab es heute schon einen Abgleich, ist Redis nicht leer gewesen; dann wird genau auf die Summe
-     aus dem Log angehoben.
+   mit dem, was er mindestens enthalten muss: der Summe der Kosten in `llm_calls` für den echten
+   UTC-Tag plus den offenen Reservierungen (`budget:reserviert:<tag>`, führt der Kern). Liegt der
+   Zähler darunter, wird er genau auf diesen Wert angehoben. Es wird nie addiert und nie gesenkt;
+   ein zweiter Abgleich ändert deshalb nichts mehr. Ein höherer Zähler ist kein Fehler.
    Einen unlesbaren oder negativen Zähler fasst er nicht an: Der Kern wertet ihn als ausgeschöpft
    (fail-closed), und diese Sperre hebt der Regler nicht auf.
-2. Drosselstufe: Er stellt `budget:delay` nach Auslastung ein, nie unter dem Minimum des Kerns.
+2. Drosselstufe: Er stellt `budget:delay` nach Auslastung ein, nie unter der Vorgabe, die der Kern
+   ohne Regler anwendet (2 s). Maßgeblich ist der volle Zähler, mit dem auch der Kern rechnet.
 3. Meldung: Jeder Stufenwechsel wird genau einmal als `ops.alert` gemeldet (`budget-drossel`,
    `budget-stopp`, `budget-normal`). Der zuletzt gemeldete Stand liegt in Redis; Meldung und Stand
    werden in einer Transaktion geschrieben, deshalb gibt es auch nach einem Neustart weder eine
    doppelte noch eine verlorene Meldung. Verschärfungen werden sofort gemeldet, Entwarnungen erst,
-   wenn die niedrigere Stufe eine Haltezeit lang bestand (Reservierungen lassen den Zähler an der
-   Grenze sonst hin- und herspringen).
+   wenn die niedrigere Stufe eine Haltezeit lang bestand.
 4. Stand: `ops:budget` (JSON: `spent_usd`, `budget_usd`, `share`, `level`, `delay_s`, `ts`).
+
+Zwei Sichten auf die Auslastung:
+- Die Stufe in `ops:budget` und in den Meldungen beruht auf dem VERBRAUCH: Zähler minus offene
+  Reservierungen. Eine Reservierung ist die Obergrenze eines laufenden Aufrufs und wird beim
+  Abrechnen durch die tatsächlichen Kosten ersetzt; ein einzelner laufender Aufruf knapp unter einer
+  Grenze ist deshalb kein Stufenwechsel.
+- Der Kern drosselt und stoppt nach dem VOLLEN Zähler (Verbrauch plus Reservierungen). Diese Sicht
+  steht in `ops:budget:kern`. Weicht `level` dort von `ops:budget.level` ab, hält der Kern gerade
+  Aufrufe strenger zurück, als es der Verbrauch allein verlangt.
 
 Jede Zahl stammt aus Redis oder aus `llm_calls`. Bei unlesbarem Zähler oder ungültigem Budget stehen
 `spent_usd` bzw. `share` auf `null`, die Stufe ist dann `stopp`.
@@ -34,6 +38,7 @@ Technische Timer laufen in echter Zeit (E11). Die Zeitquelle ist austauschbar (`
 Eigene Schlüssel neben dem Vertrag:
   ops:budget:gemeldet   JSON, zuletzt gemeldete Stufe und Beginn einer laufenden Haltezeit
   ops:budget:abgleich   JSON, Ergebnis des letzten Abgleichs
+  ops:budget:kern       JSON, Sicht des Kerns: `zaehler_usd`, `reserviert_usd`, `share`, `level`, `ts`
 """
 
 from __future__ import annotations
@@ -51,7 +56,7 @@ from redis.exceptions import WatchError
 from src.core import messages as m
 from src.core.agent import Agent
 from src.core.bus import EVENTS, EVENTS_MAXLEN
-from src.core.limits import MIN_THROTTLE_S, THROTTLE_AT
+from src.core.limits import THROTTLE_AT
 from src.core.messages import Event, StepResult, Task
 
 log = logging.getLogger("kosten-waechter")
@@ -59,40 +64,45 @@ log = logging.getLogger("kosten-waechter")
 KEY_STAND = "ops:budget"
 KEY_GEMELDET = "ops:budget:gemeldet"
 KEY_ABGLEICH = "ops:budget:abgleich"
+KEY_KERN = "ops:budget:kern"
 KEY_DELAY = "budget:delay"
 
 TICK_S = 1.0  # Takt des Reglers
 ABGLEICH_S = 60.0  # Abstand zwischen zwei Abgleichen mit llm_calls
 ENTWARNUNG_S = 30.0  # so lange muss eine niedrigere Stufe bestehen, bevor sie gemeldet wird
-DELAY_START_S = 1.0  # Verzögerung je Aufruf bei 80 %
+DELAY_KERN_S = 2.0  # Vorgabe des Kerns ohne Regler (limits.throttle_delay); darunter stellt er nie
 DELAY_MAX_S = 5.0  # Verzögerung je Aufruf kurz vor 100 %
+DELAY_KERN_MAX_S = 60.0  # Obergrenze des Kerns für budget:delay
 EPS_USD = 1e-6  # Toleranz für Rundung beim Vergleich Zähler gegen Log
 
 RANG = {"normal": 0, "drossel": 1, "stopp": 2}
 
-# Hebt den Zähler an, wenn er unter der Summe aus dem Log liegt. Senkt nie. Ein unlesbarer oder
-# negativer Zähler bleibt unberührt. Atomar, damit keine gleichzeitige Reservierung verloren geht.
-# ARGV: Summe aus dem Log, Toleranz, '1' = heute gab es schon einen Abgleich (auf die Summe anheben),
-# sonst '0' (Summe addieren).
+# Hebt den Zähler auf Log-Summe plus offene Reservierungen an, wenn er darunter liegt. Addiert
+# nie, senkt nie. Ein unlesbarer oder negativer Zähler bleibt unberührt. Atomar, damit keine
+# gleichzeitige Reservierung verloren geht.
+# KEYS: Tageszähler, Summe offener Reservierungen. ARGV: Summe aus dem Log, Toleranz.
 _ABGLEICH_LUA = """
 local raw = redis.call('GET', KEYS[1])
 local cur = 0
 if raw then cur = tonumber(raw) end
 if cur == nil or cur ~= cur or cur < 0 or cur == math.huge then
-  return {'unlesbar', tostring(raw)}
+  return {'unlesbar', tostring(raw), '0'}
 end
-local log_sum = tonumber(ARGV[1])
-if cur < log_sum - tonumber(ARGV[2]) then
-  if ARGV[3] == '1' then
-    redis.call('INCRBYFLOAT', KEYS[1], string.format('%.17g', log_sum - cur))
-  else
-    redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])
-  end
+local open = tonumber(redis.call('GET', KEYS[2]) or '0')
+if open == nil or open ~= open or open < 0 or open == math.huge then open = 0 end
+local target = tonumber(ARGV[1]) + open
+if cur < target - tonumber(ARGV[2]) then
+  redis.call('INCRBYFLOAT', KEYS[1], string.format('%.17g', target - cur))
   redis.call('EXPIRE', KEYS[1], 259200)
-  return {'angehoben', tostring(cur)}
+  return {'angehoben', tostring(cur), string.format('%.17g', open)}
 end
-return {'ok', tostring(cur)}
+return {'ok', tostring(cur), string.format('%.17g', open)}
 """
+
+
+def open_key(budget_key: str) -> str:
+    """Schlüssel der offenen Reservierungen zum Tageszähler (führt `limits.py`)."""
+    return budget_key.replace("budget:spent:", "budget:reserviert:", 1)
 
 
 def _s(value: Any) -> Any:
@@ -153,19 +163,26 @@ def ops_alert(agent: str, data: dict[str, Any], ts_sim: float, ts_real: float) -
 
 
 def delay_for(share: float | None, step_timeout_s: float) -> float:
-    """Verzögerung je Aufruf nach Auslastung: unter 80 % der Startwert (er gilt für den ersten
-    gedrosselten Aufruf), von 80 % bis 100 % linear bis zum Höchstwert, bei Stopp oder unbekannter
-    Auslastung der Höchstwert. Nie unter dem Minimum des Kerns und nie so lang, dass ein Schritt
-    allein durch die Verzögerung in sein Zeitlimit liefe."""
-    upper = max(MIN_THROTTLE_S, min(DELAY_MAX_S, step_timeout_s / 4))
-    lower = max(MIN_THROTTLE_S, min(DELAY_START_S, upper))
+    """Verzögerung je Aufruf nach Auslastung: bis 80 % die Vorgabe des Kerns (sie gilt für den
+    ersten gedrosselten Aufruf), von 80 % bis 100 % linear bis zum Höchstwert, bei Stopp oder
+    unbekannter Auslastung der Höchstwert. Nie unter der Vorgabe des Kerns: Der Regler darf die
+    Drosselung verschärfen, nicht lockern. Der Höchstwert bleibt nach Möglichkeit unter einem Viertel
+    des Schritt-Limits, damit ein Schritt nicht allein durch die Verzögerung in sein Zeitlimit läuft;
+    die Vorgabe des Kerns geht aber vor."""
+    upper = min(DELAY_KERN_MAX_S, max(DELAY_KERN_S, min(DELAY_MAX_S, step_timeout_s / 4)))
     if share is None or share >= 1.0:
         value = upper
     elif share < THROTTLE_AT:
-        value = lower
+        value = DELAY_KERN_S
     else:
-        value = lower + (share - THROTTLE_AT) / (1.0 - THROTTLE_AT) * (upper - lower)
-    return max(MIN_THROTTLE_S, round(value, 3))
+        value = DELAY_KERN_S + (share - THROTTLE_AT) / (1.0 - THROTTLE_AT) * (upper - DELAY_KERN_S)
+    return max(DELAY_KERN_S, round(value, 3))
+
+
+def level_for(share: float | None) -> str:
+    if share is None or share >= 1.0:
+        return "stopp"
+    return "drossel" if share >= THROTTLE_AT else "normal"
 
 
 class KostenWaechter(Agent):
@@ -205,11 +222,10 @@ class KostenWaechter(Agent):
         limits = self.ctx.limits
         day, key = limits.day(), limits.budget_key()
         log_sum, calls = self._log_sum(day)
-        bekannt = _json(await self.ctx.redis.get(KEY_ABGLEICH)).get("tag") == day
-        ergebnis, vorher = (
+        ergebnis, vorher, offen = (
             _s(v)
             for v in await self.ctx.redis.eval(
-                _ABGLEICH_LUA, 1, key, repr(log_sum), repr(EPS_USD), "1" if bekannt else "0"
+                _ABGLEICH_LUA, 2, key, open_key(key), repr(log_sum), repr(EPS_USD)
             )
         )
         nachher = _s(await self.ctx.redis.get(key))
@@ -217,8 +233,9 @@ class KostenWaechter(Agent):
             "ts": self._time(),
             "tag": day,
             "ergebnis": ergebnis,
-            "verfahren": "auf-log" if bekannt else "log-plus-zaehler",
+            "verfahren": "log-plus-reserviert",
             "log_usd": log_sum,
+            "reserviert_usd": float(offen),
             "log_aufrufe": calls,
             "zaehler_vorher": vorher,
             "zaehler_nachher": nachher,
@@ -226,10 +243,11 @@ class KostenWaechter(Agent):
         await self.ctx.redis.set(KEY_ABGLEICH, json.dumps(stand))
         if ergebnis == "angehoben":
             log.warning(
-                "Tageszähler %s lag unter llm_calls (%s < %s USD) und wurde auf %s angehoben",
+                "Tageszähler %s lag unter llm_calls plus Reservierungen (%s < %s + %s USD), angehoben auf %s",
                 day,
                 vorher,
                 log_sum,
+                offen,
                 nachher,
             )
         elif ergebnis == "unlesbar":
@@ -253,17 +271,23 @@ class KostenWaechter(Agent):
         redis = self.ctx.redis
         budget = limits.daily_budget
         budget_ok = math.isfinite(budget) and budget > 0
-        spent = await limits.spent()  # inf = unlesbar, wie der Kern es wertet
-        readable = math.isfinite(spent)
-        share = spent / budget if budget_ok and readable else None
-        if share is None or share >= 1.0:
-            level = "stopp"
-        elif share >= THROTTLE_AT:
-            level = "drossel"
-        else:
-            level = "normal"
+        counter = await limits.spent()  # inf = unlesbar, wie der Kern es wertet
+        readable = math.isfinite(counter)
+        try:
+            reserved = float(_s(await redis.get(open_key(limits.budget_key()))) or 0.0)
+        except (TypeError, ValueError):
+            reserved = 0.0
+        if not readable or not math.isfinite(reserved) or reserved < 0:
+            reserved = 0.0
+        reserved = min(reserved, counter) if readable else 0.0
+        spent = counter - reserved  # Verbrauch ohne die Obergrenzen laufender Aufrufe
+        usable = budget_ok and readable
+        share = spent / budget if usable else None
+        core_share = counter / budget if usable else None
+        level, core_level = level_for(share), level_for(core_share)
 
-        delay = delay_for(share, self.ctx.settings.step_timeout_s)
+        # Die Verzögerung folgt der Sicht des Kerns: Er entscheidet mit dem vollen Zähler, ob gedrosselt wird.
+        delay = delay_for(core_share, self.ctx.settings.step_timeout_s)
         if _s(await redis.get(KEY_DELAY)) != repr(delay):
             await redis.set(KEY_DELAY, repr(delay))
 
@@ -275,6 +299,18 @@ class KostenWaechter(Agent):
             "delay_s": delay,
             "ts": now,
         }
+        await redis.set(
+            KEY_KERN,
+            json.dumps(
+                {
+                    "zaehler_usd": counter if readable else None,
+                    "reserviert_usd": reserved,
+                    "share": core_share,
+                    "level": core_level,
+                    "ts": now,
+                }
+            ),
+        )
         await self._report(level, stand, limits.day(), readable, budget_ok)
         await redis.set(KEY_STAND, json.dumps(stand))
         return stand

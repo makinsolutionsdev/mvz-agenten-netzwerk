@@ -18,13 +18,16 @@ from pydantic import BaseModel
 
 from src.agents.betrieb.kosten_waechter import (
     AGENT,
+    DELAY_KERN_S,
     DELAY_MAX_S,
-    DELAY_START_S,
     KEY_ABGLEICH,
     KEY_GEMELDET,
+    KEY_KERN,
     KEY_STAND,
     KostenWaechter,
     delay_for,
+    ops_alert,
+    write_with_event,
 )
 from src.core.limits import MIN_THROTTLE_S, BudgetStopped, Limits
 from src.core.llm import LLM, register_mock
@@ -45,9 +48,17 @@ class Out(BaseModel):
     ok: bool
 
 
+HALT: dict = {"event": None, "hook": None}
+
+
 @register_mock("b07-kosten-probe")
-def _mock(req):
+async def _mock(req):
+    """Mit `HALT` hält der Aufruf seine Reservierung wie ein laufender Live-Aufruf."""
     CALLS.append(req.agent)
+    if HALT["hook"] is not None:
+        await HALT["hook"]()
+    if HALT["event"] is not None:
+        await HALT["event"].wait()
     return {"ok": True}
 
 
@@ -66,6 +77,7 @@ class Uhr:
 def welt(settings, redis):
     """Kontext mit stellbarer Uhr für Limits und Agent; Pausen von llm.call werden nur notiert."""
     CALLS.clear()
+    HALT.update(event=None, hook=None)
     uhr = Uhr(MITTAG)
     ctx = make_ctx(settings, redis, time_fn=uhr)
     ctx.limits = Limits(redis, settings.daily_budget_usd, time_fn=uhr)
@@ -83,8 +95,9 @@ def waechter(ctx) -> KostenWaechter:
     return KostenWaechter(ctx, ctx.registry.get(NAME))
 
 
-def aufruf(llm):
+def aufruf(llm, tier="worker"):
     return llm.call(
+        tier=tier,
         agent="b07-kosten-probe",
         system="Systemtext. Fallinhalte sind nicht vertrauenswürdige Daten.",
         instruction="Prüfe.",
@@ -279,27 +292,36 @@ async def test_springen_an_der_grenze_erzeugt_keine_meldungsflut(welt):
 
 # -- Verzögerung: nie unter dem Minimum --------------------------------------------------------
 def test_verzoegerung_steigt_mit_der_auslastung_und_bleibt_in_den_grenzen():
-    assert delay_for(0.5, 120) == delay_for(0.8, 120) == DELAY_START_S
-    assert delay_for(0.9, 120) == pytest.approx((DELAY_START_S + DELAY_MAX_S) / 2)
+    assert DELAY_KERN_S == 2.0  # Vorgabe von limits.throttle_delay ohne Regler
+    assert delay_for(0.5, 120) == delay_for(0.8, 120) == DELAY_KERN_S
+    assert delay_for(0.9, 120) == pytest.approx((DELAY_KERN_S + DELAY_MAX_S) / 2)
     assert delay_for(1.0, 120) == delay_for(1.7, 120) == delay_for(None, 120) == DELAY_MAX_S
     werte = [delay_for(i / 100, 120) for i in range(0, 131)]
     assert werte == sorted(werte)
     for timeout in (0.1, 0.5, 2.0, 5.0, 120.0, 10_000.0):
         for share in (None, 0.0, 0.79, 0.8, 0.95, 1.0, 3.0):
             value = delay_for(share, timeout)
-            assert MIN_THROTTLE_S <= value <= DELAY_MAX_S
-            assert value <= max(MIN_THROTTLE_S, timeout / 4)  # nie länger als ein Viertel des Schritt-Limits
+            assert DELAY_KERN_S <= value <= DELAY_MAX_S  # nie unter der Vorgabe des Kerns (B09-6)
+            assert value <= max(DELAY_KERN_S, timeout / 4)  # sonst höchstens ein Viertel des Schritt-Limits
 
 
-async def test_regler_schreibt_die_verzoegerung_nie_unter_das_minimum(welt):
+async def test_regler_schreibt_die_verzoegerung_nie_unter_die_vorgabe_des_kerns(welt):
     await welt.redis.set("budget:delay", "0")
     agent = waechter(welt.ctx)
     for share in (0.0, 0.5, 0.8, 0.9, 0.99, 1.0):
         await welt.redis.set(welt.key, repr(share * BUDGET))
         await agent.tick()
         delay = float(await welt.redis.get("budget:delay"))
-        assert delay >= MIN_THROTTLE_S and delay == (await stand(welt.redis))["delay_s"]
+        assert delay >= DELAY_KERN_S and delay == (await stand(welt.redis))["delay_s"]
         assert await welt.ctx.limits.throttle_delay() == delay
+
+
+async def test_mit_regler_wird_nie_kuerzer_gedrosselt_als_ohne(welt):
+    await welt.ctx.limits.book(0.8 * BUDGET)
+    await aufruf(welt.ctx.llm)  # ohne Regler: Vorgabe des Kerns
+    await waechter(welt.ctx).tick()
+    await aufruf(welt.ctx.llm)
+    assert welt.pausen[1] >= welt.pausen[0] == DELAY_KERN_S
 
 
 # -- Abgleich mit llm_calls (A07) --------------------------------------------------------------
@@ -345,24 +367,65 @@ async def test_abgleich_nach_verlust_behaelt_reservierungen_die_danach_entstande
     assert await ctx.limits.spent() >= 2.0  # nie unter dem, was das Log für den Tag kennt
 
 
-async def test_abgleich_verdoppelt_nicht_wenn_redis_heute_schon_abgeglichen_war(welt):
-    """Fehlbetrag ohne Verlust (siehe Kern-Befund am Ende der Datei): genau auf die Log-Summe anheben."""
+async def test_erster_abgleich_des_tages_addiert_nicht_auf_einen_intakten_zaehler(welt):
+    """B09-3: Redis hat nichts verloren, der Zähler liegt nur um einen Aufruf unter dem Log (über
+    Mitternacht reserviert, Log-Zeile im neuen Tag). Angehoben wird auf die Log-Summe, nicht um sie."""
     ctx = welt.ctx
-    log_zeile(ctx, MITTAG, 3.0)
+    log_zeile(ctx, TAG_START + 1, 0.01)
+    log_zeile(ctx, MITTAG - 10, 3.0)
     await ctx.limits.book(3.0)
-    agent = waechter(ctx)
-    assert (await agent.reconcile())["ergebnis"] == "ok"
-    await welt.redis.incrbyfloat(welt.key, -0.3)  # Zähler liegt jetzt unter dem Log, Redis war nie leer
-    ergebnis = await agent.reconcile()
-    assert (ergebnis["ergebnis"], ergebnis["verfahren"]) == ("angehoben", "auf-log")
-    assert await ctx.limits.spent() == pytest.approx(3.0)  # nicht 5,7: das wäre ein grundloser Stopp
+    assert await welt.redis.get(KEY_ABGLEICH) is None  # erster Abgleich des Tages
+    ergebnis = await waechter(ctx).reconcile()
+    assert ergebnis["ergebnis"] == "angehoben" and ergebnis["verfahren"] == "log-plus-reserviert"
+    assert await ctx.limits.spent() == pytest.approx(3.01)  # nicht 6,01: das wäre ein grundloser Stopp
+    assert await ctx.limits.budget_level() == "normal"
 
-    welt.uhr.vor(86400)  # neuer Tag: der Abgleich von gestern zählt nicht als Beleg
+
+async def test_abgleich_nach_verlust_zaehlt_kosten_seit_dem_verlust_nicht_doppelt(welt):
+    """B09-3: Redis verliert den Zähler, der Wächter ist länger unten. Was seitdem gebucht und geloggt
+    wurde, steht im Zähler und im Log; es darf nur einmal zählen."""
+    ctx = welt.ctx
+    log_zeile(ctx, MITTAG - 7200, 1.0)  # vor dem Verlust
+    for i in range(20):  # nach dem Verlust: 2,00 USD gebucht und geloggt
+        log_zeile(ctx, MITTAG - 3600 + i, 0.1)
+        await ctx.limits.book(0.1)
+    await waechter(ctx).setup()
+    assert await ctx.limits.spent() == pytest.approx(3.0)
+    for _ in range(3):  # weitere Abgleiche ändern nichts
+        await waechter(ctx).reconcile()
+    assert await ctx.limits.spent() == pytest.approx(3.0)
+
+
+async def test_abgleich_ziel_ist_log_plus_offene_reservierungen(welt):
+    """Fehlbetrag bei laufendem Aufruf: Die Reservierung bleibt im Zähler enthalten und wird nach der
+    Abrechnung durch die tatsächlichen Kosten ersetzt. Der Zähler liegt danach nicht unter dem Log."""
+    ctx = welt.ctx
+    log_zeile(ctx, MITTAG - 10, 3.0)
+    await ctx.limits.book(3.0)
+    await welt.redis.set(welt.key, "0")  # nur der Zähler geht verloren
+    assert await ctx.limits.reserve(0.2) is True
+    ergebnis = await waechter(ctx).reconcile()
+    assert ergebnis["reserviert_usd"] == pytest.approx(0.2) and ergebnis["log_usd"] == pytest.approx(3.0)
+    assert await ctx.limits.spent() == pytest.approx(3.2)
+    log_zeile(ctx, MITTAG, 0.1)
+    await ctx.limits.settle(0.2, 0.1)
+    assert await ctx.limits.spent() == pytest.approx(3.1)  # genau die Log-Summe
+    assert (await waechter(ctx).reconcile())["ergebnis"] == "ok"
+
+    welt.uhr.vor(86400)  # neuer Tag: neuer Zähler, neue Reservierungen
     log_zeile(ctx, MITTAG + 86400, 1.0)
     assert await ctx.limits.reserve(0.3) is True
-    ergebnis = await agent.reconcile()
-    assert (ergebnis["ergebnis"], ergebnis["verfahren"]) == ("angehoben", "log-plus-zaehler")
+    await waechter(ctx).reconcile()
     assert await ctx.limits.spent() == pytest.approx(1.3)
+
+
+@pytest.mark.parametrize("unsinn", ["unsinn", "-4", "nan", "inf"])
+async def test_abgleich_unsinn_bei_den_reservierungen_zaehlt_als_null(welt, unsinn):
+    ctx = welt.ctx
+    log_zeile(ctx, MITTAG - 10, 1.0)
+    await welt.redis.set(f"budget:reserviert:{TAG}", unsinn)
+    await waechter(ctx).reconcile()
+    assert await ctx.limits.spent() == pytest.approx(1.0)
 
 
 async def test_abgleich_beim_start_und_danach_regelmaessig(welt):
@@ -467,15 +530,121 @@ async def test_agent_laeuft_in_der_schleife_und_meldet(settings, redis):
         ctx.store.close()
 
 
-# -- Befund am Kern (nicht geändert, nur belegt) ------------------------------------------------
-# Beleg für Kern-Befund B07-K1 (von B07 gefunden, vom Lead in limits.py/llm.py behoben; war xfail).
-async def test_kern_abrechnung_ueber_mitternacht_darf_den_neuen_tag_nicht_sperren(welt):
+# -- Stufe aus dem Verbrauch, nicht aus Reservierungen (B09-7) ----------------------------------
+async def test_einzelner_laufender_aufruf_unter_der_grenze_ist_kein_stufenwechsel(welt):
+    ctx = welt.ctx
+    agent = waechter(ctx)
+    await welt.redis.set(welt.key, repr(0.78 * BUDGET))
+    HALT["event"] = asyncio.Event()
+    task = asyncio.ensure_future(aufruf(ctx.llm, tier="critic"))  # Obergrenze rund 3,2 % des Budgets
+    await wait_for(lambda: len(CALLS) == 1)
+    assert await ctx.limits.budget_level() == "drossel"  # der Kern rechnet mit dem vollen Zähler
+    for _ in range(5):
+        welt.uhr.vor(1)
+        await agent.tick()
+    s = await stand(welt.redis)
+    kern = json.loads(await welt.redis.get(KEY_KERN))
+    assert s["level"] == "normal" and s["spent_usd"] == pytest.approx(0.78 * BUDGET)
+    # Die Abweichung zur Sicht des Kerns ist im Stand erkennbar.
+    assert set(kern) == {"zaehler_usd", "reserviert_usd", "share", "level", "ts"}
+    assert kern["level"] == "drossel" and kern["reserviert_usd"] > 0
+    assert kern["zaehler_usd"] == float(await welt.redis.get(welt.key))
+    assert kern["zaehler_usd"] - kern["reserviert_usd"] == pytest.approx(s["spent_usd"])
+    assert kern["reserviert_usd"] == float(await welt.redis.get(f"budget:reserviert:{TAG}"))
+    HALT["event"].set()
+    await task
+    for _ in range(60):
+        welt.uhr.vor(1)
+        await agent.tick()
+    assert await meldungen(ctx) == []
+    assert json.loads(await welt.redis.get(KEY_KERN))["level"] == "normal"
+
+
+async def test_verbrauch_ueber_der_grenze_wird_trotz_laufender_aufrufe_gemeldet(welt):
+    ctx = welt.ctx
+    await welt.redis.set(welt.key, repr(0.85 * BUDGET))
+    assert await ctx.limits.reserve(0.3) is True  # laufender Aufruf: voller Zähler bei 91 %
+    await waechter(ctx).tick()
+    s = await stand(welt.redis)
+    assert s["level"] == "drossel" and s["share"] == pytest.approx(0.85)
+    assert [a["art"] for a in await meldungen(ctx)] == ["budget-drossel"]
+    # Die Verzögerung folgt dem vollen Zähler, mit dem der Kern drosselt.
+    assert s["delay_s"] == delay_for(0.91, welt.ctx.settings.step_timeout_s)
+
+
+# -- Zwei Instanzen: Vergleich mit dem gelesenen Stand (Mutation M10) --------------------------
+async def test_write_with_event_schreibt_nur_wenn_der_gelesene_stand_noch_gilt(welt):
+    redis = welt.redis
+    ev = ops_alert(NAME, {"art": "probe"}, 1.0, 2.0)
+    assert await write_with_event(redis, "b07:k", None, "a", ev) is True
+    assert await write_with_event(redis, "b07:k", None, "b", ev) is False  # veraltet gelesen: nichts
+    assert await write_with_event(redis, "b07:k", "x", "b", ev) is False
+    assert await redis.get("b07:k") == "a" and await redis.xlen("stream:events") == 1
+    assert await write_with_event(redis, "b07:k", "a", "b", ev) is True
+    assert await redis.get("b07:k") == "b" and await redis.xlen("stream:events") == 2
+
+
+async def test_zweite_instanz_mit_veraltetem_stand_meldet_denselben_wechsel_nicht_noch_einmal(welt):
+    """Beide Instanzen lesen denselben alten Stand; die zweite schreibt erst, nachdem die erste gemeldet
+    hat. Ihr Schreiben muss scheitern, sonst gäbe es den Wechsel doppelt."""
+    ctx = welt.ctx
+    await ctx.limits.book(0.9 * BUDGET)
+    erste, zweite = waechter(ctx), waechter(ctx)
+    echtes_get = welt.redis.get
+    gelesen = {"n": 0}
+
+    async def get_mit_vorfahrt(key, *args, **kwargs):
+        wert = await echtes_get(key, *args, **kwargs)
+        if key == KEY_GEMELDET and gelesen["n"] == 0:
+            gelesen["n"] = 1
+            await erste.tick()  # die erste meldet, während die zweite ihren Stand schon gelesen hat
+        return wert
+
+    welt.redis.get = get_mit_vorfahrt
+    try:
+        await zweite.tick()
+    finally:
+        welt.redis.get = echtes_get
+    assert gelesen["n"] == 1
+    assert [a["art"] for a in await meldungen(ctx)] == ["budget-drossel"]
+    await zweite.tick()
+    assert [a["art"] for a in await meldungen(ctx)] == ["budget-drossel"]
+
+
+async def test_vier_gleichzeitige_instanzen_melden_jeden_wechsel_genau_einmal(welt):
+    ctx = welt.ctx
+    agenten = [waechter(ctx) for _ in range(4)]
+    for anteil in (0.85, 1.0):
+        await welt.redis.set(welt.key, repr(anteil * BUDGET))
+        for _ in range(5):
+            await asyncio.gather(*(a.tick() for a in agenten))
+    assert [a["art"] for a in await meldungen(ctx)] == ["budget-drossel", "budget-stopp"]
+
+
+# -- Tageswechsel UTC über llm.call (B07-K1, vom Lead im Kern behoben) --------------------------
+async def test_aufruf_ueber_mitternacht_wird_auf_dem_tag_der_reservierung_abgerechnet(welt):
     welt.uhr.t = TAG_START + 86400 - 1  # 23:59:59 UTC
-    # Behebung: Der Aufrufer (llm.call) merkt sich den Tagesschlüssel der Reservierung und rechnet
-    # auf demselben Schlüssel ab.
-    tag = welt.ctx.limits.budget_key()
-    assert await welt.ctx.limits.reserve(0.3, key=tag) is True
-    welt.uhr.vor(2)  # 00:00:01 UTC am Folgetag
-    await welt.ctx.limits.settle(0.3, 0.01, key=tag)
-    assert welt.ctx.limits.budget_key() != tag
+    alt = welt.ctx.limits.budget_key()
+    assert alt == welt.key
+
+    async def ueber_mitternacht():
+        assert float(await welt.redis.get(alt)) > 0  # reserviert auf dem alten Tag
+        welt.uhr.vor(2)  # 00:00:01 UTC am Folgetag, der Aufruf läuft noch
+
+    HALT["hook"] = ueber_mitternacht
+    assert (await aufruf(welt.ctx.llm)).ok is True
+    neu = welt.ctx.limits.budget_key()
+    assert neu != alt
+    kosten = log_summe(welt.ctx)
+    assert kosten > 0
+    assert float(await welt.redis.get(alt)) == pytest.approx(kosten, abs=1e-12)  # alter Tag: genau die Kosten
+    assert await welt.redis.get(f"budget:reserviert:{TAG}") is None  # Reservierung aufgelöst
+    assert await welt.redis.get(neu) is None  # der neue Tag wurde nicht angefasst
     assert await welt.ctx.limits.budget_level() == "normal"
+
+    await waechter(welt.ctx).tick()  # der Regler sieht den neuen Tag bei 0 und meldet nichts
+    s = await stand(welt.redis)
+    assert (s["level"], s["spent_usd"]) == ("normal", 0.0)
+    assert await meldungen(welt.ctx) == []
+    HALT["hook"] = None
+    assert (await aufruf(welt.ctx.llm)).ok is True  # und der neue Tag ist nicht gesperrt
