@@ -166,9 +166,10 @@ async def test_modell_kann_zuordnung_verhindern_aber_nicht_erzwingen(settings, r
     assert len(await _alerts(ctx, passend)) == 1
 
 
-async def test_stub_vorstufen_und_fall_ohne_pseudonym(settings, redis):
-    """Ohne Versand-Ergebnis zählt die Wartezeit ab dem Auftrag; ohne Pseudonym und Nachrichtenkennung
-    bleibt die Fallkennung. Kein Absturz."""
+async def test_ohne_versand_kein_ruecklauf_und_fall_ohne_pseudonym(settings, redis):
+    """Nacharbeit B26-2 (vorher: „ohne Versand-Ergebnis zählt die Wartezeit ab dem Auftrag“, das war der
+    Befund). Stub-Vorstufen oder gar kein Versand-Schritt: sofort `fail`, kein Modellaufruf, kein
+    Zurückstellen. Ein versendeter Fall ohne Pseudonym läuft mit Fall- und Nachrichtenkennung. Kein Absturz."""
     ctx, uhr = zeit_ctx(settings, redis)
     case_id = fall_id("kommt", "S")
     ctx.store.create_case(case_id, "ueberweisung", "t", {"synthetisch": True}, ctx.clock.now(), "test")
@@ -176,17 +177,66 @@ async def test_stub_vorstufen_und_fall_ohne_pseudonym(settings, redis):
         ctx.store.save_step(case_id, f"{nummer}:{name}", name, "ok", data, finished_sim=ctx.clock.now())
     ohne_versand = fall_id("kommt", "T")
     ctx.store.create_case(ohne_versand, "ueberweisung", "t", {"synthetisch": True}, ctx.clock.now(), "test")
-    aufgaben = [auftrag(ctx, case_id, STEP, NAME), auftrag(ctx, ohne_versand, STEP, NAME)]
     ag = agent(ctx, mod)
+    for wann in (0, h.RUECKLAUF_TAGE_MAX):  # sofort und nach der Zeit, in der ein Befund fällig wäre
+        uhr.tage(wann)
+        for fall_ohne in (case_id, ohne_versand):
+            result = await ag.handle(auftrag(ctx, fall_ohne, STEP, NAME))
+            assert result.outcome == "fail"
+            assert result.data["befund_eingegangen"] is False and result.data["tage"] is None
+            assert "nicht versendet" in result.note
+            assert _aufrufe(ctx, fall_ohne) == 0
+    # versendet, aber ohne Pseudonym im Fall
+    mit_versand = fall_id("kommt", "P")
+    ctx.store.create_case(mit_versand, "ueberweisung", "t", {"synthetisch": True}, ctx.clock.now(), "test")
+    for nummer, (name, data) in enumerate(_versendet(mit_versand).items()):
+        ctx.store.save_step(mit_versand, f"{nummer}:{name}", name, "ok", data, finished_sim=ctx.clock.now())
     uhr.tage(h.RUECKLAUF_TAGE_MAX)
-    for task in aufgaben:
-        result = await ag.handle(task)
-        assert result.outcome == "ok" and result.data["befund_eingegangen"] is True
-    # weder Versand-Schritt noch created_sim: technischer Fehler statt stillem Neubeginn der Wartezeit
-    kaputt = auftrag(ctx, ohne_versand, STEP, NAME)
-    kaputt.created_sim = 0.0
-    with pytest.raises(ValueError, match="Beginn der Wartezeit"):
-        await ag.handle(kaputt)
+    result = await ag.handle(auftrag(ctx, mit_versand, STEP, NAME))
+    assert result.outcome == "ok" and result.data["befund_eingegangen"] is True
+
+
+@pytest.mark.parametrize(
+    "versand",
+    [
+        {"versendet": False, "mock": True, "nachricht_id": None},
+        {"versendet": True, "mock": True, "nachricht_id": None},
+        {"versendet": True, "mock": True, "nachricht_id": ""},
+        {"versendet": "true", "mock": True, "nachricht_id": "KIM-MOCK-x"},
+        {"versendet": False, "mock": True, "nachricht_id": "KIM-MOCK-x"},
+    ],
+)
+async def test_nur_tatsaechlich_versendet_wird_gewartet(settings, redis, versand):
+    """B26-2: `versendet: true` UND `nachricht_id` müssen im Versand-Ergebnis stehen. Sonst `fail`, für
+    jeden Rücklauf-Plan, ohne Modellaufruf, ohne `Defer`, ohne Meldung."""
+    ctx, uhr = zeit_ctx(settings, redis)
+    for art in ("kommt", "irrlaeufer", "nie"):
+        case_id = fall(ctx, fall_id(art, "NV"), results={**vorstufen("KARD", "S01"), h.VERSAND: versand})
+        for wann in (0, 3, 70):
+            uhr.tage(wann)
+            result = await agent(ctx, mod).handle(auftrag(ctx, case_id, STEP, NAME))
+            assert result.outcome == "fail" and result.data["befund_eingegangen"] is False
+            assert result.data["zuordnung_eindeutig"] is False
+        assert _aufrufe(ctx, case_id) == 0
+        assert await _alerts(ctx, case_id) == []
+
+
+def test_gescheiterter_versand_ist_kein_beginn_der_wartezeit(ctx):
+    case_id = fall(ctx, "NV-zeit", results={h.VERSAND: {"versendet": False, "mock": True}})
+    assert h.versand_zeit(ctx.store, case_id) is None
+
+
+async def test_wiederholung_des_schritts_meldet_den_irrlaeufer_nicht_noch_einmal(settings, redis):
+    """B26-14: Die Wiederholung heißt „8:ueb-befund-ruecklauf#1“. Der Merker zählt sie nicht mit."""
+    ctx, uhr = zeit_ctx(settings, redis)
+    case_id = fall_id("irrlaeufer", "W")
+    fall(ctx, case_id, results=_versendet(case_id))
+    uhr.tage(h.RUECKLAUF_TAGE_MAX)
+    ag = agent(ctx, mod)
+    for step in (STEP, STEP + "#1", STEP + "#2", STEP):
+        with pytest.raises(Defer):
+            await ag.handle(auftrag(ctx, case_id, step, NAME))
+    assert len(await _alerts(ctx, case_id)) == 1
 
 
 def test_kennungsvergleich_ist_zeichengenau():

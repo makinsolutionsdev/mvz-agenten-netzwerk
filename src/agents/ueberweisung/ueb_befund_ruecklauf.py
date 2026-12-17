@@ -10,6 +10,10 @@ Der Rücklauf ist simuliert, im Mock wie im Live-Modus: Das Beispielsystem hat k
 kommt, ob ein Irrläufer kommt (Befund mit fremden Kennungen) oder nie etwas. Gezählt wird ab dem
 gespeicherten Versand-Schritt, ersatzweise ab dem Auftrag.
 
+Nur für eine tatsächlich versendete Überweisung (B26-2): Meldet das Ergebnis des Versand-Schritts nicht
+`versendet: true` mit einer `nachricht_id`, endet der Agent sofort mit `fail`, ohne Modellaufruf und
+ohne Zurückstellen. Für etwas, das nie versendet wurde, gibt es keinen Befund und keinen Abschluss.
+
 Zuordnung: Erst wenn ein Befund vorliegt, wird das Modell gefragt (`llm.call`), und nur mit
 Kennungen in Datenblöcken, nie mit Freitext. Danach vergleicht der Agent die Kennungen selbst im
 Code. Zugeordnet wird nur, wenn Code UND Modell übereinstimmen; bei Zweifel nicht. Ein nicht
@@ -105,8 +109,10 @@ class UebBefundRuecklauf(Agent):
         return fall
 
     async def _melde_irrlaeufer(self, task: Task) -> None:
-        """Genau eine Meldung je Fall und Schritt, auch wenn der Auftrag mehrfach zugestellt wird."""
-        key = f"ueb:befund:nicht-zuordenbar:{task.case_id}:{task.step}"
+        """Genau eine Meldung je Fall und Schritt, auch wenn der Auftrag mehrfach zugestellt oder der
+        Schritt wiederholt wird: Der Merker nimmt die Schrittkennung ohne den Zähler der Wiederholung
+        („8:ueb-befund-ruecklauf#1“ wird zu „8:ueb-befund-ruecklauf“, B26-14)."""
+        key = f"ueb:befund:nicht-zuordenbar:{task.case_id}:{task.step.split('#', 1)[0]}"
         if await self.ctx.redis.set(key, "1", nx=True, ex=int(h.MAX_WARTETAGE * h.TAG_S)):
             await self.ctx.emit(
                 m.OPS_ALERT,
@@ -116,14 +122,22 @@ class UebBefundRuecklauf(Agent):
                 trace_id=task.trace_id,
             )
 
-    def _kein_befund(self, tage: int, belege: list[str]) -> StepResult:
+    def _kein_befund(self, tage: int | None, belege: list[str]) -> StepResult:
+        if tage is None:
+            note = "Kein Befundrücklauf: Die Überweisung wurde nicht versendet"
+        else:
+            note = f"Kein zuordenbarer Befund nach {tage} simulierten Tagen"
         return StepResult(
             outcome="fail",
             data={"befund_eingegangen": False, "tage": tage, "zuordnung_eindeutig": False, "belege": belege},
-            note=f"Kein zuordenbarer Befund nach {tage} simulierten Tagen",
+            note=note,
         )
 
     async def handle(self, task: Task) -> StepResult:
+        if not h.tatsaechlich_versendet(self.results(task).get(h.VERSAND)):
+            return self._kein_befund(
+                None, [f"{h.VERSAND}: kein Ergebnis mit versendet=true und nachricht_id, daher kein Rücklauf"]
+            )
         plan = h.ruecklauf_plan(task.case_id)
         start = h.versand_zeit(self.ctx.store, task.case_id)
         if start is None:

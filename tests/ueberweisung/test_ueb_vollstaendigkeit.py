@@ -120,9 +120,23 @@ def test_platzhalter_und_verwertbare_angaben():
         "routine",
         "dringend",
         "Labor vom Vormonat ohne Auffälligkeiten",
-        "0",
+        "Befundbericht folgt der Vorgabe der Praxis und ist vollständig beigefügt worden",
+        "kein Fieber, keine Luftnot",
+        "o. B.",
     ):
         assert not ist_platzhalter(angabe), angabe
+
+
+@pytest.mark.parametrize(
+    "wert",
+    ["siehe Anhang", "n. b.", "nicht bekannt", "unklar", "keine", "0", "xx", "liegt bei", "dito", "entfällt",
+     "kommt noch", "noch offen", "s. Anlage", "wie besprochen", "folgt", "folgt per Fax", "...", "?!",
+     "siehe Arztbrief vom Vormonat", "wird noch nachgereicht", "steht noch aus", "ohne Angabe", "Unklar."],
+)  # fmt: skip
+def test_platzhalter_als_regel(wert):
+    """Nacharbeit B26-11 (vorher galt „0“ als verwertbare Angabe): leer, ohne Buchstaben, „siehe …“,
+    „unklar“, „keine“, „n. b.“, „folgt“ und Ähnliches. Im Zweifel fehlend."""
+    assert ist_platzhalter(wert), wert
 
 
 # -- Fachrichtung und Regel nur aus den Tools -------------------------------------------------
@@ -194,7 +208,7 @@ async def test_modell_kann_ein_leeres_feld_nicht_fuer_vorhanden_erklaeren(ctx, m
 
 async def test_modell_darf_einen_eintrag_als_nicht_verwertbar_melden(ctx, monkeypatch):
     _modell(monkeypatch, _vorschlag(nicht_verwertbar=["fragestellung", "gibt_es_nicht", "fragestellung"]))
-    erg = await _lauf(ctx, _fall("KARD", fragestellung="wie besprochen"))
+    erg = await _lauf(ctx, _fall("KARD", fragestellung="bitte einmal ansehen"))
     assert erg.outcome == "fail" and erg.data["fehlende_felder"] == ["fragestellung"]
     assert {
         "aussage": "fragestellung fehlt",
@@ -360,3 +374,104 @@ async def test_vollstaendige_ueberweisung_laeuft_im_netz_weiter_zum_matcher(net,
     assert ctx.store.get_step(case_id, "3:ueb-vollstaendigkeit")["outcome"] == "ok"
     assert matcher["outcome"] == "ok" and matcher["result"]["fachrichtung_code"] == "KARD"
     assert _status(ctx, case_id) != "wartet_auf_rueckfrage"
+
+
+# -- Nacharbeit B26-10: keine Fachrichtung nur nach dem Modell ----------------------------------
+@pytest.mark.parametrize(
+    ("wunsch", "modell"),
+    [
+        ("zum Herzspezialisten", "URO"),  # Beleg im Wortlaut spricht für KARD
+        ("Rheumatologie", "URO"),  # kein Beleg
+        ("bitte Lungenfacharzt", "URO"),
+        ("Spezialistin für Hautveränderungen", "DERM"),  # naheliegend, aber nicht belegt
+        ("Herzchirurgie", "KARD"),
+        ("Hautklinik", "DERM"),
+        ("Frauenparkplatz", "GYN"),
+        ("Magenspiegelung", "GAST"),
+    ],
+)
+async def test_vorschlag_des_modells_ohne_beleg_im_wortlaut_wird_verworfen(ctx, monkeypatch, wunsch, modell):
+    _modell(monkeypatch, _vorschlag(fachrichtung=modell))
+    erg = await _lauf(ctx, _fall("KARD", ziel_fachrichtung=wunsch))
+    assert erg.outcome == "fail"
+    assert erg.data["fachrichtung_code"] is None and erg.data["regel_gefunden"] is False
+    assert erg.data["vollstaendig"] is False and erg.data["pflichtfelder"] == []
+    assert [v["wert"] for v in erg.data["verworfen"]] == [modell]
+
+
+@pytest.mark.parametrize(
+    ("wunsch", "code"),
+    [
+        ("zum Herzspezialisten", "KARD"),
+        ("Facharzt für Haut- und Geschlechtskrankheiten", "DERM"),
+        ("Nervenheilkunde", "NEUR"),
+        ("Frauenheilkunde", "GYN"),
+        (" Kardiologie ", "KARD"),
+        ("Urologie!", "URO"),
+        ("Überweisung zur Orthopädie", "ORTH"),
+        ("Magen-Darm-Spezialist", "GAST"),
+        ("hausärztliche Weiterbetreuung", "HAUS"),
+    ],
+)
+async def test_umschreibung_mit_beleg_im_wortlaut_gilt(ctx, wunsch, code):
+    erg = await _lauf(ctx, _fall(code, ziel_fachrichtung=wunsch))
+    assert erg.outcome == "ok" and erg.data["fachrichtung_code"] == code
+
+
+@pytest.mark.parametrize(
+    "wunsch",
+    ["Herzchirurgie", "Frauenparkplatz", "Hautklinik", "Magenspiegelung", "Hausbesuch erbeten", "Nervensäge",
+     "Herzlichen Dank", "Neurologie oder Orthopädie", "nicht zum Kardiologen, sondern zum Orthopäden",
+     "Kardiologie statt Urologie", "Hautarzt und Frauenarzt"],
+)  # fmt: skip
+async def test_mock_ordnet_wortanfang_ohne_sinnvolle_endung_nichts_zu(ctx, wunsch):
+    """B26-16: nur ganze Wörter mit sinnvoller Endung; mehrdeutig oder verneint ergibt keinen Vorschlag."""
+    from src.agents.ueberweisung._hilfen_b18 import mock_fachrichtung
+
+    assert mock_fachrichtung(wunsch) is None
+    erg = await _lauf(ctx, _fall("KARD", ziel_fachrichtung=wunsch))
+    assert erg.outcome == "fail" and erg.data["fachrichtung_code"] is None
+
+
+# -- Nacharbeit B26-15: Diagnosetext und genannter ICD-Code widersprechen sich ------------------
+async def test_widerspruch_zwischen_diagnose_und_icd_fuehrt_zur_rueckfrage(ctx):
+    payload = _fall(
+        "KARD", diagnose="Bluthochdruck, im Diktat nicht genauer beschrieben", diagnose_icd="M54.5"
+    )
+    erg = await _lauf(ctx, payload)
+    assert erg.outcome == "fail" and erg.data["vollstaendig"] is False
+    assert erg.data["fehlende_felder"] == ["diagnose"]
+    assert any("widersprechen sich" in b["aussage"] for b in erg.data["belege"])
+
+
+@pytest.mark.parametrize(
+    ("diagnose", "icd"),
+    [
+        ("Bluthochdruck, im Diktat nicht genauer beschrieben", "I10.9"),  # Code passt zum Text
+        (
+            "Bluthochdruck, im Diktat nicht genauer beschrieben",
+            "X99.9",
+        ),  # Code unbekannt: verworfen, kein Widerspruch
+        ("Bluthochdruck, im Diktat nicht genauer beschrieben", None),
+        (
+            "Beschwerden ohne Eintrag im Beispielauszug",
+            "M54.5",
+        ),  # Textsuche findet nichts: nicht feststellbar
+    ],
+)
+async def test_kein_widerspruch_ohne_zwei_belegbare_angaben(ctx, diagnose, icd):
+    payload = _fall("KARD", diagnose=diagnose, diagnose_icd=icd if icd else ...)
+    erg = await _lauf(ctx, payload)
+    assert erg.outcome == "ok" and erg.data["fehlende_felder"] == []
+
+
+async def test_widerspruch_bei_fachrichtung_ohne_pflichtfeld_diagnose_bleibt_ohne_folge(ctx):
+    """Die Rückfrage hängt am Pflichtfeld: Verlangt die Fachrichtung keine Diagnose, ändert der Widerspruch
+    das Ergebnis nicht. (Stand der Wissensbasis: Jede Fachrichtung verlangt die Diagnose; der Test hält
+    nur fest, dass keine Regel einer anderen Fachrichtung angewandt wird.)"""
+    for code in FACH:
+        payload = _fall(
+            code, diagnose="Bluthochdruck, im Diktat nicht genauer beschrieben", diagnose_icd="M54.5"
+        )
+        erg = await _lauf(ctx, payload)
+        assert (erg.outcome == "fail") == ("diagnose" in _pflicht(code))

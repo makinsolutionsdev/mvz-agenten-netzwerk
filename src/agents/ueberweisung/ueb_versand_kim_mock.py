@@ -9,6 +9,9 @@ Regeln:
 - Empfänger und Fachrichtung kommen aus dem Ergebnis von `ueb-facharzt-matcher` und gelten nur,
   wenn die Lookup-Tools sie bestätigen. Was sie nicht kennen, wird verworfen (genannt wird der
   Feldname, nicht der Wert).
+- Versendet wird nur, wenn `ueb-vollstaendigkeit` ausdrücklich `vollstaendig: true` gemeldet hat
+  (B26-1). Fehlt das Ergebnis oder sagt es etwas anderes, gibt es keinen Versand: `fail`. Eine Freigabe
+  im Dashboard nach einer Rückfrage ändert daran nichts: Sie trägt keine Pflichtangabe nach.
 - Ohne bestätigten Empfänger oder ohne Überweisungsregel wird nichts „versendet“: `fail`. Das gilt
   auch, solange die Vorstufen Stubs sind. Es wird nicht überbrückt.
 - `inhalt_felder` = Pflichtfelder der Fachrichtung laut `ueberweisungsregel`, soweit der Parser sie
@@ -68,8 +71,26 @@ class UebVersandKimMock(Agent):
         if fach is not None:
             belege.append(f"ueberweisungsregel({fach}): {'gefunden' if regel else 'nicht gefunden'}")
 
-        if standort is None or regel is None:
-            grund = "kein bestätigter Empfängerstandort" if standort is None else "keine Überweisungsregel"
+        vollst = results.get(h.VOLLST)
+        vollst = vollst if isinstance(vollst, dict) else {}
+        vollstaendig = vollst.get("vollstaendig") is True
+        if vollstaendig:
+            belege.append(f"{h.VOLLST}.vollstaendig: true")
+        else:
+            fehlend = vollst.get("fehlende_felder")
+            fehlend = fehlend if isinstance(fehlend, list) else []
+            namen = [f for f in fehlend if isinstance(f, str) and f in h.FELDNAMEN]
+            belege.append(
+                f"{h.VOLLST}.vollstaendig: nicht true" + (f" (fehlend: {', '.join(namen)})" if namen else "")
+            )
+
+        if not vollstaendig or standort is None or regel is None:
+            if not vollstaendig:
+                grund = "Überweisung nicht als vollständig geprüft (Pflichtangaben fehlen oder sind unklar)"
+            elif standort is None:
+                grund = "kein bestätigter Empfängerstandort"
+            else:
+                grund = "keine Überweisungsregel"
             return StepResult(
                 outcome="fail",
                 data={

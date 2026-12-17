@@ -241,22 +241,114 @@ async def test_modell_kann_strukturierte_felder_weder_aendern_noch_streichen(ctx
     assert erg.data["fachrichtung_wunsch"] == "Kardiologie"
 
 
-async def test_feld_aus_dem_freitext_nur_wenn_es_woertlich_dort_steht(ctx, monkeypatch):
-    payload = _payload(fragestellung=..., vorbefunde=..., ziel_fachrichtung=...)
+async def test_feld_aus_dem_freitext_nur_mit_feldbezeichnung_davor(ctx, monkeypatch):
+    """Nacharbeit B26-5 (vorher genügte, dass der Wortlaut irgendwo im Freitext stand)."""
+    freitext = (
+        "Guten Tag,\nKardiologische Abklärung erbeten.\nFragestellung: Belastbarkeit vor Eingriff klären.\n"
+        "Fachrichtung: Kardiologie\nMit kollegialen Grüßen"
+    )
+    payload = _payload(fragestellung=..., vorbefunde=..., ziel_fachrichtung=..., freitext=freitext)
     felder = dict.fromkeys(FELDER) | {
-        "fragestellung": "Kardiologische Abklärung erbeten",  # steht wörtlich im Freitext
+        "fragestellung": "Belastbarkeit vor Eingriff klären",  # steht hinter „Fragestellung:“
         "vorbefunde": "EKG ohne Befund",  # erfunden
     }
-    _modell(monkeypatch, _leer(felder=felder, fachrichtung_wunsch="Rheumatologie"))
+    _modell(monkeypatch, _leer(felder=felder, fachrichtung_wunsch="Kardiologie"))
     erg = await _lauf(ctx, payload)
-    assert erg.data["felder"]["fragestellung"] == "Kardiologische Abklärung erbeten"
+    assert erg.data["felder"]["fragestellung"] == "Belastbarkeit vor Eingriff klären"
     assert erg.data["felder"]["vorbefunde"] is None
-    assert erg.data["fachrichtung_wunsch"] is None
-    werte = {v["wert"] for v in erg.data["verworfen"]}
-    assert werte == {"felder.vorbefunde", "fachrichtung_wunsch"}
+    assert erg.data["fachrichtung_wunsch"] == "Kardiologie"
+    assert {v["wert"] for v in erg.data["verworfen"]} == {"felder.vorbefunde"}
     assert "EKG" not in json.dumps(
         erg.data, ensure_ascii=False
     )  # der erfundene Wortlaut wird nicht wiederholt
+
+
+FREITEXT_B26 = (
+    "Guten Tag,\nwir bitten um Mitbehandlung. Kein Hinweis auf Stein in der Niere.\n"
+    "Kardiologische Abklärung erbeten.\nMutter: Diagnose: Geschwür in der Magenwand.\n"
+    "Keine Diagnose: Bluthochdruck.\nVorbefunde: siehe Anhang\nMedikation: keine\n"
+    "Dg.: Ausschluss Stein in der Niere\nFragestellung: V. a. Engstelle, bitte abklären. Danke.\n"
+    "Mit kollegialen Grüßen"
+)
+
+
+@pytest.mark.parametrize(
+    ("feld", "wert"),
+    [
+        ("diagnose", "Grüßen"),  # Wortfetzen der Grußformel
+        ("fragestellung", "Tag"),
+        ("fragestellung", "Kardiologische Abklärung erbeten"),  # steht wörtlich da, aber ohne Feldbezeichnung
+        ("diagnose", "Stein in der Niere"),  # aus dem verneinten Satz
+        ("diagnose", "Geschwür in der Magenwand"),  # Familienanamnese davor
+        ("diagnose", "Bluthochdruck"),  # „Keine Diagnose: …“
+        ("diagnose", "Ausschluss Stein in der Niere"),  # mit Bezeichnung, aber ausgeschlossen
+        ("vorbefunde", "siehe Anhang"),  # mit Bezeichnung, aber Platzhalter
+        ("medikation", "keine"),
+        ("fragestellung", "V. a. Engstelle"),  # gekürzt: Die Angabe geht bis zum Satzende
+        ("fragestellung", "Engstelle, bitte abklären"),  # beginnt nicht unmittelbar hinter der Bezeichnung
+        ("zuweiser", "kollegialen"),
+    ],
+)
+async def test_modell_fuellt_kein_feld_mit_wortfetzen_verneintem_oder_platzhalter(
+    ctx, monkeypatch, feld, wert
+):
+    """B26-5/B26-11: Alle Werte stehen wörtlich im Freitext und gelten trotzdem nicht."""
+    assert wert in FREITEXT_B26
+    payload = _payload(freitext=FREITEXT_B26, diagnose_icd=..., **{feld: ...})
+    _modell(monkeypatch, _leer(felder=dict.fromkeys(FELDER) | {feld: wert}))
+    erg = await _lauf(ctx, payload)
+    assert erg.data["felder"][feld] is None
+    assert [v["wert"] for v in erg.data["verworfen"]] == [f"felder.{feld}"]
+    if feld == "diagnose":
+        assert erg.data["icd_codes"] == []
+
+
+async def test_angabe_mit_feldbezeichnung_gilt_bis_zum_satzende(ctx, monkeypatch):
+    payload = _payload(freitext=FREITEXT_B26, fragestellung=...)
+    felder = dict.fromkeys(FELDER) | {"fragestellung": "V. a. Engstelle, bitte abklären"}
+    _modell(monkeypatch, _leer(felder=felder))
+    erg = await _lauf(ctx, payload)
+    assert erg.data["felder"]["fragestellung"] == "V. a. Engstelle, bitte abklären"
+    assert erg.data["verworfen"] == []
+
+
+# -- B26-6: kein ICD-Code für Verneintes, Ausgeschlossenes, Familienanamnese ---------------------
+@pytest.mark.parametrize(
+    "diagnose",
+    [
+        "Kein Stein in der Niere",
+        "Ausschluss: Stein in der Niere",
+        "Stein in der Niere ausgeschlossen",
+        "Stein in der Niere nicht nachweisbar",
+        "ohne Hinweis auf Stein in der Niere",
+        "Mutter hatte Stein in der Niere",
+        "Familienanamnese: Stein in der Niere",
+    ],
+)
+async def test_kein_icd_fuer_verneinte_diagnose_oder_familienanamnese(ctx, monkeypatch, diagnose):
+    """Im Code, nicht nur im Mock: Auch ein Modell, das den Code nennt, bekommt ihn nicht durch."""
+    payload = _payload(diagnose=diagnose, diagnose_icd=..., verdachtsdiagnose=...)
+    assert (await _lauf(ctx, payload)).data["icd_codes"] == []
+    _modell(monkeypatch, _leer(icd_codes=["N20.0"]))
+    erg = await _lauf(ctx, payload)
+    assert erg.data["icd_codes"] == []
+    assert "N20.0" in {v["wert"] for v in erg.data["verworfen"]}
+
+
+async def test_verneinung_in_der_bezeichnung_selbst_zaehlt_nicht(ctx):
+    """„…, im Diktat nicht genauer beschrieben“ gehört zur Bezeichnung des Eintrags und ist keine Verneinung."""
+    payload = _payload(
+        diagnose="Bluthochdruck, im Diktat nicht genauer beschrieben", diagnose_icd=..., verdachtsdiagnose=...
+    )
+    assert (await _lauf(ctx, payload)).data["icd_codes"] == ["I10.9"]
+    payload["diagnose"] = "Kein Bluthochdruck, im Diktat nicht genauer beschrieben"
+    assert (await _lauf(ctx, payload)).data["icd_codes"] == []
+
+
+async def test_genannter_code_zu_verneinter_diagnose_wird_verworfen(ctx):
+    payload = _payload(diagnose="Kein Stein in der Niere", diagnose_icd="N20.0", verdachtsdiagnose=...)
+    erg = await _lauf(ctx, payload)
+    assert erg.data["icd_codes"] == []
 
 
 async def test_ergebnis_enthaelt_keine_personenangaben_aus_dem_freitext(ctx):
