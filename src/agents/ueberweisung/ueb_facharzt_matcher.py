@@ -8,7 +8,9 @@ Nur Lookup-Tools: Kein Code im Ergebnis stammt aus dem Kopf des Modells.
 - Der Code prüft beides nach:
   * Fachrichtung: Sie gilt nur, wenn `fachrichtung_suchen` sie kennt; sonst steht sie unter `verworfen`.
     Steht der Wunsch selbst als Code oder Name in der Wissensbasis, gilt er, und ein abweichender
-    Vorschlag des Modells wird verworfen.
+    Vorschlag des Modells wird verworfen. Eine Umschreibung gilt nur, wenn der Code den Beleg im
+    Wortlaut des Wunschs findet (`belegte_fachrichtung`) und das Modell dieselbe Fachrichtung nennt.
+    Ein Vorschlag des Modells ohne Beleg im Wortlaut wird verworfen (B26-10).
   * Standort: nur aus der Trefferliste von `standort_suchen`. Regel wie beim Termin (Vertrag Phase 2):
     Standort der Wunschregion, wenn er die Fachrichtung hat, sonst der kleinste Code mit der
     Fachrichtung. Eine Überweisung des Generators nennt keine Wunschregion; dann gilt der kleinste Code.
@@ -29,6 +31,7 @@ from pydantic import BaseModel, ConfigDict
 
 from src.agents.ueberweisung._hilfen_b18 import (
     fachrichtung_bestaetigen,
+    fachrichtung_entscheiden,
     kurz,
     mock_fachrichtung,
     text_oder_none,
@@ -120,32 +123,12 @@ def pruefe(vorschlag: MatcherVorschlag, wunsch: str | None, region: str | None) 
     belege: list[Beleg] = []
     verworfen: list[Verworfen] = []
 
-    # 1. Fachrichtung: nur, was das Tool kennt. Der Wunsch aus dem Fall geht vor.
-    direkt = fachrichtung_bestaetigen(wunsch)
-    vom_modell = text_oder_none(vorschlag.fachrichtung)
-    modell = fachrichtung_bestaetigen(vom_modell)
-    if vom_modell is not None and modell is None:
-        verworfen.append(Verworfen(wert=kurz(vom_modell), grund="Fachrichtung nicht in der Wissensbasis"))
-    code: str | None = None
-    if direkt is not None:
-        code = direkt["code"]
-        belege.append(
-            Beleg(aussage=f"Fachrichtung {code}", quelle="fachrichtung_suchen(fachrichtung_wunsch)")
-        )
-        if modell is not None and modell["code"] != code:
-            verworfen.append(
-                Verworfen(wert=kurz(vom_modell), grund="weicht von der im Fall genannten Fachrichtung ab")
-            )
-    elif modell is not None and wunsch is not None:
-        code = modell["code"]
-        belege.append(
-            Beleg(
-                aussage=f"Fachrichtung {code}",
-                quelle="Zuordnung des Modells zum fachrichtung_wunsch, bestätigt durch fachrichtung_suchen",
-            )
-        )
-    elif modell is not None:
-        verworfen.append(Verworfen(wert=kurz(vom_modell), grund="im Fall ist keine Fachrichtung genannt"))
+    # 1. Fachrichtung: nur, was das Tool kennt und der Wortlaut des Wunschs belegt. Der Wunsch geht vor.
+    code, fach_belege, fach_verworfen = fachrichtung_entscheiden(
+        wunsch, text_oder_none(vorschlag.fachrichtung)
+    )
+    belege += [Beleg(aussage=aussage, quelle=quelle) for aussage, quelle in fach_belege]
+    verworfen += [Verworfen(wert=wert, grund=grund) for wert, grund in fach_verworfen]
     if code is None:
         belege.append(
             Beleg(aussage="Fachrichtung nicht bestätigt (nicht gefunden)", quelle="fachrichtung_suchen")

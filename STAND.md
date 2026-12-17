@@ -1542,6 +1542,51 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     und `versendet: false` bei `fail`: bitte in den Vertrag aufnehmen oder streichen lassen.
   - Die oben genannten 11 fremden Tests an 9 Schritte, den neuen Schritt 6 und das Warten anpassen.
 
+**Nacharbeit B26 (Überweisung)** (B29, 2026-12-17; betrifft T41 und T42, Dateien nur unter
+`src/agents/ueberweisung/`, Prompts `ueb-*.v1.md`, `tests/ueberweisung/`; nur Mock, Live-Modus ungeprüft)
+- B26-1 behoben: `ueb-versand-kim-mock` versendet nur bei `ueb-vollstaendigkeit.vollstaendig == true` (echtes
+  `true`; fehlendes Ergebnis oder Stub zählt nicht), sonst `versendet: false`, `fail` und eine Notiz mit dem Grund.
+- B26-2 behoben: `ueb-befund-ruecklauf` endet ohne `versendet: true` und `nachricht_id` im Versand-Ergebnis sofort
+  mit `fail` (kein Modellaufruf, kein `Defer`, keine Meldung); `versand_zeit` zählt nur einen gelungenen Versand.
+- B26-5 behoben (Mock und Ersatz-Modell): Ein Feld nur aus dem Modell gilt nur, wenn der Freitext die Angabe mit
+  Feldbezeichnung und Doppelpunkt unmittelbar davor nennt, sie bis zum Satz- oder Zeilenende reicht, kein
+  Platzhalter und (Diagnose) nicht verneint ist; sonst `null` und Eintrag in `verworfen`.
+- B26-6 (Teil Überweisung) behoben: `icd_aus_diagnose` gibt im Code keinen Code für verneinte oder ausgeschlossene
+  Angaben und keine aus der Familienanamnese; grob (steht die Verneinung irgendwo im Feld, bekommt kein Treffer
+  daraus einen Code).
+- B26-10 behoben, aber anders als im Auftrag formuliert (Entscheidung beim Lead): Eine Fachrichtung gilt, wenn
+  `fachrichtung_suchen` den Wunsch oder ein Wort daraus wörtlich bestätigt, oder wenn eine Wortform aus der Liste
+  `_BEZEICHNUNGEN` (`_hilfen_b18.py`) im Wunsch steht, das Tool deren Namen bestätigt und das Modell dieselbe
+  Fachrichtung nennt; ein Vorschlag des Modells ohne solchen Beleg wird verworfen → `fail`. Grund: Die strenge
+  Lesart (nur der wörtliche Wunsch) träfe 101 von 300 Generator-Überweisungen
+  (einmalige Zählung im Container, Skript nicht im Repo); die Liste ist kein Tool-Ergebnis, sondern Code.
+- B26-11 behoben: `ist_platzhalter` als Regel (leer, ohne Buchstaben, ein wiederholtes Zeichen, Liste, kurze
+  Floskeln wie „siehe …“, „unklar“, „keine“, „n. b.“, „folgt“, „liegt bei“, „wie besprochen“); im Zweifel fehlend.
+- B26-14 behoben: Merker des Irrläufers ohne den Zähler der Wiederholung (`schritt.split("#")[0]`).
+- B26-15 behoben: Widerspruch zwischen Diagnosetext und genanntem ICD-Code → `ueb-vollstaendigkeit` meldet `fail`
+  mit `diagnose` in `fehlende_felder` (kein neues Feld im Vertrag) und einem Beleg, also Rückfrage statt Versand.
+- B26-16 behoben: Wortformen nur als ganzes Wort mit sinnvoller Endung; dieselbe Prüfung gilt jetzt im Code, nicht
+  nur im Mock. Generator-Treffer unverändert.
+- Messung gegen das Soll unverändert: 300 von 300 bei `vollstaendig`, `fehlende_felder`, Fachrichtung, ICD
+  (`docker compose --profile test run --rm --no-deps test pytest -q -s tests/ueberweisung/test_b18_soll.py`).
+- Prüfertests B26 (`sh docs/pruefung/phase3/b26/run.sh 580 -q tests/_b26`): vorher 68 rot, 115 grün; nachher 40 rot,
+  143 grün. Alle 29 Tests zu den Befunden oben sind grün. Rot bleiben 30 zum Arztbrief, 3 zum Kern (B26-7, B26-8),
+  6 zu B26-13 (Injection-Muster der Überweisung, nicht in diesem Auftrag) und 1 neu roter:
+  `test_versand_nimmt_keine_fremden_feldnamen_auf` setzt Parser und Matcher von Hand und lässt die
+  Vollständigkeitsprüfung aus; seit B26-1 gibt es dann keinen Versand. Die Eigenschaft selbst prüft ein eigener
+  Test gleichen Namens in `tests/ueberweisung/test_ueb_versand_kim_mock.py` (grün).
+- Angepasste eigene Tests, die das alte Verhalten festschrieben: `test_stub_vorstufen_und_fall_ohne_pseudonym`
+  (Befund ohne Versand), `test_modell_ordnet_umschreibung_zu_und_das_tool_bestaetigt` (Zuordnung nur nach dem
+  Modell), `test_feld_aus_dem_freitext_nur_wenn_es_woertlich_dort_steht` (Feld ohne Feldbezeichnung),
+  `test_platzhalter_und_verwertbare_angaben` („0“ galt als Angabe),
+  `test_modell_darf_einen_eintrag_als_nicht_verwertbar_melden` (Beispielwert war jetzt selbst ein Platzhalter).
+- Offen: B26-13 für die Überweisung (6 rote Prüfertests); die Antwort auf eine Rückfrage hat weiter keinen
+  Eingang (nach Freigabe endet der Fall eskaliert am Versand statt versendet, Kern/Playbook); der Parser-Mock
+  liest weiter keine Felder aus dem Freitext; Live-Modus ungeprüft.
+- Wünsche an den Lead: Bezeichnungsliste der Fachrichtungen in die Wissensbasis (Synonyme über
+  `fachrichtung_suchen`), dann entfällt die Liste im Code; `befund_eingegangen: false, tage: null` bei nicht
+  versendeter Überweisung in den Vertrag aufnehmen.
+
 ### T43 Arztbrief A (Struktur, Entwurf, ICD)
 - Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: in Prüfung (gebaut 2026-12-17, ungeprüft durch B26)
 - Akzeptanz: ICD-Vorschläge nur aus dem Lookup; Entwurf enthält keine Aussage ohne Quelle im Diktat.

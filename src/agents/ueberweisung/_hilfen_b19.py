@@ -20,6 +20,9 @@ TAG_S = 86400.0
 MATCHER = "ueb-facharzt-matcher"
 PARSER = "ueb-parser"
 VERSAND = "ueb-versand-kim-mock"
+VOLLST = "ueb-vollstaendigkeit"
+# Feldnamen der Überweisung (Vertrag Phase 3, Abschnitt 3.2). Nur diese Namen dürfen in Belegen stehen.
+FELDNAMEN = ("zuweiser", "diagnose", "fragestellung", "vorbefunde", "medikation", "dringlichkeit")
 
 # Setzung für den simulierten Rücklauf (je 100 Fälle): 75 kommen, 10 Irrläufer, 15 nie.
 ANTEIL_KOMMT = 75
@@ -65,9 +68,21 @@ def regel(fachrichtung_code: str | None) -> dict[str, Any] | None:
     return treffer if treffer.get("gefunden") is True else None
 
 
+def tatsaechlich_versendet(versand: Any) -> bool:
+    """True nur für ein Versand-Ergebnis mit `versendet: true` und einer Kennung der Mock-Nachricht."""
+    versand = _dict(versand)
+    nachricht = versand.get("nachricht_id")
+    return versand.get("versendet") is True and isinstance(nachricht, str) and bool(nachricht)
+
+
 def versand_zeit(store: Any, case_id: str) -> float | None:
-    """Simulierter Zeitpunkt, zu dem der Versand-Schritt dieses Falls gespeichert wurde."""
-    zeiten = [row["finished_sim"] for row in store.get_steps(case_id) if row["agent"] == VERSAND]
+    """Simulierter Zeitpunkt, zu dem der Versand-Schritt dieses Falls gespeichert wurde. Ein gescheiterter
+    Versand (`versendet: false`) ist kein Beginn einer Wartezeit (B26-2)."""
+    zeiten = [
+        row["finished_sim"]
+        for row in store.get_steps(case_id)
+        if row["agent"] == VERSAND and _dict(row["result"]).get("versendet") is True
+    ]
     return float(zeiten[-1]) if zeiten and zeiten[-1] is not None else None
 
 

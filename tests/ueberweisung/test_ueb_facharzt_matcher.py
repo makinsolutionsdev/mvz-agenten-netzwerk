@@ -142,12 +142,44 @@ async def test_unbekannte_genannte_fachrichtung_und_erfundener_modellvorschlag(c
     assert erg.outcome == "fail" and erg.data["fachrichtung_code"] is None
 
 
-async def test_modell_ordnet_umschreibung_zu_und_das_tool_bestaetigt(ctx, monkeypatch):
+async def test_umschreibung_gilt_nur_mit_beleg_im_wortlaut_und_zustimmung_des_modells(ctx, monkeypatch):
+    """Nacharbeit B26-10 (vorher: jede Zuordnung des Modells galt, sobald es die Fachrichtung gibt)."""
     _modell(monkeypatch, "Dermatologie", None)
-    erg = await _lauf(ctx, "Spezialistin für Hautveränderungen")
+    erg = await _lauf(ctx, "Hautärztin")
     assert erg.outcome == "ok" and erg.data["fachrichtung_code"] == "DERM"
     assert erg.data["standort_code"] == min(_standorte("DERM")) and erg.data["verworfen"] == []
     assert any("bestätigt durch fachrichtung_suchen" in b["quelle"] for b in erg.data["belege"])
+
+
+@pytest.mark.parametrize(
+    ("wunsch", "modell"),
+    [
+        ("Spezialistin für Hautveränderungen", "Dermatologie"),  # kein Beleg im Wortlaut
+        ("zum Herzspezialisten", "URO"),  # Beleg spricht für KARD, Modell sagt etwas anderes
+        ("Rheumatologie", "URO"),
+        ("bitte Lungenfacharzt", "URO"),
+        ("Herzchirurgie", "KARD"),  # B26-16: Wortanfang ohne sinnvolle Endung ist kein Beleg
+        ("Hautklinik", "DERM"),
+        ("Frauenparkplatz", "GYN"),
+        ("Magenspiegelung", "GAST"),
+        ("Hausbesuch erbeten", "HAUS"),
+        ("nicht zum Kardiologen, sondern zum Orthopäden", "ORTH"),
+        ("Neurologie oder Orthopädie", "NEUR"),
+    ],
+)
+async def test_keine_zuordnung_nur_nach_dem_modell(ctx, monkeypatch, wunsch, modell):
+    _modell(monkeypatch, modell, None)
+    erg = await _lauf(ctx, wunsch)
+    assert erg.outcome == "fail" and erg.data["fachrichtung_code"] is None
+    assert erg.data["standort_code"] is None
+    assert [v["wert"] for v in erg.data["verworfen"]] == [modell]
+
+
+async def test_modell_kann_eine_belegte_umschreibung_ablehnen(ctx, monkeypatch):
+    """Das Modell kann strenger machen: Nennt es nichts, wird auch eine belegbare Umschreibung nicht zugeordnet."""
+    _modell(monkeypatch, None, None)
+    erg = await _lauf(ctx, "Hautarzt")
+    assert erg.outcome == "fail" and erg.data["fachrichtung_code"] is None
 
 
 @pytest.mark.parametrize(

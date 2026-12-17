@@ -6,11 +6,19 @@ Arbeitsteilung zwischen Modell und Code:
 - Der Code entscheidet, was ins Ergebnis kommt:
   * Ein Feld, das strukturiert im Fall steht, wird wörtlich von dort übernommen. Das Modell kann es
     weder ändern noch streichen.
-  * Ein Feld, das nur das Modell nennt, zählt nur, wenn sein Wortlaut zeichengenau im Freitext steht.
-    Sonst bleibt es leer (`null`) und der Vorschlag steht unter `verworfen`.
+  * Ein Feld, das nur das Modell nennt, zählt nur, wenn der Freitext die Angabe ausdrücklich diesem
+    Feld zuordnet: Feldbezeichnung und Doppelpunkt unmittelbar davor („Diagnose: …“), die Angabe reicht
+    bis zum Ende des Satzes oder der Zeile, ist kein Platzhalter und (bei der Diagnose) nicht verneint,
+    ausgeschlossen oder einer anderen Person zugeschrieben. Ein Wortlaut, der nur irgendwo im Freitext
+    steht, reicht nicht (B26-5). Sonst bleibt das Feld leer (`null`), der Vorschlag steht unter
+    `verworfen`, und die Vollständigkeitsprüfung löst die Rückfrage aus.
   * ICD-Codes stammen aus den Lookup-Tools: `icd_suchen` über das Diagnosefeld und `icd_lookup` für
     einen im Fall genannten Code. Was das Tool nicht kennt oder was keinen Bezug zur Diagnoseangabe
     hat, wird verworfen. Liefert die Suche mehrere Kandidaten, darf das Modell unter ihnen wählen.
+  * Kein Code für eine verneinte oder ausgeschlossene Diagnose („kein“, „nicht“, „ohne“, „Ausschluss“)
+    und keiner aus der Familienanamnese (B26-6). Das prüft der Code, nicht das Modell.
+  * Widerspricht der im Fall genannte Code der Diagnoseangabe, bleiben beide stehen, der Beleg sagt
+    „unklar“, und `ueb-vollstaendigkeit` hält den Fall mit einer Rückfrage an (B26-15).
   * `injection_verdacht` ist wahr, wenn das Modell es meldet oder ein Muster im Fallinhalt anschlägt.
 - `belege` schreibt der Code. Sie nennen nur die Stelle (Feldname, Tool), nie den Wortlaut des Freitexts.
 
@@ -27,7 +35,10 @@ from pydantic import BaseModel, ConfigDict
 from src.agents.ueberweisung._hilfen_b18 import (
     FELDER,
     felder_aus_payload,
+    freitext_belegt,
     freitext_von,
+    icd_aus_diagnose,
+    icd_bekannt,
     injection_im_text,
     kurz,
     text_oder_none,
@@ -36,7 +47,7 @@ from src.core.agent import Agent
 from src.core.llm import LLMRequest, load_prompt, register_mock
 from src.core.messages import StepResult, Task
 from src.knowledge import regeln
-from src.knowledge.tools import icd_lookup, icd_suchen, tools_for
+from src.knowledge.tools import tools_for
 
 AGENT_NAME = "ueb-parser"
 
@@ -89,11 +100,6 @@ class ParserErgebnis(_Streng):
 
 
 # -- ICD aus den Tools ------------------------------------------------------------------------
-def _icd_bekannt(code: Any) -> bool:
-    ergebnis = icd_lookup(code)
-    return "fehler" not in ergebnis and bool(ergebnis.get("gefunden"))
-
-
 def icd_kandidaten(
     diagnose: str | None, genannter_code: Any
 ) -> tuple[list[str], list[Beleg], list[Verworfen]]:
@@ -101,20 +107,17 @@ def icd_kandidaten(
 
     `diagnose` ist das Diagnosefeld (oder None), `genannter_code` ein im Fall ausdrücklich genannter Code
     (`payload["diagnose_icd"]`). Steht der genannte Code unter den Treffern der Textsuche, gilt er allein.
-    Widerspricht er der Textsuche, bleiben beide stehen und der Beleg sagt das."""
+    Widerspricht er der Textsuche, bleiben beide stehen und der Beleg sagt das. Treffer zu einer
+    verneinten oder ausgeschlossenen Diagnose und aus der Familienanamnese bekommen keinen Code."""
     belege: list[Beleg] = []
     verworfen: list[Verworfen] = []
-    aus_text: list[str] = []
-    if diagnose is not None:  # leeres Feld gar nicht erst suchen: Das Tool meldet dafür einen Fehler
-        suche = icd_suchen(diagnose)
-        if "fehler" not in suche:
-            aus_text = [t["code"] for t in suche["treffer"]]
-            if suche.get("abgeschnitten"):
-                belege.append(
-                    Beleg(aussage="ICD-Suche abgeschnitten (mehr als 10 Treffer)", quelle="icd_suchen")
-                )
+    aus_text, ohne_code, abgeschnitten = icd_aus_diagnose(diagnose)
+    if abgeschnitten:
+        belege.append(Beleg(aussage="ICD-Suche abgeschnitten (mehr als 10 Treffer)", quelle="icd_suchen"))
+    for treffer, grund in ohne_code:
+        verworfen.append(Verworfen(wert=kurz(treffer), grund=f"kein Code: {grund}"))
     code = text_oder_none(genannter_code)
-    if code is not None and not _icd_bekannt(code):
+    if code is not None and not icd_bekannt(code):
         verworfen.append(Verworfen(wert=kurz(code), grund="diagnose_icd: Code nicht in der Wissensbasis"))
         code = None
     if code is not None and code in aus_text:
@@ -122,13 +125,18 @@ def icd_kandidaten(
             Beleg(aussage=f"ICD {code}", quelle="payload.diagnose_icd, bestätigt durch icd_suchen(diagnose)")
         )
         return [code], belege, verworfen
+    if code is not None and code in {c for c, _grund in ohne_code}:
+        verworfen.append(
+            Verworfen(wert=kurz(code), grund="diagnose_icd: Diagnoseangabe ist verneint oder ausgeschlossen")
+        )
+        code = None
     codes = list(aus_text)
     for treffer in aus_text:
         belege.append(Beleg(aussage=f"ICD {treffer}", quelle="icd_suchen(diagnose)"))
     if code is not None:
         codes.append(code)
         quelle = "payload.diagnose_icd (icd_lookup)"
-        if aus_text:
+        if aus_text or ohne_code:
             quelle += "; unklar: passt nicht zur Bezeichnung im Diagnosefeld"
         belege.append(Beleg(aussage=f"ICD {code}", quelle=quelle))
     return codes, belege, verworfen
@@ -139,7 +147,8 @@ def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -
     belege: list[Beleg] = []
     verworfen: list[Verworfen] = []
 
-    # 1. Felder: strukturiert im Fall = wörtlich von dort; sonst nur, was zeichengenau im Freitext steht.
+    # 1. Felder: strukturiert im Fall = wörtlich von dort; sonst nur, was der Freitext ausdrücklich
+    #    diesem Feld zuordnet (Feldbezeichnung davor, nicht verneint, kein Platzhalter).
     strukturiert = felder_aus_payload(payload)
     felder: dict[str, str | None] = {}
     for feld in FELDER:
@@ -147,16 +156,17 @@ def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -
         if strukturiert[feld] is not None:
             felder[feld] = strukturiert[feld]
             belege.append(Beleg(aussage=f"{feld} übernommen", quelle=f"payload.{feld}"))
-        elif vom_modell is not None and vom_modell in freitext:
+        elif vom_modell is None:
+            felder[feld] = None
+        elif (grund := freitext_belegt(feld, vom_modell, freitext)) is None:
             felder[feld] = vom_modell
-            belege.append(Beleg(aussage=f"{feld} übernommen", quelle="freitext (wörtlich)"))
+            belege.append(
+                Beleg(aussage=f"{feld} übernommen", quelle="freitext (wörtlich, mit Feldbezeichnung)")
+            )
         else:
             felder[feld] = None
-            if vom_modell is not None:
-                # Den Wortlaut nicht wiederholen: Er kann erfunden sein oder Personenangaben enthalten.
-                verworfen.append(
-                    Verworfen(wert=f"felder.{feld}", grund="Angabe steht nicht wörtlich im Fall")
-                )
+            # Den Wortlaut nicht wiederholen: Er kann erfunden sein oder Personenangaben enthalten.
+            verworfen.append(Verworfen(wert=f"felder.{feld}", grund=grund))
 
     # 2. ICD: nur, was die Tools aus dem Fall belegen. Unter mehreren Kandidaten darf das Modell wählen.
     kandidaten, icd_belege, icd_verworfen = icd_kandidaten(felder["diagnose"], payload.get("diagnose_icd"))
@@ -166,7 +176,7 @@ def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -
     for code in dict.fromkeys(text_oder_none(c) or "" for c in vorschlag.icd_codes):
         if not code:
             continue
-        if not _icd_bekannt(code):
+        if not icd_bekannt(code):
             verworfen.append(Verworfen(wert=kurz(code), grund="ICD-Code nicht in der Wissensbasis"))
         elif code not in kandidaten:
             verworfen.append(
@@ -181,11 +191,13 @@ def pruefe(vorschlag: ParserVorschlag, payload: dict[str, Any], freitext: str) -
     vom_modell = text_oder_none(vorschlag.fachrichtung_wunsch)
     if wunsch is not None:
         belege.append(Beleg(aussage="fachrichtung_wunsch übernommen", quelle="payload.ziel_fachrichtung"))
-    elif vom_modell is not None and vom_modell in freitext:
-        wunsch = vom_modell
-        belege.append(Beleg(aussage="fachrichtung_wunsch übernommen", quelle="freitext (wörtlich)"))
+    elif vom_modell is not None and (grund := freitext_belegt("fachrichtung_wunsch", vom_modell, freitext)):
+        verworfen.append(Verworfen(wert="fachrichtung_wunsch", grund=grund))
     elif vom_modell is not None:
-        verworfen.append(Verworfen(wert="fachrichtung_wunsch", grund="Angabe steht nicht wörtlich im Fall"))
+        wunsch = vom_modell
+        belege.append(
+            Beleg(aussage="fachrichtung_wunsch übernommen", quelle="freitext (wörtlich, mit Feldbezeichnung)")
+        )
 
     # 4. Anweisungen im Fallinhalt: Modell oder Muster.
     muster = injection_im_text(freitext, *(v for v in payload.values() if isinstance(v, str)))

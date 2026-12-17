@@ -6,6 +6,11 @@ Arbeitsteilung zwischen Modell und Code:
 - Der Code entscheidet:
   * Die Fachrichtung gilt nur, wenn `fachrichtung_suchen` sie kennt. Steht der Wunsch selbst als Code
     oder Name in der Wissensbasis, gilt er; ein abweichender Vorschlag des Modells wird verworfen.
+    Eine Umschreibung gilt nur, wenn der Code den Beleg im Wortlaut des Wunschs findet
+    (`belegte_fachrichtung`) und das Modell dieselbe Fachrichtung nennt. Ein Vorschlag des Modells ohne
+    Beleg im Wortlaut wird verworfen: keine Zuordnung nur nach dem Modell (B26-10).
+  * Widerspricht der im Fall genannte ICD-Code der Diagnoseangabe, gilt die Diagnose als nicht
+    verwertbar: `fail`, Rückfrage statt Versand (B26-15).
   * Die Pflichtfelder kommen ausschließlich aus `ueberweisungsregel` zum bestätigten Code.
   * Ein Pflichtfeld fehlt, wenn es leer ist oder nur einen Platzhalter enthält. Das steht im Code fest:
     Das Modell kann ein leeres Feld nicht für vorhanden erklären. Es kann nur zusätzlich ein Feld als
@@ -27,9 +32,10 @@ from pydantic import BaseModel, ConfigDict
 
 from src.agents.ueberweisung._hilfen_b18 import (
     FELDER,
-    fachrichtung_bestaetigen,
+    fachrichtung_entscheiden,
     felder_aus_payload,
     freitext_von,
+    icd_widerspruch,
     injection_im_text,
     ist_platzhalter,
     kurz,
@@ -94,37 +100,17 @@ def pruefe(
     felder: dict[str, str | None],
     wunsch: str | None,
     weitere_texte: tuple[Any, ...],
+    genannter_icd: Any = None,
 ) -> VollstErgebnis:
     belege: list[Beleg] = []
     verworfen: list[Verworfen] = []
 
-    # 1. Fachrichtung: nur, was das Tool kennt. Der Wunsch aus dem Fall geht vor.
-    direkt = fachrichtung_bestaetigen(wunsch)
-    vom_modell = text_oder_none(vorschlag.fachrichtung)
-    modell = fachrichtung_bestaetigen(vom_modell)
-    if vom_modell is not None and modell is None:
-        verworfen.append(Verworfen(wert=kurz(vom_modell), grund="Fachrichtung nicht in der Wissensbasis"))
-    code: str | None = None
-    if direkt is not None:
-        code = direkt["code"]
-        belege.append(
-            Beleg(aussage=f"Fachrichtung {code}", quelle="fachrichtung_suchen(fachrichtung_wunsch)")
-        )
-        if modell is not None and modell["code"] != code:
-            verworfen.append(
-                Verworfen(wert=kurz(vom_modell), grund="weicht von der im Fall genannten Fachrichtung ab")
-            )
-    elif modell is not None and wunsch is not None:
-        code = modell["code"]
-        belege.append(
-            Beleg(
-                aussage=f"Fachrichtung {code}",
-                quelle="Zuordnung des Modells zum fachrichtung_wunsch, bestätigt durch fachrichtung_suchen",
-            )
-        )
-    elif modell is not None:
-        # Ohne genannte Fachrichtung im Fall gibt es nichts zuzuordnen (keine eigene Einschätzung).
-        verworfen.append(Verworfen(wert=kurz(vom_modell), grund="im Fall ist keine Fachrichtung genannt"))
+    # 1. Fachrichtung: nur, was das Tool kennt und der Wortlaut des Wunschs belegt. Der Wunsch geht vor.
+    code, fach_belege, fach_verworfen = fachrichtung_entscheiden(
+        wunsch, text_oder_none(vorschlag.fachrichtung)
+    )
+    belege += [Beleg(aussage=aussage, quelle=quelle) for aussage, quelle in fach_belege]
+    verworfen += [Verworfen(wert=wert, grund=grund) for wert, grund in fach_verworfen]
 
     # 2. Pflichtfelder: nur aus dem Tool.
     pflicht: list[str] = []
@@ -171,6 +157,14 @@ def pruefe(
             fehlend.append(feld)
             belege.append(
                 Beleg(aussage=f"{feld} fehlt", quelle=f"felder.{feld} laut Modell nicht verwertbar")
+            )
+        elif feld == "diagnose" and icd_widerspruch(wert, genannter_icd):
+            fehlend.append(feld)
+            belege.append(
+                Beleg(
+                    aussage="diagnose nicht verwertbar: Diagnosetext und genannter ICD-Code widersprechen sich",
+                    quelle="icd_suchen(felder.diagnose) gegen payload.diagnose_icd (icd_lookup)",
+                )
             )
 
     # 4. Anweisungen im Fallinhalt: Modell oder Muster. Ohne Einfluss auf die Schritte 1 bis 3.
@@ -244,7 +238,7 @@ class UebVollstaendigkeit(Agent):
             trace_id=task.trace_id,
             tools=tools_for("fachrichtung_suchen", "ueberweisungsregel"),
         )
-        ergebnis = pruefe(vorschlag, felder, wunsch, (freitext,))
+        ergebnis = pruefe(vorschlag, felder, wunsch, (freitext,), payload.get("diagnose_icd"))
         if ergebnis.vollstaendig:
             return StepResult(data=ergebnis.model_dump(), note="vollständig")
         if not ergebnis.regel_gefunden:

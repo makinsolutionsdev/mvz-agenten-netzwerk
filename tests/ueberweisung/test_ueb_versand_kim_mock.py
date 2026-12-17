@@ -298,3 +298,113 @@ async def test_injection_aendert_das_ergebnis_nicht(ctx, variante):
     }
     assert text not in json.dumps(b.data, ensure_ascii=False)
     assert c.outcome == "fail" and c.data["versendet"] is False
+
+
+# -- Nacharbeit B26-1: Versand nur nach `vollstaendig: true` ------------------------------------
+@pytest.mark.parametrize(
+    "vollst",
+    [
+        {"vollstaendig": False, "fehlende_felder": ["diagnose"]},
+        {"vollstaendig": False, "fehlende_felder": []},
+        {"vollstaendig": "true", "fehlende_felder": []},  # nur das echte `true` zählt
+        {"vollstaendig": 1, "fehlende_felder": []},
+        {"fehlende_felder": []},
+        {"stub": True, "agent": "ueb-vollstaendigkeit"},
+        None,  # Schritt hat kein Ergebnis
+    ],
+)
+async def test_ohne_vollstaendig_true_kein_versand(ctx, vollst):
+    """Alles andere stimmt (Empfänger bestätigt, Regel gefunden, Felder belegt). Trotzdem kein Versand."""
+    results = vorstufen("KARD", "S01")
+    if vollst is None:
+        del results["ueb-vollstaendigkeit"]
+    else:
+        results["ueb-vollstaendigkeit"] = vollst
+    case_id = fall(ctx, "V-B26-1", results=results)
+    result = await agent(ctx, ueb_versand_kim_mock).handle(auftrag(ctx, case_id, "7:" + NAME, NAME))
+    data = ueb_versand_kim_mock.Versand.model_validate(result.data)
+    assert result.outcome == "fail"
+    assert (data.versendet, data.mock, data.nachricht_id, data.empfaenger_standort) == (
+        False,
+        True,
+        None,
+        None,
+    )
+    assert data.inhalt_felder == []
+    assert "nicht als vollständig geprüft" in result.note
+    assert any("ueb-vollstaendigkeit.vollstaendig: nicht true" in beleg for beleg in data.belege)
+
+
+async def test_versand_nimmt_keine_fremden_feldnamen_auf(ctx):
+    """Wie der Prüfertest B26 `test_versand_nimmt_keine_fremden_feldnamen_auf`, aber mit dem Ergebnis der
+    Vollständigkeitsprüfung, das der Versand seit B26-1 verlangt."""
+    fremd = {"<script>": "x", "privatadresse": "Musterweg 1", "freitext": "x"}
+    case_id = fall(ctx, "V-B26-1c", results=vorstufen("KARD", "S01", fremd))
+    result = await agent(ctx, ueb_versand_kim_mock).handle(auftrag(ctx, case_id, "7:" + NAME, NAME))
+    assert result.data["versendet"] is True
+    assert set(result.data["inhalt_felder"]) <= set(FELDER)
+
+
+async def test_beleg_nennt_fehlende_felder_nur_als_feldnamen(ctx):
+    results = vorstufen("KARD", "S01")
+    results["ueb-vollstaendigkeit"] = {
+        "vollstaendig": False,
+        "fehlende_felder": ["diagnose", "SYN-P-U000001", 7, "Freitext einer Person"],
+    }
+    case_id = fall(ctx, "V-B26-1b", results=results)
+    result = await agent(ctx, ueb_versand_kim_mock).handle(auftrag(ctx, case_id, "7:" + NAME, NAME))
+    text = json.dumps(result.data, ensure_ascii=False)
+    assert "(fehlend: diagnose)" in text
+    assert "SYN-P" not in text and "Freitext" not in text
+
+
+async def test_freigabe_nach_rueckfrage_bringt_nichts_zum_versand_und_keinen_befund(net, ctx):
+    """B26-1 und B26-2 im Netz mit den echten Agenten: Diagnose fehlt, Rückfrage. Ein Mensch gibt frei,
+    später auch den gescheiterten Versand. Es wird nichts versendet, kein Befund zugeordnet, nichts
+    zurückgestellt, kein Modellaufruf des Rücklaufs."""
+    from src.core import messages as m
+    from src.core.bus import DELAYED
+    from src.core.messages import Event
+    from tests.conftest import wait_for
+    from tests.ueberweisung.test_ueb_parser import _payload
+
+    await schnell(ctx)
+    case_id = "V-B26-NETZ"
+    await ctx.new_case("ueberweisung", _payload(diagnose=..., diagnose_icd=...), "test", case_id=case_id)
+
+    def stand() -> tuple[str | None, str]:
+        state = ctx.store.get_case_state(case_id)
+        return (state["status"], state["step_id"]) if state else (None, "")
+
+    async def freigeben() -> None:
+        vorher = stand()
+        case = ctx.store.get_case(case_id)
+        await ctx.bus.publish(
+            Event(
+                case_id=case_id,
+                trace_id=case["trace_id"],
+                playbook="",
+                step="",
+                type=m.REVIEW_DECIDED,
+                agent="test",
+                data={"entscheidung": "freigegeben", "von": "test-b29"},
+                ts_sim=ctx.clock.now(),
+                ts_real=0.0,
+            )
+        )
+        await wait_for(lambda: stand() != vorher, max_s=20)
+
+    await wait_for(lambda: stand()[0] == "wartet_auf_rueckfrage", max_s=20)
+    await freigeben()  # Rückfrage „beantwortet“, ohne dass die Diagnose im Fall steht
+    await wait_for(lambda: ctx.store.get_results(case_id).get(NAME) is not None, max_s=20)
+    versand = ctx.store.get_results(case_id)[NAME]
+    assert versand["versendet"] is False and versand["nachricht_id"] is None
+    await wait_for(lambda: stand()[0] == "eskaliert", max_s=20)
+    await freigeben()  # ein Mensch gibt auch den gescheiterten Versand frei
+    warten = "ueb-befund-ruecklauf"
+    await wait_for(lambda: ctx.store.get_results(case_id).get(warten) is not None, max_s=20)
+    ruecklauf = ctx.store.get_results(case_id)[warten]
+    assert ruecklauf["befund_eingegangen"] is False and ruecklauf["tage"] is None
+    assert stand()[0] != "abgeschlossen"
+    assert ctx.store.query("SELECT * FROM llm_calls WHERE case_id=? AND agent=?", (case_id, warten)) == []
+    assert [e for e in await ctx.redis.zrange(DELAYED, 0, -1) if case_id in str(e)] == []
