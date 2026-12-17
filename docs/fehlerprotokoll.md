@@ -46,3 +46,13 @@ Jeder Eintrag: Was war falsch, wie fiel es auf, was wurde geändert, was verhind
 - Lehre: Auch Zusicherungen nach einem `wait_for` sind Momentaufnahmen. Dass die Ursache der Takt ist und kein Rest des alten Agenten, ist aus dem Code geschlossen, nicht gemessen.
 - Regelabweichung: Der Test stammt von B08; der Lead hat ihn selbst geändert, ohne Prüfung durch Dritte.
 - Nachtrag (2026-12-17, nach NP09-7): Die Hauptursache war eine andere als oben geschlossen. Die aufgegebene alte Instanz schrieb weiter in das Lebenszeichen der neuen (Befund NP09-7 des Nachprüfers Betrieb). Gegenprobe nach der Behebung im Kern: Die alte Fassung des Tests (Momentaufnahme) schlägt noch in 1 von 12 Einzelläufen fehl, vorher in 11 von 21. Der Rest passt zur ersten Erklärung (Lebenszeichen mitten im Takt). Lehre: eine aus dem Code geschlossene Ursache als Vermutung führen, bis eine Gegenprobe sie bestätigt.
+
+## F-P4-1 (2026-12-17): Alle fünf Bau-Agenten der Phase 4 am Nutzungslimit abgebrochen
+- Was geschah: B41–B45 liefen auf demselben Modell wie der Lead und brachen kurz nach dem Start gleichzeitig mit
+  HTTP 429 ab (Nutzungslimit des Modells, Rücksetzung erst am 2026-12-22). Jeder Worktree enthielt unversionierte,
+  ungeprüfte Teilarbeit, kein Commit.
+- Gegensteuerung: Der Lead hat je Worktree einen neuen Bau-Agenten auf einem anderen Modell gestartet, mit demselben
+  Auftrag und der Anweisung, die Teilarbeit des Vorgängers kritisch zu prüfen statt blind zu übernehmen. Neue
+  Agenten für B43 und B45 erst, nachdem deren Abbruch gemeldet war, damit nie zwei Agenten in einen Worktree schreiben.
+- Lehre: Fünf parallele Agenten auf einem Modell können ein gemeinsames Kontingent in Minuten aufbrauchen. Bei
+  großen Wellen das Modell der Bau-Agenten bewusst wählen und mit dem Lead-Modell nicht teilen.
