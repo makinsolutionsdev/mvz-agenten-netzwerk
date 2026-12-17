@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **1 – Grundgerüst gebaut, von B01 und B02 geprüft, 38 Befunde bearbeitet; Nachprüfung der Behebung offen. Phase 2 wartet auf Freigabe** (2026-12-17)
+Aktuelle Phase: **2 – Breite. Vom Auftraggeber am 2026-12-17 freigegeben („Beginne mit Phase 2“). Verträge: `docs/vertraege-phase2.md`. Build-Agenten B03–B15 laufen, Prüfer folgen je Strang** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -338,6 +338,7 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 | E12 | 2026-12-17 | Die Engine ist ein eigener Dienst und keiner der 40 Agenten | sie ruft kein Modell auf und trifft keine Entscheidungen; der Normalfall braucht keinen Orchestrator | umgesetzt |
 | E13 | 2026-12-17 | Implementierung eines Agenten per Konvention `src/agents/<gruppe>/<name>.py` mit `AGENT = Klasse`; fehlt das Modul, läuft ein gekennzeichneter Stub | Build-Agenten ergänzen Agenten, ohne die Registry (Lead-Besitz) zu ändern | umgesetzt |
 | E14 | 2026-12-17 | Unbekannte Modell-IDs werden mit dem teuersten Preissatz gerechnet; `CASES_PER_HOUR` zählt echte Stunden | Budget darf nie unterschätzt werden; Fallrate steuert echte Kosten | umgesetzt |
+| E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, Prüfung durch B13 |
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
 
 ## Annahmen

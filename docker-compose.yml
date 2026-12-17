@@ -9,6 +9,7 @@ x-agent: &agent
   environment: &env
     REDIS_URL: redis://redis:6379/0
     DB_PATH: /data/medic.db
+    GOLD_PATH: /data/gold.jsonl
     LLM_MODE: ${LLM_MODE:-mock}
     CASES_PER_HOUR: ${CASES_PER_HOUR:-30}
     TIME_FACTOR: ${TIME_FACTOR:-168}

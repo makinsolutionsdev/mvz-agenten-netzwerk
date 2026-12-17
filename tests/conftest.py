@@ -58,6 +58,7 @@ def settings(tmp_path):
         heartbeat_s=0.05,
         stale_after_s=0.4,
         claim_idle_ms=100,
+        gold_path=str(tmp_path / "gold.jsonl"),
     )
 
 

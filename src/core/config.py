@@ -47,6 +47,8 @@ class Settings:
     playbook_dir: str = str(ROOT / "playbooks")
     registry_path: str = str(ROOT / "src" / "agents" / "registry.yaml")
     prices_path: str = str(ROOT / "config" / "preise.yaml")
+    # Soll-Werte der Generatoren (eine JSON-Zeile je Fall), Laufzeitdatei, nicht im Repo
+    gold_path: str = str(ROOT / "data" / "gold.jsonl")
 
     @property
     def claim_idle(self) -> int:
@@ -85,6 +87,7 @@ def load_settings(**overrides) -> Settings:
         "llm_max_tokens": _i("LLM_MAX_TOKENS", 16000),
         "llm_effort": os.environ.get("LLM_EFFORT", ""),
         "step_timeout_s": _f("STEP_TIMEOUT_S", 120.0),
+        "gold_path": os.environ.get("GOLD_PATH") or str(ROOT / "data" / "gold.jsonl"),
     }
     values.update(overrides)
     settings = Settings(**values)
