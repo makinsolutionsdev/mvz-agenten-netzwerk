@@ -1,7 +1,7 @@
 # Session haupt__5bedd7fc-2d31-45f9-a877-c2b0dc1111fb
 
-- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:07:30.726Z
-- Einträge: 364, Tool-Aufrufe: 164, gestartete Subagenten: 2
+- Zeitraum: 2026-12-17T07:18:49.977Z bis 2026-12-17T09:08:52.780Z
+- Einträge: 368, Tool-Aufrufe: 165, gestartete Subagenten: 2
 
 ### 07:18:49 Auftraggeber
 
@@ -1952,3 +1952,32 @@ Ok hast du jetzt alles abgeschlossen? Steht alles im Stand.md? Gib mir Bescheid 
   ```
 
 - 09:07:30 `Bash` → `S=/private/tmp/claude-501/s/698623415381/scratchpad; mkdir -p docs/pruefung/phase1/b01 docs/pruefung/phase1/b02 && cp $S/b01/*.py docs/pruefung/phase1/b01/ && cp $S/b02/*.py docs/pruefung/phase1/b02/ `
+
+  ```text
+  115 passed in 7.74s
+  3 Session-Dateien nach docs/session-logs exportiert.
+  Leak-Suche: 0 Dateien
+  fd3effa Übergabe in STAND.md, Prüfer-Tests ins Repo, Session-Logs aktualisiert
+  6c9566b Session-Logs exportiert, Export verbessert, Regel in CLAUDE.md
+         0
+         0
+  ```
+
+### 09:07:45 Claude
+
+Ja, du kannst clearen. Phase 1 ist abgeschlossen, alles ist lokal committet (6 Commits, nichts gepusht), der Arbeitsstand ist sauber und kein Container läuft mehr.
+
+Beim Nachsehen fehlten noch zwei Dinge für einen sauberen Neustart; beide sind jetzt nachgezogen:
+
+- **Übergabe in [STAND.md](STAND.md):** Ganz oben steht ein neuer Abschnitt „Übergabe“. Er enthält den Stand, den Plan für Phase 2 samt offener Punkte je Build-Agent, unsere festen Absprachen und was noch ganz fehlt.
+- **Prüfer-Tests gesichert:** Die Originaltests von B01 und B02 lagen nur in einem temporären Ordner. Sie liegen jetzt unter [docs/pruefung/](docs/pruefung/README.md), damit die Nachprüfung sie in einer neuen Session noch hat.
+
+Die Session-Logs habe ich danach erneut exportiert und durchsucht (0 Treffer), die Suite steht bei 115 bestandenen Tests. Die letzten Schritte dieser Session stehen noch nicht im Export; der nächste `make sessions` nimmt sie mit, die Rohlogs bleiben erhalten.
+
+Phase 2 ist in STAND.md ausdrücklich als „geplant, nicht freigegeben“ vermerkt. In der neuen Session reicht ein Satz wie „Lies CLAUDE.md und STAND.md, Phase 2 ist freigegeben“, wenn du starten willst.
+
+### 09:08:48 Auftraggeber
+
+Make Sessions
+
+- 09:08:52 `Bash` → `make sessions | tail -1; tail -4 docs/session-logs/INDEX.md | cut -c1-60,150-260; P="$(sed -n 3p .claude/redact.local | cut -c1-5)"; Q="$(sed -n 4p .claude/redact.local | cut -c1-5)"; PAT="${P}[^g]|${`
