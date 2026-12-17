@@ -1,0 +1,18 @@
+# B46 – Prüfung Kritiker und Steuerung (Phase 4)
+
+Unabhängige Prüftests gegen Vertrag Phase 4, Abschnitte 2 und 3. Bericht: [bericht.md](bericht.md).
+
+- `test_b46_kritiker.py`: die sechs Kritiker (nie Autor, Sicht, Injection, Fehlalarm, Täuschungsversuche).
+- `test_b46_orchestrator.py`: Orchestrator, Runbook-Grenzen, Kernstellen (Pause, `MAX_REPEATS`,
+  `orchestrator.command`), Normalpfad im Netz.
+- `b46_hilfen.py`: eigene Bausteine (Generatorfälle, Schritte direkt über `handle`, Verfälschen über
+  `ctx.store.save_step`, Mitschnitt der Modellaufrufe). Keine Testhilfen der Autoren.
+
+Ein Test behauptet die zugesagte Eigenschaft; ein roter Test ist ein Befund. Ausnahme: Tests mit dem Präfix
+`test_bekannt_` führen eine von den Autoren selbst gemeldete Grenze vor und bestehen, wenn die Meldung stimmt.
+Die Tests gehören nicht zur Suite und laufen in einer Kopie im Container. Die Wissensbasis (`data/knowledge`)
+wird dabei mitkopiert, der Rest von `data/` nicht.
+
+```bash
+tar --no-xattrs -C docs/pruefung/phase4/b46 -cf - . | docker compose --profile test run --rm --no-deps -T test sh -c "mkdir -p /tmp/app && tar -C /app --exclude='./.[a-zA-Z]*' --exclude=./data -c . | tar -x -C /tmp/app && mkdir -p /tmp/app/data && cp -r /app/data/knowledge /tmp/app/data/ && mkdir -p /tmp/app/tests/_b46 && tar -x -C /tmp/app/tests/_b46 && cd /tmp/app && timeout 900 pytest -q -s tests/_b46 -p no:cacheprovider -rf"
+```
