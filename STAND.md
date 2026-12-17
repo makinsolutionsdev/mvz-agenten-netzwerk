@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **2 – Breite, Nachprüfung der Nacharbeit läuft (freigegeben 2026-12-17). Danach Phase 3 (freigegeben mit derselben Anweisung, E18). Vor Beginn von Phase 4 dem Auftraggeber Bescheid geben** (2026-12-17)
+Aktuelle Phase: **3 – Fachbereiche, freigegeben (E18). Phase 2 ist gebaut, geprüft und nachgeprüft (vier Nachprüfungen, alle „Zustimmung mit Auflagen“). Vor Beginn von Phase 4 dem Auftraggeber Bescheid geben** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -21,8 +21,11 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   Nachprüfung schon einen Bericht hat. Die Nachprüfer schreiben in eigenen Worktrees: zuerst dort nachsehen
   (`git worktree list`, Branches mit Commits nach `711731f`), dann zusammenführen. Fehlt ein Bericht auch dort,
   wird diese Nachprüfung neu gestartet.
-- Nachprüfung, Stand: gestartet 2026-12-17 mit vier neuen Prüfern (NP-Wissen, NP-Betrieb, NP-Fallstrom, NP-Dashboard),
-  Ausgangsstand `2d4c00f`. Ergebnisse stehen in den Blöcken T23, T26, T30, T33, sobald sie da sind.
+- Nachprüfung, Stand: **abgeschlossen** (2026-12-17). Vier Berichte unter `docs/pruefung/phase2/<prüfer>/nachpruefung.md`, Ergebnisse
+  in den Blöcken T23, T26, T30, T33. Suite danach: `make test` → `1295 passed, 2 skipped, 7 xfailed`; `make test-int` →
+  `1295 passed, 1 skipped, 7 xfailed, 1 xpassed` (xfailed: sechs offene NP09-Befunde und B02-N6; der achte Test, NP09-7,
+  ist zeitabhängig und besteht gegen echtes Redis).
+- Phase 3, Stand: noch nicht begonnen. Vorgaben aus der Nachprüfung: `icd_suchen` nach T30 (Wortmengen), Alter aus `quartal` (NP13-8).
 
 **Endstand Phase 2 (2026-12-17):**
 - `make test` → `837 passed, 2 skipped`, ruff sauber · `make test-int` → `837 passed, 1 skipped, 1 xfailed` (xfail = B02-N6).
@@ -44,7 +47,11 @@ Wer hier neu einsteigt, liest zuerst `CLAUDE.md`, dann diesen Abschnitt.
 
 **In die README unter „Grenzen“ (gesammelt):** per `docker compose kill` beendeter Container bleibt aus
 (B01-3); Budget kann um einen Aufruf überzogen werden (B02-N5); Reservierung nach hartem Abbruch (B02-N6);
-EBM/ICD sind erfundene, vereinfachte Beispiele (A05); Diktate haben bis Phase 3 kein Playbook.
+EBM/ICD sind erfundene, vereinfachte Beispiele (A05); Diktate haben bis Phase 3 kein Playbook. Aus Phase 2 dazu: Rate über 10800/h wird
+still unterschritten und im laufenden Netz schon bei 10800/h nicht erreicht (B13-6, NP13-3); Budget kann um eine
+Obergrenze überzogen werden, verwaiste Reservierungen fallen zur sicheren Seite aus (B09-2, NP09-2); Absturz eines
+Gruppenprozesses erscheint nicht als Meldung (NP16-2); Lücken im Audit nur teilweise erkannt (B09-15); Oberfläche ohne
+automatische Tests; Wissensbasis nur über die Lookup-Tools threadfest (NP06-1).
 
 **Vom Auftraggeber noch gebraucht:** API-Key in der Secret-Datei und ein kleines Budget für eine
 Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
@@ -400,6 +407,14 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
 
 Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.json` ab (Hinweis B03) → Auftrag an B13, das zu prüfen.
 
+**Nachprüfung der Nacharbeit (2026-12-17, neuer unabhängiger Prüfer; Bericht `docs/pruefung/phase2/b06/nachpruefung.md`, Tests in `b06/nach/`): Zustimmung mit Auflagen.**
+- Urteile: B06-1 bis -7 und -10 behoben, B06-8 offen wie geführt, B06-9 teilweise (Liste der eigenen Regelsetzungen unvollständig, NP06-6). Zahl und Einordnung der drei roten Originaltests bestätigt.
+- Mutationsprobe von B06 wiederholt: 25, davon 21 bemerkt, 1 nicht (M24), 3 nicht mehr anwendbar; eigene Probe des Prüfers 26 von 29.
+- NP06-1 (mittel, Lookups nicht threadfest: bei 16 Threads 2 712 still falsche Ergebnisse in 38 400 Aufrufen): **behoben** (Build-Agent, Sperre in `src/knowledge/tools/lookups.py`, Test `tests/knowledge/test_threads.py`). Test des Prüfers danach `73 passed` (laut Build-Agent, vom Lead nicht wiederholt). Nicht abgedeckt: Generatoren lesen Stammdaten direkt über `connect()`.
+- NP06-2 (mittel, „Beispiel: “ wörtlich in 300 von 300 Diktaten und 272 von 300 Überweisungen): **behoben** (Build-Agent, `src/agents/fallstrom/bezeichnung.py`). Folge: `soll["diagnosen"][*]["text"]` im Diktat-Soll steht jetzt ohne Vorsatz; altes Gold passt in diesem Feld nicht zu neuen Fällen.
+- **Offen (niedrig):** NP06-3 (`build` prüft nur vier Katalogwendungen; neun ICD-Texte mit Fallbezug wie „im Diktat nicht genauer beschrieben“), NP06-4 (`build` nimmt unerreichbare Werte an), NP06-5 (Stichworttests bemerken umgekehrte Regeln nicht, gehört zu B06-8/T51), NP06-6, NP06-7.
+- **Ungeprüft:** Die Behebungen zu NP06-1 und NP06-2 hat kein Prüfer nachgeprüft.
+
 ### T24 Kosten-Wächter und Rate-Limiter
 - Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: Nacharbeit nach B09 erledigt (2026-12-17), Nachprüfung offen
 - Akzeptanz: 80 % → Drosselung, 100 % → LLM-Stopp, beides per Test an der Grenze; Token-Bucket; Backoff bei 429/529.
@@ -610,6 +625,14 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 | B09-18 | mittel | Mitternachtstest entwertet | behoben (B07): Test über `llm.call` |
 
 Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur Obergrenze 10 des Kerns (wirkungslos, weil der Kern kappt).
+
+**Nachprüfung der Nacharbeit (2026-12-17, neuer unabhängiger Prüfer; Bericht `docs/pruefung/phase2/b09/nachpruefung.md`, Tests in `b09/nach/`): Zustimmung mit Auflagen.**
+- Urteile: 14 von 18 behoben, B09-10 schon vorher, B09-2 offen wie geführt, **B09-11 und B09-15 nur teilweise**. Einordnung der elf roten Originaltests (fakeredis) Test für Test bestätigt; gegen echtes Redis sind es 12 (`lauf.sh real --runxfail` → `12 failed, 132 passed`, der zwölfte ist veraltet wie der Burst-Test).
+- Berichtigung zu B09-2: Verwaiste Reservierungen entstanden auch ohne Prozessabbruch (NP09-1, NP09-2). Die Aussage „nur nach hartem Prozessabbruch“ in der Tabelle oben war falsch.
+- Mutationsprobe von B09 wiederholt: 18 anwendbar, 16 verlässlich bemerkt (M05 nicht, M07 nur über einen wackelnden Test); eigene Mutationen des Prüfers an den neuen Kernstellen: 17 von 24 bemerkt.
+- **Behoben nach der Nachprüfung (Lead, `dc046a6`):** NP09-1 (Reservieren abgeschirmt, Rückgabe nach Abbruch), NP09-5 (Hex-Zähler), NP09-7 (aufgegebene Instanz schreibt kein Lebenszeichen mehr; damit B09-11 weiter behoben), NP09-10. Die Tests des Prüfers dazu bestehen. NP09-15 (wackelnder Suite-Test): Ursache war NP09-7, siehe F26.
+- Die Kerntests des Prüfers laufen jetzt in der Suite (`tests/nachpruefung/np09/`), damit die Mutationen N01, N02, N07, N09, N12 bemerkt werden. **Ungeprüft:** Die Mutationsprobe wurde danach nicht wiederholt; die Behebungen des Leads hat kein Prüfer nachgeprüft.
+- **Offen:** NP09-2 (Redis-Fehler in `settle` lässt Reservierung stehen; sichere Seite), NP09-3, NP09-4 (Logzeile nach Abbruch falsch oder fehlend), NP09-6 (zwei gedrosselte Aufrufe je Schritt können im Dead Letter enden), NP09-8 (gestoppte Instanz arbeitet ihren Stapel ab), NP09-9 (Unbestätigtes eines fremden Consumers in `g:engine` hält die Bremse an), NP09-11 (niedrig–mittel: Stopp des Kerns durch Waisen wird nicht gemeldet), NP09-12, NP09-13 (Bezeichner-Muster im Audit lässt Datum, Nummer, `vorname.nachname` durch), NP09-14, Kosmetik `BURST_KERN_MAX`.
 
 ### T27 Generator Termin
 - Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: in Prüfung
@@ -970,6 +993,15 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
 
 Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert` wiederholt (offen, niedrig); zwei Prozesse desselben Generators erzeugen doppelte Gold-Zeilen und live doppelte Modellkosten (heute ein Replikat).
 
+**Nachprüfung der Nacharbeit (2026-12-17, neuer unabhängiger Prüfer; Bericht `docs/pruefung/phase2/b13/nachpruefung.md`, Tests in `b13/nach/`): Zustimmung mit Auflagen.**
+- Urteile: B13-2, -3, -5, -7 bis -12 behoben; B13-4 teilweise; B13-1 und B13-6 offen wie geführt. Soll gegen Wissensbasis neu nachgerechnet (16 000 Fälle): 0 Abweichungen.
+- Taktgenauigkeit neu gemessen, mit Leser: 30 bis 10800/h höchstens 0,06 % Abweichung. Berichtigung: Von den sieben roten Takt-Tests gehören 4 zur Bremse und 3 zu B13-6, nicht 5 und 2.
+- Mutationsprobe von B13 wiederholt: 31 von 32 bemerkt; eigene des Prüfers 14 von 18 (NP13-4: N2, N4, N6, N10 bemerkt die Suite nicht).
+- B13-1 nachgemessen: 976 von 2614 (Überweisung) und 1935 von 3867 (Diktat) Soll-Codes stehen nur als Text im Fall, 0 ohne Code und ohne Text. Exakte Gleichheit findet 415 der 976 nicht. **Vorgabe für `icd_suchen` (T43):** normalisieren (Groß/Klein, „Beispiel:“, „V. a.“), dann Wortmengen-Enthaltensein; keine unscharfe Suche (ähnlichste Bezeichnungen 0,89).
+- **Behoben nach der Nachprüfung (Lead, `c5cf183`):** NP13-1 (Abriss mitten im Umlaut machte das Gold unlesbar), NP13-2 (kurzer Schreibvorgang). Tests des Prüfers: vorher `2 failed, 36 passed`, jetzt `38 passed`. NP13-5: „Probert“, „Synthia“, „Testinger“ ersetzt (Build-Agent); dass die Kunstwörter keine echten Namen sind, ist an keiner Quelle geprüft.
+- **Offen (niedrig):** NP13-3 (live bei 10800/h nur rund 8985/h, weil Generatoren und Fachagenten sich 5 Modellaufrufe je Sekunde teilen; Status meldet nichts) → README „Grenzen“; NP13-4; NP13-7.
+- **Für Phase 3 (NP13-8):** Abrechnungsagenten rechnen das Alter aus dem Jahr in `quartal`, nicht aus dem Eingangsjahr; sonst kippt die Altersprüfung in 9 von 5000 Fällen.
+
 ### T31 Dashboard API
 - Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, Nacharbeit zu B16 erledigt, wartet auf Nachprüfung)
 - Akzeptanz: alle Ansichten als lesende Endpunkte plus SSE; kein schreibender Endpunkt.
@@ -1198,6 +1230,13 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 | B16-10 | niedrig | Annahmen von B14/B15 nicht in der Tabelle; alte Testzahlen in den Blöcken nicht mehr nachstellbar | Sammelverweis A10; Zahlen gelten für den genannten Stand |
 | B16-11 | niedrig | Frische Fälle zeigen eine Zeit in der Zukunft | Auftrag an B15 |
 
+**Nachprüfung der Nacharbeit (2026-12-17, neuer unabhängiger Prüfer; Bericht `docs/pruefung/phase2/b16/nachpruefung.md`, Belege in `b16/nach/`): Zustimmung mit Auflagen.** Die Tabelle oben zeigt die Aufträge; der tatsächliche Stand:
+- Gemessen behoben: B16-2, -3 (Beenden 3,4 s statt 40 s), -4, -5 (Störung nach 0,7 bis 2 s), -6, -8, -9, -11. Teilweise: B16-10 (nur Sammelverweis A10).
+- **B16-1 war nicht behoben:** Auf diesem Rechner (Colima) meldete `make mock` bei belegtem Port Erfolg. **Behoben (Lead, `3f41c3a`):** `make mock`/`make up` fragen nach dem Start `/api/health` ab und enden sonst mit Fehler. Nachgestellt: Port 8080 belegt → Fehler; Port 8081 → Start.
+- **B16-7/NP16-6 behoben (Lead, `3f41c3a`):** Dashboard bekommt die Umgebungsdatei der Agenten nicht mehr; im laufenden Dienst kein Name mit KEY/MODEL/TOKEN außer `GPG_KEY` des Basis-Images. In einem Checkout mit Secret-Datei nicht nachgemessen.
+- Gehalten hat: Vertrag (12 685 Einzelprüfungen, 0 Abweichungen), 29 Zahlenvergleiche API ↔ Quelle, nur lesend (6776 Anfragen in 60 s), XSS/Injektion ohne Wirkung, 1 000 003 Fälle (langsamste Antwort rund 1,0 s).
+- **Offen:** NP16-2 (mittel: Absturz und Neustart eines Gruppenprozesses hinterlässt keine Meldung; der Kern schreibt dafür keinen Audit-Eintrag) → mit dem Chaos-Test T64; NP16-3 (Meldungstabelle bricht bei langem Text aus), NP16-4 (Traceback je offener SSE-Verbindung beim Beenden), NP16-5 (Index auf `audit.action` fehlt). Keine Tests der Oberfläche: 4 von 4 Mutationen in `app.js` unbemerkt.
+
 ## Phase 3 – Fachbereiche (parallel)
 
 ### T40 Eingang + Playbook termin_standard
@@ -1312,7 +1351,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 | E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, Prüfung durch B13 |
 | E17 | 2026-12-17 | Das Soll für ICD-Codes bleibt, obwohl sie im Fall teils nur als Bezeichnung stehen; in Phase 3 kommt ein neuntes Lookup-Tool `icd_suchen(text)` | Befund B13-1: Ohne Suche nach Bezeichnung kann ein Agent nur raten. Das Soll zu kürzen hieße, die eigentliche Aufgabe (Kodieren aus dem Diktat) aus der Messung zu nehmen | entschieden, Umsetzung in T43 |
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
-| E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | Nachprüfung läuft |
+| E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | Nachprüfung abgeschlossen 2026-12-17, Phase 3 läuft |
 
 ## Annahmen
 
