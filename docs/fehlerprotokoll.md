@@ -39,3 +39,9 @@ Jeder Eintrag: Was war falsch, wie fiel es auf, was wurde geändert, was verhind
 ## F25 – Behebung in der Generator-Basis ließ Tests des Prüfers rot werden (2026-12-17)
 - Was: Nach B13-2 (Bremse sieht den Rückstau der Engine) sind fünf Takt-Tests von B13 rot, weil sie ohne Engine laufen; die erste Fassung des Zeilenschutzes im Gold (B13-4) vermischte außerdem Zeilen bei drei gleichzeitigen Schreibern.
 - Behebung: Gold-Anhängen unter Dateisperre. Die fünf Takt-Tests bleiben rot und sind in STAND (T30) ausgewiesen.
+
+## F26 – Watchdog-Test schlug unter Last fehl (2026-12-17)
+- Was: `tests/betrieb/test_watchdog_e2e.py::test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren` war beim Nachprüfer Dashboard 2 von 2 Mal und danach auf `main` in der Suite rot (`1 failed, 841 passed, 2 skipped`), einzeln 5 von 9 Läufen, während andere Prüfer den Rechner belasteten. Der Test las das Lebenszeichen als Momentaufnahme und verlangte `busy_since is None`; ein Lebenszeichen mitten in einem Takt trägt den Wert kurz.
+- Behebung (Lead): Die Stelle wartet jetzt mit `wait_for`. Danach 12 von 12 Einzelläufen grün. Das Verhalten des Kerns ist unverändert.
+- Lehre: Auch Zusicherungen nach einem `wait_for` sind Momentaufnahmen. Dass die Ursache der Takt ist und kein Rest des alten Agenten, ist aus dem Code geschlossen, nicht gemessen.
+- Regelabweichung: Der Test stammt von B08; der Lead hat ihn selbst geändert, ohne Prüfung durch Dritte.

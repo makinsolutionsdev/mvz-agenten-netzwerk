@@ -81,7 +81,13 @@ async def test_b01_9_haenger_wird_neu_gestartet_nachricht_geht_nicht_verloren(ne
     await wait_for(neu_gestartet)
     stand = json.loads(await ctx.redis.hget(OPS_WATCHDOG, OPFER))
     assert stand["restarts_gesamt"] == 1 and stand["letzter_grund"].startswith("hängt seit")
-    assert json.loads(await ctx.redis.get(hb_key(OPFER)))["busy_since"] is None
+
+    # Mit wait_for statt einer Momentaufnahme: Ein Lebenszeichen mitten in einem Takt trägt kurz
+    # busy_since (auch ein Takt gilt als Arbeit). Unter Last schlug die Momentaufnahme fehl (F26).
+    async def nicht_mehr_beschaeftigt():
+        return json.loads(await ctx.redis.get(hb_key(OPFER)))["busy_since"] is None
+
+    await wait_for(nicht_mehr_beschaeftigt)
     # Den Zähler in agent_status führt weiterhin der Supervisor.
     await wait_for(
         lambda: ctx.store.query("SELECT * FROM agent_status WHERE agent=? AND restarts=1", (OPFER,))
