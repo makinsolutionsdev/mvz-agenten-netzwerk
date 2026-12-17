@@ -50,6 +50,11 @@ selbst, sondern trägt sie in seinem STAND-Block unter „Wünsche an den Lead�
 `icd_suchen(text)` (neuntes Lookup-Tool, E17): findet ICD-Einträge, deren Bezeichnung als Wortmenge im Text
 vorkommt (ohne „Beispiel:“ und „V. a.“, ohne Groß-/Kleinschreibung, keine unscharfe Suche). Ausgabe
 `{gefunden, treffer: [{code, bezeichnung}], abgeschnitten}`, höchstens 10 Treffer.
+Gebaut und zusammengeführt (`f065841`). Zu beachten: Leerer Text liefert `{"fehler": ...}` (wie die anderen Tools),
+nicht `gefunden: false`; vor dem Aufruf also auf leeres Feld prüfen. Die Wörter einer Bezeichnung müssen nicht
+nebeneinander stehen: In langen Texten liefert das Tool Kandidaten, der Agent ruft es deshalb je Satz oder je
+Diagnosezeile auf und nicht über das ganze Diktat, wenn er Fehltreffer vermeiden will. Gemessen im Mock: 300 von 300
+Diktaten liefern genau die Soll-Codes, 272 von 272 Überweisungen mit Diagnosetext den Soll-Code als einzigen Treffer.
 
 **Alter in der Abrechnung** (NP13-8): Alter = Jahr aus `payload["quartal"]` − `geburtsjahr`, nicht das Jahr
 des Eingangs.
