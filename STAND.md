@@ -428,19 +428,35 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
   irgendwo fehlen; HAUS (überall vorhanden) kommt deshalb etwas seltener vor.
 - Annahme B10-A1: Die Zuordnung Anliegen → Fachrichtung und Warnzeichen → `dringend` ist ein selbst formuliertes, vereinfachtes
   Etikett (wie A05), fachlich nicht geprüft. Gehört in die README unter „Grenzen“.
-- Annahme B10-A2: `VORLAEUFIG_STANDORT_FACH` (dazu `VORLAEUFIG_FACHRICHTUNGEN`, `VORLAEUFIG_STANDORTE`) ist frei gewählt; je Region
-  genau ein Standort. Weicht die Wissensbasis ab (z. B. Region „Mitte“, zwei Standorte je Region, Fachrichtung überall vorhanden),
-  müssen Konstante und Standortregel angepasst werden; die Tests prüfen die Stimmigkeit dann neu.
+- Annahme B10-A2 (neu gefasst nach der Nacharbeit): Der Generator setzt voraus, dass jede Region genau einen Standort hat und es
+  für jede Fachrichtung der Wissensbasis Anliegen-Bausteine gibt. `stammdaten()` prüft beides beim ersten Zugriff und schlägt mit
+  klarer Meldung fehl, statt stillschweigend falsches Soll zu erzeugen. Der Fehlerfall selbst ist nicht per Test ausgelöst (ungeprüft).
 - Annahme B10-A3: Die Prüfung des Freitexts erkennt nur wörtliche Verstöße (Fachname/-stamm, Code, Eilwörter bei Routine, fehlender
   Name/Telefon, Länge). Ob ein Live-Text das Anliegen sinngemäß richtig wiedergibt oder Beschwerden dazuerfindet, prüft sie nicht;
   das Gold wäre dann falsch, ohne dass es auffällt. Prüfweg: Live-Stichprobe von Hand.
-- Wunsch an den Lead B10-W1 (Basis): Wirft `build` etwas anderes als `LLMUnavailable` (z. B. `LLMError` bei 400 der API), läuft die
-  Ausnahme durch `tick`, `next_at` wird nicht verschoben, und der Generator versucht dieselbe Nummer alle 0,5 s erneut – live sind
-  das bezahlte Aufrufe ohne Pause. Vorschlag: in `tick` auch im Fehlerfall `next_at` setzen. (`LLMOutputError` fange ich selbst ab.)
-- Wunsch an den Lead B10-W2 (Vertrag): Für B10–B12 festlegen, ob `pseudonym`/`geburtsjahr`/`geschlecht` oben im payload stehen
-  (so hier) oder unter `patient` (so die Grundform aus Phase 1), und welche Form `soll.pii` hat (hier `[{art, wert}]`).
-- Wunsch an den Lead B10-W3: Die Standortregel („kleinster Code“) braucht Phase 3 (T40) wörtlich, sonst misst die Eval Abweichungen,
-  die keine Fehler sind. Zusatzfeld `soll.wunsch_standort_code` steht im Gold. Marker `freitext:ersatz` in die Markerliste des Vertrags.
+- Wunsch B10-W1 (Basis, Wiederholung ohne Pause nach Fehler in `build`): **erledigt** – vom Lead in `basis.py` behoben (Vertrag,
+  Nachtrag „Basis“). Von mir nicht nachgeprüft; der Test dazu liegt beim Lead/B12 (`tests/fallstrom/test_takt.py`).
+- Wunsch B10-W2 (payload flach, `soll.pii` als `[{art, wert}]`): **erledigt** per Vertragsnachtrag; mein payload entsprach dem schon
+  (`pseudonym`, `geburtsjahr`, `geschlecht` oben, `freitext`, `art` nur `name` und `telefon`), keine Änderung nötig.
+- Wunsch B10-W3 (Standortregel für T40, Marker `freitext:ersatz`): **erledigt** per Vertragsnachtrag.
+- Nacharbeit 2026-12-17 (nach `git merge main`): `VORLAEUFIG_FACHRICHTUNGEN`, `VORLAEUFIG_STANDORTE`, `VORLAEUFIG_STANDORT_FACH`
+  entfernt. Fachrichtungen, Standorte mit Region und Zuordnung liest `stammdaten()` einmal je Prozess aus
+  `src.knowledge.schema.connect()`, sortiert nach Code. Auch die Prüfung des Freitexts (Fachnamen, Codes) nutzt diese Daten.
+  - Nachweis: derselbe Befehl wie oben → `All checks passed!` · `89 files already formatted` · `634 passed in 19.04s`
+    (Stand main 631, dazu 3 neue Tests; `test_gen_termin.py` hat jetzt 24).
+  - Neue Tests: Stammdaten stimmen mit den Tabellen überein und es gibt keine `VORLAEUFIG_…`-Namen mehr; jedes Soll von 300 Fällen
+    hält `fachrichtung_suchen` und `standort_suchen` stand (Soll-Standort in den Treffern; mit Region gefiltert genau der
+    Wunschstandort bzw. leer und kleinster Code bei `falscher_standort`); Anteile der Besonderheiten in groben Schranken.
+  - Verteilung über die ersten 300 Fälle (im Container gezählt per `build` für Index 1–300, Mock): Marker unverändert
+    `ohne_besonderheit` 176, `falscher_standort` 79, `dringend` 56; Fachrichtungen unverändert DERM 32, GAST 41, GYN 57, HAUS 24,
+    KARD 42, NEUR 39, ORTH 37, URO 28. Geändert haben sich Wunsch- und Soll-Standorte (andere Zuordnung in der Wissensbasis):
+    Soll S01 97, S02 80, S03 52, S04 71; Wunsch S01 76, S02 74, S03 65, S04 85. Die Standortzahlen vor der Umstellung habe ich nicht
+    gemessen, ein Vorher-Vergleich je Standort fehlt deshalb. Einzelne Fälle (Fallkennung n) haben jetzt andere Standorte und
+    teils andere Folgewerte (Kanal, Name usw.) als im Stand von Commit `9d7edb0`.
+  - Folge der Wissensbasis: Jede Fachrichtung außer HAUS gibt es an genau zwei von vier Standorten. Der Anteil `falscher_standort`
+    bleibt 0,20, weil er vor der Fachrichtung gezogen wird. Die Regel „kleinster Code“ bevorzugt bei Umleitung S01 (KARD, ORTH, GYN)
+    und S02 (DERM, NEUR, GAST); S04 ist nie Ziel einer Umleitung, S03 nur für URO.
+  - Ungeprüft bleibt wie oben: Live-Modus, Lauf im Netz, `make test-int`.
 
 ### T28 Generator Überweisung/Diktat
 - Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)

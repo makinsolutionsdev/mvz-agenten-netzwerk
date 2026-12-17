@@ -15,6 +15,8 @@ from src.core.config import load_settings
 from src.core.limits import RateLimited
 from src.core.llm import LLMOutputError, load_prompt
 from src.core.registry import resolve_class
+from src.knowledge import schema
+from src.knowledge.tools import fachrichtung_suchen, standort_suchen
 from tests.conftest import make_ctx
 
 N = 300
@@ -80,8 +82,8 @@ async def test_gold_zeile_je_fall_mit_pflichtfeldern(ctx):
         assert line["created_sim"] and line["marker"]
         soll = line["soll"]
         assert soll["falltyp"] == "termin"
-        assert soll["fachrichtung_code"] in gt.VORLAEUFIG_FACHRICHTUNGEN
-        assert soll["standort_code"] in gt.VORLAEUFIG_STANDORTE
+        assert soll["fachrichtung_code"] in gt.stammdaten().fachrichtungen
+        assert soll["standort_code"] in gt.stammdaten().standorte
         assert soll["dringlichkeit"] in ("routine", "dringend")
 
 
@@ -126,11 +128,11 @@ async def test_nach_neustart_geht_es_mit_n_plus_1_weiter(ctx):
 
 
 async def test_jede_fachrichtung_und_jeder_marker_kommt_vor(entwuerfe):
-    assert {e.soll["fachrichtung_code"] for e in entwuerfe} == set(gt.VORLAEUFIG_FACHRICHTUNGEN)
+    assert {e.soll["fachrichtung_code"] for e in entwuerfe} == set(gt.stammdaten().fachrichtungen)
     marker = {m for e in entwuerfe for m in e.marker}
     assert marker == {"dringend", "falscher_standort", "ohne_besonderheit"}
     assert {e.payload["kanal"] for e in entwuerfe} == set(gt.KANAELE)
-    assert {e.soll["standort_code"] for e in entwuerfe} == set(gt.VORLAEUFIG_STANDORTE)
+    assert {e.soll["standort_code"] for e in entwuerfe} == set(gt.stammdaten().standorte)
     assert all(e.case_type == "termin" for e in entwuerfe)
 
 
@@ -142,10 +144,10 @@ async def test_jedes_soll_ist_in_sich_stimmig(entwuerfe):
             soll["standort_code"],
             soll["wunsch_standort_code"],
         )
-        assert fach in gt.VORLAEUFIG_STANDORT_FACH[standort]
-        assert gt.VORLAEUFIG_STANDORTE[wunsch] == e.payload["wunschregion"]
+        assert fach in gt.stammdaten().standort_fach[standort]
+        assert gt.stammdaten().standorte[wunsch] == e.payload["wunschregion"]
         assert standort == gt.soll_standort(fach, wunsch)
-        wunsch_passt = fach in gt.VORLAEUFIG_STANDORT_FACH[wunsch]
+        wunsch_passt = fach in gt.stammdaten().standort_fach[wunsch]
         assert ("falscher_standort" in marker) == (not wunsch_passt) == (standort != wunsch)
         assert ("dringend" in marker) == (soll["dringlichkeit"] == "dringend")
         assert ("ohne_besonderheit" in marker) == (marker == ["ohne_besonderheit"])
@@ -166,7 +168,9 @@ async def test_kein_soll_im_payload(entwuerfe):
         "zeitwunsch",
         "eingang_sim",
     }
-    codes = re.compile(r"\b(" + "|".join([*gt.VORLAEUFIG_FACHRICHTUNGEN, *gt.VORLAEUFIG_STANDORTE]) + r")\b")
+    codes = re.compile(
+        r"\b(" + "|".join([*gt.stammdaten().fachrichtungen, *gt.stammdaten().standorte]) + r")\b"
+    )
     for e in entwuerfe:
         assert set(e.payload) == erlaubt
         assert not set(SOLL_FELDER) & set(e.payload)
@@ -203,21 +207,68 @@ def test_bausteine_sind_eindeutig_und_sauber():
     texte = [a.text for anliegen in gt.ANLIEGEN.values() for a in anliegen]
     texte += [w for warn in gt.WARNZEICHEN.values() for w in warn]
     assert len(texte) == len(set(texte))  # kein Baustein gehört zu zwei Fachrichtungen
-    assert set(gt.ANLIEGEN) == set(gt.WARNZEICHEN) == set(gt.VORLAEUFIG_FACHRICHTUNGEN)
-    for faecher in gt.VORLAEUFIG_STANDORT_FACH.values():
-        assert set(faecher) <= set(gt.VORLAEUFIG_FACHRICHTUNGEN)
-    assert set(gt.VORLAEUFIG_STANDORT_FACH) == set(gt.VORLAEUFIG_STANDORTE)
-    for fach in gt.VORLAEUFIG_FACHRICHTUNGEN:  # jede Fachrichtung gibt es irgendwo
-        assert any(fach in faecher for faecher in gt.VORLAEUFIG_STANDORT_FACH.values())
+    assert set(gt.ANLIEGEN) == set(gt.WARNZEICHEN) == set(gt.stammdaten().fachrichtungen)
+    for faecher in gt.stammdaten().standort_fach.values():
+        assert set(faecher) <= set(gt.stammdaten().fachrichtungen)
+    assert set(gt.stammdaten().standort_fach) == set(gt.stammdaten().standorte)
+    for fach in gt.stammdaten().fachrichtungen:  # jede Fachrichtung gibt es irgendwo
+        assert any(fach in faecher for faecher in gt.stammdaten().standort_fach.values())
     for text in [a.text for anliegen in gt.ANLIEGEN.values() for a in anliegen]:
         assert not any(wort in text.lower() for wort in gt.ROUTINE_VERBOTEN), text
 
 
 def test_standortregel():
-    assert gt.soll_standort("KARD", "S01") == "S01"  # Wunschstandort hat die Fachrichtung
+    daten = gt.stammdaten()
+    for fach in daten.fachrichtungen:
+        mit = [code for code, faecher in daten.standort_fach.items() if fach in faecher]
+        for wunsch in daten.standorte:
+            erwartet = wunsch if wunsch in mit else min(mit)
+            assert gt.soll_standort(fach, wunsch) == erwartet
+    # Festgehalten gegen den aktuellen Beispielauszug der Wissensbasis.
+    assert gt.soll_standort("KARD", "S03") == "S03"  # Wunschstandort hat die Fachrichtung
     assert gt.soll_standort("KARD", "S02") == "S01"  # sonst kleinster Code mit der Fachrichtung
-    assert gt.soll_standort("GAST", "S01") == "S02"
-    assert gt.soll_standort("URO", "S03") == "S02"
+    assert gt.soll_standort("URO", "S01") == "S03"
+
+
+def test_stammdaten_kommen_aus_der_wissensbasis():
+    conn = schema.connect()
+    daten = gt.stammdaten()
+    assert list(daten.fachrichtungen) == [
+        r[0] for r in conn.execute("SELECT code FROM fachrichtung ORDER BY code")
+    ]
+    assert list(daten.standorte) == [r[0] for r in conn.execute("SELECT code FROM standort ORDER BY code")]
+    paare = {(s, f) for s, faecher in daten.standort_fach.items() for f in faecher}
+    assert paare == {
+        tuple(r) for r in conn.execute("SELECT standort_code, fachrichtung_code FROM standort_fachrichtung")
+    }
+    assert len(set(daten.standorte.values())) == len(daten.standorte)  # ein Standort je Region
+    assert not [name for name in vars(gt) if name.startswith("VORLAEUFIG")]
+
+
+async def test_jedes_soll_haelt_den_lookup_tools_stand(entwuerfe):
+    """Nachprüfung über die Tools, mit denen Phase 3 arbeitet, nicht über die eigenen Stammdaten."""
+    for e in entwuerfe:
+        soll = e.soll
+        fach, standort = soll["fachrichtung_code"], soll["standort_code"]
+        gefunden = fachrichtung_suchen(fach)
+        assert gefunden["gefunden"] is True
+        alle = standort_suchen(fach)
+        assert alle["fachrichtung_gefunden"] is True
+        codes = [zeile["code"] for zeile in alle["treffer"]]
+        assert standort in codes
+        in_region = [z["code"] for z in standort_suchen(fach, e.payload["wunschregion"])["treffer"]]
+        if "falscher_standort" in e.marker:
+            assert in_region == [] and standort == min(codes)
+        else:
+            assert in_region == [standort] == [soll["wunsch_standort_code"]]
+
+
+async def test_anteile_der_besonderheiten(entwuerfe):
+    """Grobe Schranken um die festen Häufigkeiten (0,15 und 0,20) über 300 Fälle."""
+    dringend = sum("dringend" in e.marker for e in entwuerfe) / N
+    falsch = sum("falscher_standort" in e.marker for e in entwuerfe) / N
+    assert 0.08 <= dringend <= 0.24
+    assert 0.12 <= falsch <= 0.30
 
 
 def _fakten(**aenderung) -> dict:
@@ -327,7 +378,7 @@ async def test_fakten_gehen_nur_als_falldaten_ans_modell(ctx, monkeypatch):
     roh = kwargs["case_data"]["fakten"]
     assert entwurf.soll["fachrichtung_code"] not in roh.split('"')
     assert entwurf.soll["standort_code"] not in roh
-    assert gt.VORLAEUFIG_FACHRICHTUNGEN[entwurf.soll["fachrichtung_code"]] not in roh
+    assert gt.stammdaten().fachrichtungen[entwurf.soll["fachrichtung_code"]] not in roh
 
 
 async def test_modell_nicht_verfuegbar_erzeugt_keinen_fall(ctx, monkeypatch):

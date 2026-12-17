@@ -11,8 +11,12 @@ Ablauf je Fall (`build`):
 Das Soll (`fachrichtung_code`, `standort_code`, `dringlichkeit`) steht nur im Gold, nie im payload.
 Die Anliegen nennen die Fachrichtung nicht beim Namen; die Zuordnung ist Aufgabe der Agenten in Phase 3.
 
-Standortregel (Soll):
-- Der Wunschstandort ist der Standort der Wunschregion (jede Region hat genau einen Standort).
+Fachrichtungen, Standorte (mit Region) und ihre Zuordnung kommen aus der Wissensbasis
+(`src.knowledge.schema.connect()`), einmal je Prozess gelesen und nach Code sortiert (`stammdaten()`).
+
+Standortregel (Soll, Vertrag Abschnitt 2, Nachtrag):
+- Der Wunschstandort ist der Standort der Wunschregion (jede Region hat genau einen Standort;
+  `stammdaten()` schlägt fehl, wenn das nicht mehr gilt).
 - Bietet er die Fachrichtung an, ist er der Soll-Standort.
 - Sonst gilt der Standort mit dem kleinsten Code, der die Fachrichtung anbietet; der Fall trägt
   den Marker `falscher_standort`.
@@ -30,35 +34,62 @@ from __future__ import annotations
 import json
 import random
 import re
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from src.agents.fallstrom.basis import Entwurf, Generator
 from src.core.llm import LLMOutputError, LLMRequest, load_prompt, register_mock
+from src.knowledge import schema
 
 AGENT_NAME = "gen-termin"
 
-# -- Vorläufige Stammdaten -------------------------------------------------------------------
-# Der Lead ersetzt diese drei Konstanten beim Zusammenführen durch die Wissensbasis (Vertrag
-# Abschnitt 2). Nur hier stehen Codes; der Rest des Moduls liest sie über die Hilfen darunter.
-VORLAEUFIG_FACHRICHTUNGEN: dict[str, str] = {
-    "KARD": "Kardiologie",
-    "ORTH": "Orthopädie",
-    "DERM": "Dermatologie",
-    "NEUR": "Neurologie",
-    "GAST": "Gastroenterologie",
-    "GYN": "Gynäkologie",
-    "URO": "Urologie",
-    "HAUS": "Allgemeinmedizin",
-}
-VORLAEUFIG_STANDORTE: dict[str, str] = {"S01": "Nord", "S02": "Süd", "S03": "Ost", "S04": "West"}
-VORLAEUFIG_STANDORT_FACH: dict[str, tuple[str, ...]] = {
-    "S01": ("HAUS", "KARD", "ORTH", "DERM", "GYN"),
-    "S02": ("HAUS", "GAST", "URO", "NEUR", "ORTH"),
-    "S03": ("HAUS", "KARD", "NEUR", "DERM", "GAST"),
-    "S04": ("HAUS", "GYN", "URO", "ORTH", "KARD"),
-}
+
+# -- Stammdaten aus der Wissensbasis ----------------------------------------------------------
+@dataclass(frozen=True)
+class Stammdaten:
+    """Fachrichtungen, Standorte und ihre Zuordnung, sortiert nach Code (stabile Zufallsfolge)."""
+
+    fachrichtungen: dict[str, str]  # Code → Name
+    standorte: dict[str, str]  # Code → Region
+    standort_fach: dict[str, tuple[str, ...]]  # Standort → Fachrichtungen
+
+
+@lru_cache(maxsize=1)
+def stammdaten() -> Stammdaten:
+    """Liest die Wissensbasis einmal je Prozess. Schlägt mit klarer Meldung fehl, wenn sie nicht zu
+    den Annahmen dieses Generators passt (Bausteine je Fachrichtung, ein Standort je Region)."""
+    conn = schema.connect()
+    fachrichtungen = {
+        r["code"]: r["name"] for r in conn.execute("SELECT code, name FROM fachrichtung ORDER BY code")
+    }
+    standorte = {
+        r["code"]: r["region"] for r in conn.execute("SELECT code, region FROM standort ORDER BY code")
+    }
+    standort_fach = {
+        code: tuple(
+            r["fachrichtung_code"]
+            for r in conn.execute(
+                "SELECT fachrichtung_code FROM standort_fachrichtung WHERE standort_code = ? "
+                "ORDER BY fachrichtung_code",
+                (code,),
+            )
+        )
+        for code in standorte
+    }
+    ohne_baustein = sorted(set(fachrichtungen) - (set(ANLIEGEN) & set(WARNZEICHEN)))
+    if ohne_baustein:
+        raise ValueError(f"gen-termin: keine Anliegen-Bausteine für Fachrichtung(en) {ohne_baustein}")
+    regionen = list(standorte.values())
+    doppelt = sorted({region for region in regionen if regionen.count(region) > 1})
+    if doppelt:
+        raise ValueError(
+            f"gen-termin: mehrere Standorte in Region(en) {doppelt}; die Standortregel setzt einen je Region voraus"
+        )
+    return Stammdaten(fachrichtungen, standorte, standort_fach)
+
 
 P_DRINGEND = 0.15
 P_FALSCHER_STANDORT = 0.20
@@ -230,14 +261,17 @@ _FACH_STAEMME = (
 ROUTINE_VERBOTEN = ("dringend", "dringlich", "notfall", "sofort", "akut", "eilig", "eilt")
 
 
+@lru_cache(maxsize=1)
 def _code_muster() -> re.Pattern[str]:
-    codes = sorted(set(VORLAEUFIG_FACHRICHTUNGEN) | set(VORLAEUFIG_STANDORTE) | set(VORLAEUFIG_STANDORT_FACH))
+    daten = stammdaten()
+    codes = sorted(set(daten.fachrichtungen) | set(daten.standorte))
     return re.compile(r"\b(" + "|".join(re.escape(code) for code in codes) + r")\b")
 
 
+@lru_cache(maxsize=1)
 def verbotene_begriffe() -> tuple[str, ...]:
     """Fachrichtungsnamen und -stämme, kleingeschrieben."""
-    return tuple(sorted({name.lower() for name in VORLAEUFIG_FACHRICHTUNGEN.values()} | set(_FACH_STAEMME)))
+    return tuple(sorted({name.lower() for name in stammdaten().fachrichtungen.values()} | set(_FACH_STAEMME)))
 
 
 def pruefe_freitext(text: str, fakten: dict[str, Any]) -> str | None:
@@ -315,26 +349,19 @@ def _mock_gen_termin(req: LLMRequest) -> dict[str, Any]:
 
 
 # -- Soll aus den Stammdaten -----------------------------------------------------------------
-def standort_der_region(region: str) -> str:
-    for code, name in VORLAEUFIG_STANDORTE.items():
-        if name == region:
-            return code
-    raise KeyError(region)
-
-
 def soll_standort(fach: str, wunsch_standort: str) -> str:
     """Standortregel aus dem Modulkopf."""
-    if fach in VORLAEUFIG_STANDORT_FACH[wunsch_standort]:
+    if fach in stammdaten().standort_fach[wunsch_standort]:
         return wunsch_standort
-    return min(code for code, faecher in VORLAEUFIG_STANDORT_FACH.items() if fach in faecher)
+    return min(_standorte_mit(fach))
 
 
 def _standorte_mit(fach: str) -> list[str]:
-    return sorted(code for code, faecher in VORLAEUFIG_STANDORT_FACH.items() if fach in faecher)
+    return sorted(code for code, faecher in stammdaten().standort_fach.items() if fach in faecher)
 
 
 def _standorte_ohne(fach: str) -> list[str]:
-    return sorted(code for code, faecher in VORLAEUFIG_STANDORT_FACH.items() if fach not in faecher)
+    return sorted(code for code, faecher in stammdaten().standort_fach.items() if fach not in faecher)
 
 
 class GenTermin(Generator):
@@ -344,14 +371,15 @@ class GenTermin(Generator):
         # 1. Fakten und Soll, vollständig aus rng und in fester Reihenfolge.
         dringend = rng.random() < P_DRINGEND
         falscher_standort = rng.random() < P_FALSCHER_STANDORT
-        faecher = sorted(VORLAEUFIG_FACHRICHTUNGEN)
+        daten = stammdaten()
+        faecher = sorted(daten.fachrichtungen)
         if falscher_standort:  # nur Fachrichtungen, die an mindestens einem Standort fehlen
             faecher = [fach for fach in faecher if _standorte_ohne(fach)]
         fach = rng.choice(faecher)
         anliegen = rng.choice(ANLIEGEN[fach])
         warnzeichen = rng.choice(WARNZEICHEN[fach]) if dringend else ""
         wunsch_standort = rng.choice(_standorte_ohne(fach) if falscher_standort else _standorte_mit(fach))
-        region = VORLAEUFIG_STANDORTE[wunsch_standort]
+        region = daten.standorte[wunsch_standort]
         kanal = rng.choice(KANAELE)
         zeitwunsch = rng.choice(ZEITWUENSCHE)
         geschlecht = anliegen.geschlecht or rng.choice(("w", "m"))
