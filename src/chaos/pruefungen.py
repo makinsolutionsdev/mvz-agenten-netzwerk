@@ -1,0 +1,395 @@
+"""Die vier Prüfungen des Chaos-Tests (Vertrag Phase 4, Abschnitt 5).
+
+Jede Prüfung ist eine Funktion über Store und Redis, die nur liest: Sie ändert weder die Datenbank
+noch Redis und hängt an keinem Zustand des Ablaufs. Deshalb lässt sich jede mit einem gebauten
+Zustand einzeln zum Scheitern bringen (`tests/chaos/test_pruefungen.py`).
+
+Das Netz läuft weiter, während geprüft wird. Zwei Prüfungen arbeiten deshalb mit einer zweiten
+Beobachtung:
+- Verlust (2): Ein Fall gilt erst als verloren, wenn er in zwei aufeinanderfolgenden Beobachtungen
+  unverändert ohne Auftrag auf demselben Schritt steht (`frueher`). Ohne frühere Beobachtung zählt
+  jeder Kandidat sofort.
+- Fortschritt (4): Verglichen wird mit den Zustandsmarken vom Ende der Störungen (`vorher`).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.core.agent import hb_key
+from src.core.bus import DELAYED, agent_stream
+
+AGGREGATOR_INDEX = "abr:quartale"
+VERSAND_AGENT = "ueb-versand-kim-mock"
+BERICHT_AGENT = "abr-bericht"
+INDEX_OFFENE_FREIGABE = "idx_review_offen"
+REGULAERES_ENDE = ("abgeschlossen", "wartet_auf_freigabe")
+MAX_BEFUNDE = 20
+
+Marke = tuple[str, str, float]  # (Status, Schritt-Kennung, updated_real); ohne Zustand ("", "", 0.0)
+
+
+@dataclass
+class Pruefung:
+    nr: int
+    name: str
+    bestanden: bool
+    zahlen: dict[str, Any]
+    befunde: list[str] = field(default_factory=list)
+    # Nur für die nächste Beobachtung, nicht für den Bericht: Kandidaten mit ihrer Zustandsmarke.
+    merkmale: dict[str, Marke] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "nr": self.nr,
+            "name": self.name,
+            "bestanden": self.bestanden,
+            "zahlen": self.zahlen,
+            "befunde": self.befunde[:MAX_BEFUNDE],
+            "befunde_gesamt": len(self.befunde),
+        }
+
+
+def _s(value: Any) -> Any:
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def _json(raw: Any) -> Any:
+    try:
+        return json.loads(_s(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def zustandsmarken(store) -> dict[str, Marke]:
+    """Zustandsmarke jedes Falls. Fälle ohne Zustand haben die leere Marke."""
+    rows = store.query(
+        "SELECT c.case_id, s.status, s.step_id, s.updated_real FROM cases c"
+        " LEFT JOIN case_state s ON s.case_id=c.case_id"
+    )
+    return {
+        r["case_id"]: (r["status"] or "", r["step_id"] or "", float(r["updated_real"] or 0.0)) for r in rows
+    }
+
+
+async def offene_auftraege(
+    redis, agenten: Iterable[str]
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """(Fall, Schritt) aller Aufträge in den Agenten-Streams (zugestellt oder nicht, solange
+    unbestätigt) und aller zurückgestellten Aufträge."""
+    im_stream: set[tuple[str, str]] = set()
+    for name in agenten:
+        for _msg_id, fields in await redis.xrange(agent_stream(name)):
+            task = _json({_s(k): _s(v) for k, v in (fields or {}).items()}.get("data"))
+            if isinstance(task, dict):
+                im_stream.add((str(task.get("case_id")), str(task.get("step"))))
+    zurueckgestellt: set[tuple[str, str]] = set()
+    for raw in await redis.zrange(DELAYED, 0, -1):
+        obj = _json(raw)
+        if not isinstance(obj, dict):
+            continue
+        task = obj["task"] if isinstance(obj.get("task"), dict) else obj
+        zurueckgestellt.add((str(task.get("case_id")), str(task.get("step"))))
+    return im_stream, zurueckgestellt
+
+
+# -- 1. Alle Agenten laufen --------------------------------------------------------------------
+async def pruefe_agenten(store, redis, registry, stale_after_s: float, now: float | None = None) -> Pruefung:
+    """Jedes Replikat jedes Agenten der Registry hat ein frisches Lebenszeichen und ist weder
+    `gestoppt` (Lebenszeichen) noch `ausgefallen` (Tabelle `agent_status`, schreibt der Supervisor)."""
+    now = time.time() if now is None else now
+    status = {r["agent"]: r["status"] for r in store.query("SELECT agent, status FROM agent_status")}
+    erwartet = frisch = stubs = 0
+    befunde: list[str] = []
+    for spec in registry.agents:
+        for replica in range(spec.replicas):
+            erwartet += 1
+            name = spec.name if replica == 0 else f"{spec.name}#{replica}"
+            beat = _json(await redis.get(hb_key(spec.name, replica)))
+            if not isinstance(beat, dict):
+                befunde.append(f"{name}: kein Lebenszeichen")
+                continue
+            age = now - float(beat.get("ts") or 0.0)
+            if age > stale_after_s:
+                befunde.append(f"{name}: Lebenszeichen {age:.1f} s alt (Grenze {stale_after_s:g} s)")
+                continue
+            if beat.get("status") == "gestoppt":
+                befunde.append(f"{name}: Lebenszeichen meldet gestoppt")
+                continue
+            if replica == 0 and status.get(spec.name) == "ausgefallen":
+                befunde.append(f"{name}: agent_status meldet ausgefallen")
+                continue
+            frisch += 1
+            stubs += 1 if beat.get("stub") else 0
+    return Pruefung(
+        1,
+        "Alle Agenten laufen",
+        frisch == erwartet and erwartet > 0,
+        {
+            "erwartet": erwartet,
+            "frisch_und_laufend": frisch,
+            "nicht_in_ordnung": erwartet - frisch,
+            "davon_stubs": stubs,
+            "grenze_lebenszeichen_s": stale_after_s,
+        },
+        befunde,
+    )
+
+
+# -- 2. Keine Nachricht verloren ---------------------------------------------------------------
+async def pruefe_verlust(
+    store,
+    redis,
+    registry,
+    frueher: dict[str, Marke] | None = None,
+    schonfrist_s: float = 45.0,
+    now: float | None = None,
+) -> Pruefung:
+    """Jeder Fall hat einen Zustand; jeder Fall in `laeuft` hat für seinen aktuellen Schritt ein
+    gespeichertes Ergebnis, einen Auftrag im Stream des Agenten, einen zurückgestellten Auftrag oder
+    einen Dead-Letter-Eintrag (der Auftrag ist dann sichtbar gescheitert, nicht verloren).
+
+    Reihenfolge der Lesezugriffe: erst Zustand, dann Streams, dann Zurückgestelltes, zuletzt Ergebnisse.
+    Ein Auftrag verschwindet erst aus dem Stream, nachdem sein Ergebnis gespeichert ist; so entsteht
+    aus der Bewegung des Netzes kein falscher Verlust, außer in dem Augenblick, in dem ein
+    zurückgestellter Auftrag wieder in den Stream wandert. Dafür gibt es `frueher`: die Kandidaten
+    der vorigen Beobachtung. Verloren ist nur, wer dort mit derselben Zustandsmarke schon stand.
+
+    Fälle ohne Zustand zählen erst nach `schonfrist_s` (die Engine holt sie nach 30 s nach)."""
+    now = time.time() if now is None else now
+    faelle = store.query(
+        "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
+        " LEFT JOIN case_state s ON s.case_id=c.case_id"
+    )
+    im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
+    mit_ergebnis = {
+        r["case_id"]
+        for r in store.query(
+            "SELECT s.case_id FROM case_state s JOIN steps t ON t.case_id=s.case_id AND t.step=s.step_id"
+            " WHERE s.status='laeuft'"
+        )
+    }
+    im_dead_letter = {(r["case_id"], r["step"]) for r in store.query("SELECT case_id, step FROM dead_letter")}
+
+    zahlen = {
+        "faelle_gesamt": len(faelle),
+        "ohne_zustand": 0,
+        "ohne_zustand_in_schonfrist": 0,
+        "in_laeuft": 0,
+        "mit_ergebnis": 0,
+        "auftrag_im_stream": 0,
+        "auftrag_zurueckgestellt": 0,
+        "im_dead_letter": 0,
+        "ohne_auftrag_beobachtet": 0,
+        "verloren": 0,
+    }
+    kandidaten: dict[str, Marke] = {}
+    texte: dict[str, str] = {}
+    for fall in faelle:
+        case_id = fall["case_id"]
+        if fall["status"] is None:
+            if now - float(fall["created_real"]) < schonfrist_s:
+                zahlen["ohne_zustand_in_schonfrist"] += 1
+                continue
+            zahlen["ohne_zustand"] += 1
+            kandidaten[case_id] = ("", "", 0.0)
+            texte[case_id] = f"{case_id}: Fall ohne Zustand seit {now - float(fall['created_real']):.0f} s"
+            continue
+        if fall["status"] != "laeuft":
+            continue
+        zahlen["in_laeuft"] += 1
+        key = (case_id, fall["step_id"])
+        if case_id in mit_ergebnis:
+            zahlen["mit_ergebnis"] += 1
+        elif key in im_stream:
+            zahlen["auftrag_im_stream"] += 1
+        elif key in zurueckgestellt:
+            zahlen["auftrag_zurueckgestellt"] += 1
+        elif key in im_dead_letter:
+            zahlen["im_dead_letter"] += 1
+        else:
+            kandidaten[case_id] = (fall["status"], fall["step_id"], float(fall["updated_real"]))
+            texte[case_id] = (
+                f"{case_id}: steht seit {now - float(fall['updated_real']):.0f} s auf Schritt "
+                f"{fall['step_id']} (Agent {fall['agent']}) ohne Ergebnis und ohne Auftrag"
+            )
+    zahlen["ohne_auftrag_beobachtet"] = len(kandidaten)
+    verloren = [c for c, marke in kandidaten.items() if frueher is None or frueher.get(c) == marke]
+    zahlen["verloren"] = len(verloren)
+    return Pruefung(
+        2,
+        "Keine Nachricht verloren",
+        not verloren,
+        zahlen,
+        [texte[c] for c in sorted(verloren)],
+        merkmale=kandidaten,
+    )
+
+
+# -- 3. Kein Ergebnis doppelt ------------------------------------------------------------------
+async def pruefe_dubletten(store, redis) -> Pruefung:
+    """Vier Teilprüfungen. Zwei davon sind durch einen eindeutigen Schlüssel in SQLite erzwungen und
+    können nur scheitern, wenn der Schlüssel fehlt; das steht in `strukturell` und im Bericht."""
+    befunde: list[str] = []
+
+    # a) doppelte Zeile je (Fall, Schritt): UNIQUE(case_id, step) in `steps`
+    doppelt = store.query(
+        "SELECT case_id, step, COUNT(*) AS n FROM steps GROUP BY case_id, step HAVING n > 1"
+    )
+    befunde += [f"{r['case_id']}: Schritt {r['step']} hat {r['n']} Ergebnisse" for r in doppelt]
+    schema = store.one("SELECT sql FROM sqlite_master WHERE type='table' AND name='steps'")
+    steps_unique = bool(schema and "UNIQUE(case_id, step)" in (schema["sql"] or ""))
+
+    # b) höchstens eine offene Freigabe je Fall: eindeutiger Teilindex idx_review_offen
+    offen = store.query(
+        "SELECT case_id, COUNT(*) AS n FROM human_review WHERE status='offen' GROUP BY case_id HAVING n > 1"
+    )
+    befunde += [f"{r['case_id']}: {r['n']} offene Freigaben" for r in offen]
+    index = store.one(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (INDEX_OFFENE_FREIGABE,)
+    )
+
+    # c) höchstens ein (Mock-)Versand je Überweisung: nicht durch einen Schlüssel erzwungen. Eine
+    #    Wiederholung des Schritts hätte eine eigene Schritt-Kennung und damit eine eigene Zeile.
+    versand: dict[str, list[str]] = {}
+    kennungen: dict[str, set[str]] = {}
+    for row in store.query("SELECT case_id, step, result FROM steps WHERE agent=?", (VERSAND_AGENT,)):
+        result = _json(row["result"])
+        if isinstance(result, dict) and result.get("versendet") is True:
+            versand.setdefault(row["case_id"], []).append(row["step"])
+            kennungen.setdefault(str(result.get("nachricht_id")), set()).add(row["case_id"])
+    versand_doppelt = {c: steps for c, steps in versand.items() if len(steps) > 1}
+    kennung_doppelt = {k: faelle for k, faelle in kennungen.items() if len(faelle) > 1}
+    befunde += [f"{c}: {len(s)} Versandergebnisse ({', '.join(s)})" for c, s in versand_doppelt.items()]
+    befunde += [f"Nachricht {k}: in {len(f)} Fällen" for k, f in kennung_doppelt.items()]
+
+    # d) Quartalssummen zählen jeden Fall einmal: Summe gegen die Menge der gezählten Fälle und
+    #    gegen eine eigene Nachrechnung aus den gespeicherten Berichten. Nicht durch SQLite erzwungen;
+    #    die Menge in Redis verhindert das doppelte Zählen im Aggregator (SADD im selben Skript).
+    quartale = sorted(_s(q) for q in await redis.smembers(AGGREGATOR_INDEX))
+    quartal_fehler = 0
+    gezaehlt_gesamt = 0
+    for quartal in quartale:
+        async with redis.pipeline(transaction=True) as pipe:  # Summe und Menge im selben Augenblick
+            pipe.hgetall(f"abr:quartal:{quartal}")
+            pipe.smembers(f"abr:quartal-faelle:{quartal}")
+            roh, mitglieder = await pipe.execute()
+        summen = {_s(k): _s(v) for k, v in roh.items()}
+        mitglieder = sorted(_s(c) for c in mitglieder)
+        gezaehlt_gesamt += len(mitglieder)
+        soll = {"faelle": len(mitglieder), "zeilen": 0, "fehler_gesamt": 0}
+        ohne_bericht = 0
+        for case_id in mitglieder:
+            row = store.one(
+                "SELECT result FROM steps WHERE case_id=? AND agent=? ORDER BY id DESC LIMIT 1",
+                (case_id, BERICHT_AGENT),
+            )
+            kennzahlen = (_json(row["result"]) or {}).get("kennzahlen") if row else None
+            if not isinstance(kennzahlen, dict):
+                ohne_bericht += 1
+                continue
+            soll["zeilen"] += int(kennzahlen.get("zeilen") or 0)
+            soll["fehler_gesamt"] += int(kennzahlen.get("fehler_gesamt") or 0)
+        ist = {k: int(summen.get(k) or 0) for k in soll}
+        if ohne_bericht:
+            quartal_fehler += 1
+            befunde.append(f"Quartal {quartal}: {ohne_bericht} gezählte Fälle ohne gespeicherten Bericht")
+        elif ist != soll:
+            quartal_fehler += 1
+            befunde.append(f"Quartal {quartal}: Summen {ist} weichen von der Nachrechnung {soll} ab")
+
+    zahlen = {
+        "schritt_ergebnisse": store.one("SELECT COUNT(*) AS n FROM steps")["n"],
+        "doppelte_schritt_ergebnisse": len(doppelt),
+        "offene_freigaben": store.one("SELECT COUNT(*) AS n FROM human_review WHERE status='offen'")["n"],
+        "faelle_mit_mehreren_offenen_freigaben": len(offen),
+        "ueberweisungen_mit_versand": len(versand),
+        "ueberweisungen_mit_mehrfachem_versand": len(versand_doppelt),
+        "nachricht_kennungen_in_mehreren_faellen": len(kennung_doppelt),
+        "quartale": len(quartale),
+        "in_quartalssummen_gezaehlte_faelle": gezaehlt_gesamt,
+        "quartale_mit_abweichung": quartal_fehler,
+        "strukturell": {
+            "schritt_ergebnis_je_fall_und_schritt": steps_unique,
+            "eine_offene_freigabe_je_fall": index is not None,
+            "ein_versand_je_ueberweisung": False,
+            "quartalssummen": False,
+        },
+    }
+    return Pruefung(3, "Kein Ergebnis doppelt", not befunde, zahlen, befunde)
+
+
+# -- 4. Jeder Fall läuft im Playbook weiter ------------------------------------------------------
+async def pruefe_fortschritt(
+    store,
+    redis,
+    registry,
+    vorher: dict[str, Marke],
+    t_ende: float,
+    frueher: set[str] | None = None,
+) -> Pruefung:
+    """`vorher`: Zustandsmarken am Ende der Störungen. Ein Fall von vor dem Ende der Störungen steht,
+    wenn er danach immer noch keinen Zustand hat, unverändert in `angelegt` steht oder mit unveränderter
+    Marke in `laeuft` steht und kein zurückgestellter Auftrag auf simulierte Zeit wartet.
+    `frueher`: stehende Fälle der vorigen Beobachtung; ist sie gegeben, zählt nur, wer in beiden steht
+    (ein zurückgestellter Auftrag ist für einen Augenblick weder im Stream noch zurückgestellt).
+    Dazu: Nach den Störungen angelegte Fälle erreichen ein reguläres Ende ihres Playbooks."""
+    faelle = store.query(
+        "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
+        " LEFT JOIN case_state s ON s.case_id=c.case_id"
+    )
+    _im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
+    zahlen = {
+        "faelle_vor_ende_der_stoerungen": 0,
+        "davon_bei_ende_offen": 0,
+        "seitdem_bewegt": 0,
+        "wartet_auf_simulierte_zeit": 0,
+        "stehend_beobachtet": 0,
+        "stehend": 0,
+        "neue_faelle_nach_den_stoerungen": 0,
+        "davon_regulaer_beendet": 0,
+    }
+    stehend: dict[str, str] = {}
+    for fall in faelle:
+        case_id = fall["case_id"]
+        marke: Marke = (fall["status"] or "", fall["step_id"] or "", float(fall["updated_real"] or 0.0))
+        if float(fall["created_real"]) >= t_ende:
+            zahlen["neue_faelle_nach_den_stoerungen"] += 1
+            zahlen["davon_regulaer_beendet"] += 1 if marke[0] in REGULAERES_ENDE else 0
+            continue
+        zahlen["faelle_vor_ende_der_stoerungen"] += 1
+        alt = vorher.get(case_id, ("", "", 0.0))
+        if alt[0] not in ("", "angelegt", "laeuft"):
+            continue  # lag schon am Ende der Störungen bei einem Menschen oder war beendet
+        zahlen["davon_bei_ende_offen"] += 1
+        if marke[0] == "":
+            stehend[case_id] = f"{case_id}: hat nach der Beruhigungszeit keinen Zustand"
+        elif marke[0] == "angelegt" and marke == alt:
+            stehend[case_id] = f"{case_id}: steht unverändert in angelegt"
+        elif marke[0] == "laeuft" and marke == alt:
+            if (case_id, marke[1]) in zurueckgestellt:
+                zahlen["wartet_auf_simulierte_zeit"] += 1
+            else:
+                stehend[case_id] = (
+                    f"{case_id}: ohne Fortschritt in laeuft auf Schritt {marke[1]} (Agent {fall['agent']})"
+                )
+        else:
+            zahlen["seitdem_bewegt"] += 1
+    zahlen["stehend_beobachtet"] = len(stehend)
+    bestaetigt = sorted(c for c in stehend if frueher is None or c in frueher)
+    zahlen["stehend"] = len(bestaetigt)
+    befunde = [stehend[c] for c in bestaetigt]
+    if zahlen["davon_regulaer_beendet"] == 0:
+        befunde.append("Nach den Störungen wurde kein neu angelegter Fall regulär beendet")
+    return Pruefung(
+        4,
+        "Jeder Fall läuft im Playbook weiter",
+        not befunde,
+        zahlen,
+        befunde,
+        merkmale={c: ("", "", 0.0) for c in stehend},
+    )

@@ -2526,8 +2526,54 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   Worktree den Commit nennt.
 
 ### T64 Chaos-Test
-- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: läuft
+- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: gebaut, Prüfung durch B47 steht aus
 - Akzeptanz: `make chaos` nach Vorgabe; Bericht mit Nachweis zu Verlust, Dubletten, Fortschritt; der Test kann scheitern (`CHAOS_SABOTAGE`).
+- Dateien: `src/chaos/__main__.py` (Einstieg, Umgebungsvariablen), `vorbedingung.py` (Mock-Prüfung), `ablauf.py` (Plan aus
+  dem Seed, Störungen, Beruhigungszeit, Sabotage), `pruefungen.py` (vier reine Lesefunktionen über Store und Redis),
+  `bericht.py`; Tests `tests/chaos/test_pruefungen.py` (gebaute Zustände), `tests/chaos/test_kurzlauf.py` (Kurzlauf gegen
+  die `net`-Fixture). Übernommen aus einem abgebrochenen Vorgänger, kritisch gelesen; nichts Verdächtiges gefunden
+  (keine Netzzugriffe nach außen, keine Secrets). Geändert: Beobachtung des `crash` (dichtere Abfrage, Schwelle 1,5 s,
+  Vergleichswert der ungestörten Gruppen, Befehl abgeholt), Zeitbudget der Sabotage unabhängig von der Laufdauer
+  (vorher 9 s bei 1 min, die Sabotage scheiterte dadurch), Kurzlauf-Tests neu.
+- Gestört wird nur über `control:<gruppe>` (`kill`, `crash`) und `chaos:llm429_until`. Einzige Ausnahme: die Sabotage
+  löscht per `XDEL` einen noch nicht zugestellten Auftrag (vorher wird der Agent des ersten Schritts per `kill` beendet,
+  damit sich ein Auftrag staut). Abbruch ohne Bericht, wenn `LLM_MODE` nicht `mock` ist oder `llm_calls` der letzten
+  5 min einen Aufruf außerhalb des Mock zeigen oder keinen einzigen Mock-Aufruf.
+- **Läuft (gemessen):**
+  - 10-Minuten-Lauf, frische Volumes: `DASHBOARD_PORT=8145 make chaos` (Seed aus der Uhrzeit: 1797541197, wiederholbar
+    mit `CHAOS_SEED=1797541197`), Rückgabewert 0, **bestanden**, Bericht `docs/chaos-report.md`/`.json`. Zahlen: 40/40
+    Agenten frisch (8 Stubs); 146 Fälle, 18 in `laeuft` (17 mit zurückgestelltem Auftrag, 1 im Stream), 0 verloren;
+    1285 Schritt-Ergebnisse, 0 doppelt, 73 offene Freigaben, 0 Fälle mit zweiter offener Freigabe, 17 Versände ohne
+    Dublette, 49 Fälle in den Quartalssummen ohne Abweichung; 21 bei Ende offene Fälle: 4 bewegt, 17 warten auf
+    simulierte Zeit, 0 stehend; 10/10 kills mit beobachtetem Neustart (7,0–10,0 s); `crash` abrechnung: Lücke im
+    Prozess-Lebenszeichen 2,0 s (ungestörte Gruppen höchstens 1,0 s), zurück nach 1,6 s; 429 für 120 s (136 gedrosselte
+    Modellaufrufe, 1184 ok); 0 Dead Letter, 4 Eskalationen; gemessene Einspeisung 840 Fälle/h (Ziel 1200; pausiert bei
+    429 und Rückstau). Beruhigungszeit 10 s von 180 s.
+  - Sabotage: `DASHBOARD_PORT=8145 CHAOS_MINUTES=1 CHAOS_SEED=5 CHAOS_SETTLE_S=60 CHAOS_SABOTAGE=verlust make chaos` →
+    Auftrag `0:intake-klassifizierer` von `ABR-000029` gelöscht, Prüfung 2 und 4 **nicht bestanden** (genau dieser
+    Fall), 1 und 3 bestanden, Gesamturteil nicht bestanden, `python -m src.chaos` endet mit 1 (make meldet `Error 1`).
+    Bericht `docs/chaos-report.sabotage.md`/`.json` (eigener Name, überschreibt den echten Bericht nicht).
+  - Kurzläufe (2 min, Seed 11): bestanden. `tests/chaos`: 28 Tests, je zweimal mit fakeredis und echtem Redis grün.
+  - `make test`: 2900 passed, 3 skipped, 7 xfailed; `make test-int`: 2900 passed, 2 skipped, 7 xfailed, 1 xpassed.
+- **Läuft nicht / Auffälligkeiten:** Im 10-Minuten-Lauf wurden nach dem Ende der Störungen nur 3 neue Fälle angelegt,
+  1 davon regulär beendet, weil die Beruhigungszeit schon nach 10 s endete (alle Prüfungen bestanden). Der Nachweis
+  „neue Fälle werden beendet“ ruht damit auf einem Fall. Zahl der `agent.restarted`-Ereignisse (8) und der vom Watchdog
+  gezählten Neustarts (10) weichen ab; Ursache nicht untersucht (im 2-min-Lauf 10 gegen 9, dort war der Watchdog selbst
+  ein Opfer).
+- **Ungeprüft:** Läufe mit anderen Seeds als den genannten; ein `crash` der Gruppe `betrieb` oder `fallstrom` im echten
+  Netz (nur im Kurzlauf mit Seed-Zufall); Verhalten bei Altdaten im Volume über mehrere Stunden.
+- **Annahmen:** Ein Fall mit Dead-Letter-Eintrag für den aktuellen Schritt gilt in Prüfung 2 nicht als verloren
+  (sichtbar gescheitert); Fälle ohne Zustand zählen erst nach 45 s (Engine holt nach 30 s nach). Verlust und Stillstand
+  gelten erst, wenn sie in zwei aufeinanderfolgenden Beobachtungen gleich gesehen werden. Ist der Lauf kürzer als
+  10 min, dauert der 429 anteilig (ein Fünftel der Dauer).
+- **Grenzen** (stehen im Bericht): per `docker compose kill` beendete Container nicht geprüft (B01-3); Engine, Redis,
+  Dashboard werden nicht gestört; Neustart nach `crash` nur indirekt über `hb:proc:<gruppe>` gesehen; Prüfung 3:
+  doppeltes Schritt-Ergebnis und zweite offene Freigabe sind durch `UNIQUE(case_id, step)` und `idx_review_offen`
+  strukturell erzwungen, Versand und Quartalssummen nur geprüft; ein Lauf gilt für einen Seed.
+- **Wünsche an den Lead:** NP16-2 bleibt offen: Der Absturz eines Gruppenprozesses steht nur im Chaos-Bericht, nicht
+  als Meldung im Netz (eine Prozesskennung oder Startzeit in `hb:proc:<gruppe>` würde den Neustart auch direkt
+  belegbar machen; Kern). Optional eine Mindest-Beruhigungszeit im Vertrag, damit nach den Störungen mehr als ein
+  neuer Fall beendet sein muss.
 
 ### T65 Prüfung Kritiker/Steuerung
 - Besitzer: B46 · Abhängig von: T60–T62 · Status: offen
