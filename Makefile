@@ -65,8 +65,8 @@ chaos: ## Chaos-Test gegen das Mock-Netz, Bericht in docs/chaos-report.md
 
 # Eval (T63): eigenes Netz im Prozess, eigener Speicher; berührt kein laufendes Netz.
 eval: ## Kennzahlen gegen den Goldstandard, Bericht in docs/eval-report.md
-	$(COMPOSE) --profile test run --rm --no-deps -e EVAL_FAELLE -e EVAL_WIEDERHOLUNGEN -e LLM_MODE \
-		test python -m src.eval
+	EVAL_COMMIT=$$(git rev-parse --short HEAD 2>/dev/null) $(COMPOSE) --profile test run --rm --no-deps \
+		-e EVAL_COMMIT -e EVAL_FAELLE -e EVAL_WIEDERHOLUNGEN -e LLM_MODE test python -m src.eval
 
 sessions: ## Session-Logs geschwärzt nach docs/session-logs exportieren
 	python3 scripts/export_sessions.py
