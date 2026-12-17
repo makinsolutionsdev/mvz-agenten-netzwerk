@@ -175,12 +175,13 @@ class Bus:
         entry = json.dumps({"id": uuid.uuid4().hex, "task": task.model_dump(mode="json")})
         await self.redis.zadd(DELAYED, {entry: due_sim})
 
-    async def release_due(self, now_sim: float, limit: int = 100, skip=None) -> int:
+    async def release_due(self, now_sim: float, limit: int = 100, skip=None, on_release=None) -> int:
         """Fällige Aufträge in ihre Streams legen. Erst XADD, dann ZREM: lieber doppelt als verloren,
         Dubletten fängt die Idempotenz der Agenten ab. `skip(task)` → True verwirft den Auftrag
-        (z. B. weil der Fall inzwischen beendet ist)."""
-        due = await self.redis.zrangebyscore(DELAYED, "-inf", now_sim, start=0, num=limit)
-        for raw in due:
+        (z. B. weil der Fall inzwischen beendet ist). `on_release(task, due_sim)` erfährt jede Freigabe
+        mit ihrer Fälligkeit."""
+        due = await self.redis.zrangebyscore(DELAYED, "-inf", now_sim, start=0, num=limit, withscores=True)
+        for raw, due_sim in due:
             try:
                 obj = json.loads(_decode(raw))
                 # Altformat (reines Auftrags-JSON ohne Hülle) bleibt lesbar: Redis ist persistent.
@@ -196,5 +197,7 @@ class Bus:
                 continue
             if skip is None or not skip(task):
                 await self.send_task(task)
+                if on_release is not None:
+                    on_release(task, float(due_sim))
             await self.redis.zrem(DELAYED, raw)
         return len(due)

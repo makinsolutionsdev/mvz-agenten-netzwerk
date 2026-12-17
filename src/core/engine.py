@@ -77,6 +77,8 @@ class Engine:
         self._stop = asyncio.Event()
         self._lock = asyncio.Lock()
         self._caught_up: dict[str, float] = {}
+        # Fall → (Echtzeit der letzten Freigabe eines zurückgestellten Auftrags, dessen Fälligkeit in Simulationszeit)
+        self._released: dict[str, tuple[float, float]] = {}
 
     def stop(self) -> None:
         self._stop.set()
@@ -151,6 +153,9 @@ class Engine:
         with contextlib.suppress(Exception):
             await self._escalate_raw(event.case_id, reason)
 
+    def _note_released(self, task: Task, due_sim: float) -> None:
+        self._released[task.case_id] = (time.time(), due_sim)
+
     async def _timer_loop(self) -> None:
         while True:
             try:
@@ -166,11 +171,20 @@ class Engine:
         Lebenszeichen senden."""
         now = self.ctx.clock.now()
         try:
-            await self.ctx.bus.release_due(now, skip=self._case_done)
+            await self.ctx.bus.release_due(now, skip=self._case_done, on_release=self._note_released)
         except Exception:
             # Fristen und Lebenszeichen hängen nicht an den zurückgestellten Aufträgen.
             log.exception("Freigabe zurückgestellter Aufträge fehlgeschlagen")
+        # B26-7: Wurde für den Fall eben ein Auftrag freigegeben, der VOR der Frist fällig war (nach
+        # Stillstand oder Uhrsprung liegen Fälligkeit und Frist im selben Takt), bekommt der Agent erst
+        # Gelegenheit zu antworten. Antwortet er nicht innerhalb der Schonzeit, greift die Frist wie zuvor.
+        real = time.time()
+        grace_released = self.ctx.extras.get("release_grace_s", self.ctx.settings.step_timeout_s)
+        self._released = {c: v for c, v in self._released.items() if real - v[0] < grace_released}
         for state in self.ctx.store.cases_past_deadline(now):
+            freigabe = self._released.get(state["case_id"])
+            if freigabe is not None and freigabe[1] < state["deadline_sim"]:
+                continue
             try:
                 async with self._lock:
                     await self._on_timeout(state["case_id"])
@@ -459,6 +473,12 @@ class Engine:
         await self.ctx.bus.send_task(task)
         await self._emit(m.STEP_DISPATCHED, case, playbook.name, sid, {"agent": agent})
         timeout_s = HANDLER_TIMEOUT_S if handler_kind else step.timeout_s
+        deadline = now + timeout_s if timeout_s else None
+        if repeat and deadline is not None and not handler_kind:
+            # B26-8: Eine Wiederholung desselben Schritts verschiebt dessen Frist nicht.
+            alt = self.ctx.store.get_case_state(case["case_id"])
+            if alt and alt["step_index"] == step.index and not alt["handler"] and alt["deadline_sim"]:
+                deadline = min(deadline, alt["deadline_sim"])
         self.ctx.store.set_case_state(
             case["case_id"],
             now_sim=now,
@@ -468,7 +488,7 @@ class Engine:
             status="laeuft",
             handler=agent if handler_kind else "",
             detail=handler_kind or "",
-            deadline_sim=now + timeout_s if timeout_s else None,
+            deadline_sim=deadline,
         )
 
     async def _apply(
