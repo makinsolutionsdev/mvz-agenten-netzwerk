@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **3 – Fachbereiche, freigegeben (E18). Phase 2 ist gebaut, geprüft und nachgeprüft (vier Nachprüfungen, alle „Zustimmung mit Auflagen“). Vor Beginn von Phase 4 dem Auftraggeber Bescheid geben** (2026-12-17)
+Aktuelle Phase: **4 – beginnt. Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -37,15 +37,35 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   Auflagen (2 hoch). B28 Regel-Audit: Zustimmung mit Auflagen (1 hoch; harte Regeln 1–6, 8, 10, 11 eingehalten).
   Vom Lead im Kern behoben: B26-7, B26-8 (`fc3912c`), Hinweise B25 zu `render_case_data` und Stub (`9a7445f`);
   Suite danach `make test` → `2366 passed, 3 skipped, 7 xfailed`, `make test-int` → `2366 passed, 2 skipped, 7 xfailed, 1 xpassed`.
-  **Nacharbeit läuft in vier Worktrees:** B29 Überweisung (B26), B30 Arztbrief (B26 + B28-1), B31 Eingang/Datenschutz
-  (B25 + B28-2 + B27-10), B32 Abrechnung (B27 + B28-3/-7/-8, Playbook `abrechnung_quartal` Version 2 mit Kritiker nach dem Bericht).
-  **Als Nächstes:** Nacharbeiten zusammenführen (Branches `worktree-agent-*` mit Commits nach `3bb571f`), rote fremde Tests
-  anpassen, Suite beidseitig, Prüfertests B25–B28 nachmessen, kurzer Live-Lauf, `make sessions` + Leak-Suche + Commit,
-  Bericht zu Phase 3 **mit der Meldung an den Auftraggeber, dass Phase 4 beginnt**. Die Nacharbeit ist dann noch nicht
-  unabhängig nachgeprüft. Offen für Phase 4: einheitliche Injection-Erkennung und einheitliche Form von `belege`/`verworfen`
-  (B28-4, B28-5), `alter_geschlecht_pruefen` in `brief-icd-vorschlag` (B28-6), Sättigung (L3-1). Wer neu einsteigt: zuerst `git worktree list` und Branches mit Commits nach
-  `b878992` ansehen (Prüfberichte unter `docs/pruefung/phase3/<prüfer>/`).
-  Live-Nachweis im Mock (2026-12-17, `CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten, danach
+  **Nacharbeit abgeschlossen und zusammengeführt (2026-12-17):** B29 Überweisung (`a2af93e`), B30 Arztbrief + B28-1
+  (`b0b9b64`), B31 Eingang/Datenschutz + B28-2 + B27-10 (`43d001e`), B32 Abrechnung + B28-3/-7/-8 (`f9201c6`, Playbook
+  `abrechnung_quartal` Version 2), B33 Überweisung liest `felder_geschwaerzt` (`971dcea`). Vertrag: Abschnitt 6 (`47fbaaa`).
+  Einzelheiten je Befund in den Absätzen „Nacharbeit …“ der Blöcke T40–T47.
+  **Endstand Phase 3 auf `main` (`971dcea`):** `make test` → `2867 passed, 3 skipped, 7 xfailed`, ruff sauber;
+  `make test-int` → `2867 passed, 2 skipped, 7 xfailed, 1 xpassed`; `runner --check` → `OK: 40 Agenten, 4 Playbooks`.
+  **Prüfertests nach der Nacharbeit (vom Lead auf `main` gemessen, Befehle in `docs/pruefung/phase3/<prüfer>/README.md`):**
+  B25 `17 failed, 483 passed` (vorher 200 rot; gemessen vor B33); B26 `1 failed, 182 passed` (vorher 68; der eine ist durch
+  die Versandregel B26-1 überholt); B27 `8 failed, 247 passed` (vorher 86; nur mit einer Weiterleitungsdatei
+  `_hilfen_b23.py` in der Container-Kopie, weil zwei Prüfertests die entfallene Datei importieren; 6 überholt, offen
+  B27-7 Teil und B27-13); B28 `37 failed, 532 passed` (vorher 41; gemessen vor B33; überwiegend B28-4/-5, dazu
+  B28-6, B28-11 und `test_r11…[abr-quartals-aggregator]`, weil die statische Prüfung dem Import von `_hilfen.py` folgt).
+  **Die Nacharbeit ist nicht unabhängig nachgeprüft.** Die Bau-Agenten kannten die Korpora der Prüfer; unabhängig ist
+  nur der blind geschriebene Korpus `tests/datenschutz/korpus_fremd_b31.py` (38/40 PII geschwärzt, Fehlalarm 2/40,
+  Injection gemeldet 15/20; Zahlen laut B31, vom Lead nicht nachgemessen). Fünf Injection-Merkmale der Überweisung (B33)
+  entstanden in Kenntnis der Prüfersätze.
+  **Live-Nachweis nach der Nacharbeit** (`CASES_PER_HOUR=1800 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten, danach
+  `make down`): 11 Dienste healthy, 40 Agenten (8 Stubs), 153 neue Fälle in 320 s, kein Rückstau, 0 Dead Letter,
+  0 doppelte Schritte, 0 Tracebacks; 50 Termine abgeschlossen, 26 Arztbriefe und 51 Abrechnungen warten auf Freigabe,
+  9 Überweisungen in Rückfrage, 17 warten nach dem Mock-Versand auf den Befund. Aus dem früheren Lauf sind 29
+  Überweisungen nach Befundrücklauf abgeschlossen (damit erstmals live gesehen); 33 alte Abrechnungen wurden eskaliert,
+  weil das Playbook auf Version 2 wechselte (Verhalten der Engine bei geändertem Playbook). Nicht live gesehen: Fristenwächter.
+  **Als Nächstes: Phase 4** (Kritiker, Orchestrator, Eval, Chaos, README) nach `docs/zerlegungsplan.md`; der Auftraggeber
+  ist mit dem Bericht zu Phase 3 zu benachrichtigen. Offen für Phase 4: einheitliche Injection-Erkennung und Form von
+  `belege`/`verworfen` (B28-4, B28-5; `muster.py` kennt die fünf Merkmale aus B33 nicht), `alter_geschlecht_pruefen` in
+  `brief-icd-vorschlag` (B28-6), Sättigung (L3-1), Eingang für die Antwort auf eine Rückfrage, `on_fail` für
+  `ds-policy-pruefer`, Abrechnung liest strukturierte Felder nur über geprüfte Kennungen (kein `felder_geschwaerzt` nötig),
+  `brief-freigabe-queue` liest `kopfdaten` roh, Prüfertests B28 als Dauerwächter, unabhängige Nachprüfung der Nacharbeit.
+  Erster Live-Nachweis im Mock, vor der Nacharbeit (2026-12-17, `CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten, danach
   `make down`): 11 Dienste healthy, 40 Agenten mit Lebenszeichen (8 Stubs), 302 neue Fälle in 352 s, 0 Dead Letter,
   0 doppelte Schritte, 0 Tracebacks. Termine schließen ab (65), Arztbriefe und Abrechnungen warten auf Freigabe (33/78),
   12 Überweisungen in Rückfrage (`ueb-vollstaendigkeit` fail), 4 Arztbriefe eskaliert durch `brief-plausi`
@@ -82,7 +102,13 @@ EBM/ICD sind erfundene, vereinfachte Beispiele (A05); Diktate haben bis Phase 3 
 still unterschritten und im laufenden Netz schon bei 10800/h nicht erreicht (B13-6, NP13-3); Budget kann um eine
 Obergrenze überzogen werden, verwaiste Reservierungen fallen zur sicheren Seite aus (B09-2, NP09-2); Absturz eines
 Gruppenprozesses erscheint nicht als Meldung (NP16-2); Lücken im Audit nur teilweise erkannt (B09-15); Oberfläche ohne
-automatische Tests; Wissensbasis nur über die Lookup-Tools threadfest (NP06-1).
+automatische Tests; Wissensbasis nur über die Lookup-Tools threadfest (NP06-1). Aus Phase 3 dazu: PII-Erkennung ist Mustersuche
+(Namen ohne Anrede, Rolle oder Etikett werden nicht erkannt); Injection-Erkennung ist Wortsuche (umschriebene Bitten
+werden nicht erkannt, das Ergebnis ändern sie nicht über den Code-Pfad); Frist für den Befundrücklauf fest 14 Tage;
+Überweisung ohne Befund endet nach Fristablauf „abgeschlossen“ (B26-19); Antwort auf eine Rückfrage hat keinen Eingang;
+umschriebene Fachrichtung über eine Wortliste im Code; Modelltexte der Abrechnung über eine Wortliste geprüft;
+Quartalssummen zählen vor der Freigabe, abgelehnte Fälle bleiben enthalten (B27-7); Altersgrenze 120, 500 Zeilen,
+100 Ziffern je Fall ohne fachlichen Beleg; Netz trägt im Mock etwa 2200 Fälle/h (L3-1); Trefferquoten messen Mock gegen Mock-Generator.
 
 **Vom Auftraggeber noch gebraucht:** API-Key in der Secret-Datei und ein kleines Budget für eine
 Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
