@@ -35,6 +35,15 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   CLAUDE.md „Konventionen“ auf Stand Phase 3, `make sessions` + Leak-Suche + Commit, Bericht zu Phase 3 **mit der Meldung
   an den Auftraggeber, dass Phase 4 beginnt**. Wer neu einsteigt: zuerst `git worktree list` und Branches mit Commits nach
   `b878992` ansehen (Prüfberichte unter `docs/pruefung/phase3/<prüfer>/`).
+  Live-Nachweis im Mock (2026-12-17, `CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`, Volume mit Altdaten, danach
+  `make down`): 11 Dienste healthy, 40 Agenten mit Lebenszeichen (8 Stubs), 302 neue Fälle in 352 s, 0 Dead Letter,
+  0 doppelte Schritte, 0 Tracebacks. Termine schließen ab (65), Arztbriefe und Abrechnungen warten auf Freigabe (33/78),
+  12 Überweisungen in Rückfrage (`ueb-vollstaendigkeit` fail), 4 Arztbriefe eskaliert durch `brief-plausi`
+  (2 × `geschlecht_anrede`, 2 × `doppelte_dosis`). **Befund des Leads (L3-1): Bei 3600 Fällen/h ist das Netz gesättigt.**
+  Die Modellaufrufe liegen an der Kern-Grenze (5,06/s über den Lauf), vor `0:intake-klassifizierer` standen nach
+  368 s 81 Fälle, Tendenz steigend; aus diesem Lauf geschätzt trägt das Netz etwa 8 Aufrufe je Fall, also rund 2200 Fälle/h.
+  Der 1-h-Lauf (T71) braucht eine passende Rate oder die Einspeisung muss am Rückstau stärker bremsen. Nicht live gesehen:
+  Abschluss einer Überweisung nach Befundrücklauf (28 warteten, keiner fällig in 6 min) und der Fristenwächter.
   Alle Messungen der Bau-Agenten (Trefferquoten 100 %) messen den Mock gegen den Mock-Generator, nicht ein Modell.
   Vorgaben aus der Nachprüfung: `icd_suchen` nach T30 (Wortmengen), Alter aus `quartal` (NP13-8).
   Entscheidung des Leads (E19): `abrechnung_quartal` und `arztbrief_standard` enden mit `human_review: true`.
