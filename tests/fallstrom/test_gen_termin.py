@@ -217,6 +217,15 @@ def test_bausteine_sind_eindeutig_und_sauber():
         assert not any(wort in text.lower() for wort in gt.ROUTINE_VERBOTEN), text
 
 
+def test_vornamen_sind_kunstwoerter():
+    """B13-11: Jede Namensliste ist für sich erkennbar erfunden, nicht erst das Paar."""
+    kunstwort = re.compile(r"must|beisp|test|synth|fikt|prob|platzhalter|erdacht", re.IGNORECASE)
+    for liste in (gt.VORNAMEN_W, gt.VORNAMEN_M, gt.NACHNAMEN):
+        assert len(set(liste)) == len(liste)
+        assert all(kunstwort.search(name) and " " not in name for name in liste), liste
+    assert len(gt.VORNAMEN_W) == len(gt.VORNAMEN_M) == 6  # Anzahl bestimmt die Zufallsfolge mit
+
+
 def test_standortregel():
     daten = gt.stammdaten()
     for fach in daten.fachrichtungen:
@@ -278,7 +287,7 @@ def _fakten(**aenderung) -> dict:
         "warnzeichen": "",
         "wunschregion": "Nord",
         "zeitwunsch": "vormittags",
-        "name": "Alma Musterfeld",
+        "name": "Mustrid Musterfeld",
         "telefon": "0000 5550123",
         "geschlecht": "w",
     }
@@ -300,7 +309,7 @@ def test_pruefe_freitext():
     assert "Code" in gt.pruefe_freitext(gut + " (GAST)", fakten)
     assert "Dringlichkeit" in gt.pruefe_freitext(gut + " Es ist dringend!", fakten)
     assert gt.pruefe_freitext(gut.replace("0000 5550123", "0000 5559999"), fakten) == "telefon fehlt"
-    assert gt.pruefe_freitext(gut.replace("Alma Musterfeld", "A. M."), fakten) == "name fehlt"
+    assert gt.pruefe_freitext(gut.replace("Mustrid Musterfeld", "A. M."), fakten) == "name fehlt"
     # Mit Warnzeichen darf Eile im Text stehen.
     eilig = _fakten(warnzeichen=gt.WARNZEICHEN["KARD"][0])
     assert gt.pruefe_freitext(gt.baue_freitext(eilig) + " Es ist dringend!", eilig) is None

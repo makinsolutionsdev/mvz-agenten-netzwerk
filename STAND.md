@@ -564,6 +564,18 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     bleibt 0,20, weil er vor der Fachrichtung gezogen wird. Die Regel „kleinster Code“ bevorzugt bei Umleitung S01 (KARD, ORTH, GYN)
     und S02 (DERM, NEUR, GAST); S04 ist nie Ziel einer Umleitung, S03 nur für URO.
   - Ungeprüft bleibt wie oben: Live-Modus, Lauf im Netz, `make test-int`.
+- Nacharbeit B13-11 (2026-12-17, nach `git merge main`): Die Vornamen in `gen_termin.py` sind jetzt Kunstwörter (je sechs, z. B.
+  „Mustrid“, „Testian“), gleiche Anzahl und Reihenfolge wie zuvor, damit die Zufallsfolge gleich bleibt.
+  - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → `All checks passed!` · `90 files already formatted` · `762 passed, 2 skipped in 54.31s` (dabei 1 neuer Test
+    `test_vornamen_sind_kunstwoerter`).
+  - Prüfertests nach dem Befehl aus `docs/pruefung/phase2/b13/README.md` (Zeile 34), eingeschränkt mit
+    `tests/_b13/test_b13_soll.py -k 'termin or kunstwort or namenslisten'` → `8 passed, 19 deselected in 9.16s`; darunter
+    `test_termin_vornamen_sind_erkennbar_erfunden`. Die übrigen B13-Tests habe ich nicht ausgeführt.
+  - Was sich an den Fällen ändert: nur der Vorname (in `freitext` und `soll.pii`). Vergleich alter Stand (`a861165`) gegen neuen
+    über Index 1–1000 im Mock: nach Ausblenden von Vorname und `eingang_sim` 0 abweichende Fälle (payload, soll, marker).
+    PII aus dem Soll steht in allen 1000 Fällen wörtlich im Freitext (zusätzlich per Test über 300 Fälle).
+  - Ungeprüft bleibt wie oben: Live-Modus, Lauf im Netz, `make test-int`.
 
 ### T28 Generator Überweisung/Diktat
 - Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)
