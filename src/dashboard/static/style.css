@@ -916,6 +916,20 @@ details.raw > summary {
   background: none;
 }
 
+tr.row-idle > td {
+  color: var(--muted);
+}
+tr.row-idle .agent-name .mono {
+  text-decoration: line-through;
+}
+.review + .review {
+  margin-top: 6px;
+}
+.verdict-list a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* ------------------------------------------------------------ Schmale Fenster */
 @media (max-width: 1100px) {
   .cols {

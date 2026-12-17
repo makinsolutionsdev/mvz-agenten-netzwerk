@@ -861,7 +861,8 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 - Gebaut: `index.html`, `app.js`, `style.css` (kein Framework, kein Build, keine Netz-Ressourcen, CSP
   `default-src 'none'` mit `'self'` für Skript, Stil und Verbindung). Zehn Ansichten: Übersicht, Agenten,
   Fälle, Fallspur, Queues, Kosten, Dead Letter, Freigaben, Entscheidungen, Meldungen. Zum Ansehen ohne API:
-  `dev/mock_server.py` (nur Standardbibliothek) mit `dev/mock-daten.json` (erfundene Beispieldaten, keine Messwerte).
+  `src/dashboard/dev/mock_server.py` (nur Standardbibliothek) mit `mock-daten.json` daneben (erfundene Beispieldaten,
+  keine Messwerte); seit der Nacharbeit außerhalb von `static/`, wird also nicht mehr ausgeliefert (B16-9).
   Die elf Ergänzungen des Leads zum Vertrag (Nullwerte, Bedeutung von `ausgefallen`, Kosten „heute“ gegen
   „alle Tage“, Fehlercodes 404/422/503, SSE-Kommentare) sind eingearbeitet.
 - Nachweis (alles am 2026-12-17 im eigenen Worktree ausgeführt):
@@ -871,7 +872,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - Statische Prüfung, in `src/dashboard/static`:
     `grep -nE "innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|https?://" index.html app.js style.css`
     → kein Treffer. Einzige Anfrageart in `app.js`: `fetch` mit `method: "GET"` und `EventSource`; kein `<form>`.
-  - Im Browser gegen den Mock-Server angesehen (`python3 src/dashboard/static/dev/mock_server.py`, Port 8099):
+  - Im Browser gegen den Mock-Server angesehen (damals `src/dashboard/static/dev/`, jetzt `python3 src/dashboard/dev/mock_server.py`, Port 8099):
     alle zehn Ansichten, hell und dunkel, 1440 und 1280 px, Übersicht bei 375 px; Tastatur (Taste `3`), Filter.
 - Läuft (gegen den Mock-Server geprüft):
   - Übersicht mit Befundzeile, Modus, Budget-Balken und Stufe, Backpressure; 40 Agenten in 8 Gruppen, Stub-Kennzeichen,
@@ -912,7 +913,39 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - Vertrag: Für einen noch laufenden Schritt gibt es in `/api/trace` weder Startzeit noch bisherige Versuche;
     die Zeitachse zeigt dafür nur „aktueller Stand“.
   - F16: Der Mock-Server nutzt absichtlich Port 8099, nicht 8080, damit er `make mock` nicht in die Quere kommt.
-  - `dev/mock-daten.json` ist rund 140 kB groß; falls das fürs Repo zu viel ist, kann die Zahl der Beispiel-Fallspuren sinken.
+  - `src/dashboard/dev/mock-daten.json` ist rund 143 kB groß; falls das fürs Repo zu viel ist, kann die Zahl der Beispiel-Fallspuren sinken.
+- Nacharbeit nach Prüfung B16 (2026-12-17, nach `git merge main`, Vertrag „Nachtrag zu Abschnitt 4“):
+  - B16-5 umgesetzt: Scheitert ein Teilbereich mit HTTP 5xx oder trifft das SSE-Ereignis `fehler` ein, steht die
+    Befundzeile sofort auf „Störung“ und der Chip zeigt „verbunden, Datenquelle gestört“ statt „live (SSE)“.
+    Mit `--stoerung 15-35` gemessen: Chip wechselte 13,9 s nach Seitenstart (Störung begann rund 14 s nach
+    Seitenstart), zurück auf „live (SSE)“ bei 34,0 s ohne Neuladen.
+  - B16-4 umgesetzt: Kacheln „Engine“, „Prozesse der Gruppen“, „ohne Zustand“ in „Fälle gesamt“; Engine oder
+    Gruppe ohne Lebenszeichen ist eine Störung, Fälle ohne Zustand eine Auffälligkeit. Fehlen die Felder
+    (`--alt`), steht „unbekannt“ und es entsteht keine Störung.
+  - B16-6 umgesetzt: Meldungen zeigen `art` (Neustart, kein Lebenszeichen, ops.alert); die Übersicht zählt die
+    Meldungen der letzten 10 Minuten (Echtzeit, aus den neuesten 50) in der Befundzeile mit Verweis; Warn- und
+    Ausfallmeldungen machen sie „Auffällig“. Abweichung vom Vorschlag „letzte Stunde (sim)“: Die Meldungen haben
+    laut Vertrag kein `ts_sim`, und bei Zeitfaktor 60 wäre eine Sim-Stunde nur eine Minute.
+  - B16-11 umgesetzt: negative Differenz zeigt „gerade eben“; nur die Frist der Fallspur darf in der Zukunft liegen.
+  - B16-9 umgesetzt: `dev/` liegt unter `src/dashboard/dev/`; der Mock-Server liefert `/static/dev/…` mit 404.
+    Mock-Daten um `engine`, `prozesse`, `cases.ohne_zustand`, `art`, `reviews` ergänzt; neue Schalter
+    `--stoerung VON-BIS` (503 und SSE-Ereignis `fehler`) und `--alt` (API ohne Nachtrag).
+  - Beobachtungen: Gesamtzahl aus `X-Total-Count` („die neuesten 50 von 688“) in Fällen, Dead Letter, Freigaben,
+    Entscheidungen, Meldungen; `gestoppt` als eigene gedämpfte Zeile „gestoppt (sauber beendet)“ und in der
+    Befundzeile getrennt vom Ausfall; Fallspur zeigt alle `reviews`; Agentenliste und Übersicht bauen nicht neu
+    auf, wenn sich nur Alter oder Sim-Zeit ändern (gemessen: 0 Neuaufbauten in 9 s, Alter wird in der Zelle ersetzt).
+    Absolute Zeit im `title` war schon vorhanden, daran ist nichts geändert.
+  - Nicht gemacht: Unterscheidung gestoppt/ausgefallen in der Kachel „Agenten aktiv“ (sie zeigt die Zahlen aus
+    `/api/overview`, dort zählt beides als nicht aktiv); kein Blättern über 500 Einträge hinaus.
+  - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+    → ruff sauber, 755 bestanden, 1 übersprungen. `node --check src/dashboard/static/app.js` ohne Fehler. Die
+    statische `grep`-Prüfung von oben erneut ohne Treffer. Im Browser gegen den Mock-Server: hell und dunkel,
+    1280 und 375 px, Schalter `--stoerung`, `--alt`; Konsole ohne Skriptfehler oder CSP-Verstöße.
+  - Ungeprüft: **Die Nacharbeit ist nur gegen den Mock-Server gesehen, nicht gegen die neue echte API** (B14 baut
+    sie parallel). Der Wechsel von „Keine Auffälligkeiten“ auf „Störung“ ist nicht beobachtet, weil die
+    Mock-Daten immer Auffälligkeiten enthalten; beobachtet ist der Wechsel des Chips und das Erscheinen und
+    Verschwinden der Störungszeilen. `X-Total-Count` größer als die Seite (z. B. 50 von 688) ist nur im Code
+    vorgesehen, der Mock hat höchstens 19 Einträge. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
 
 ### T33 Prüfung Dashboard
 - Besitzer: B16 · Abhängig von: T31, T32 · Status: offen
