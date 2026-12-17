@@ -1,0 +1,21 @@
+E       AssertionError: 976 von 3000 Überweisungen: Soll-Code steht nirgends im Fall
+E       assert not [7, 17, 19, 23, 25, 29, ...]
+
+tests/_b13/test_b13_soll.py:331: AssertionError
+=========================== short test summary info ============================
+FAILED tests/_b13/test_b13_basis.py::test_takt_trifft_die_rate_bei_unruhigen_ticks[999-3600]
+FAILED tests/_b13/test_b13_basis.py::test_takt_trifft_die_rate_bei_unruhigen_ticks[3600-3600]
+FAILED tests/_b13/test_b13_basis.py::test_takt_trifft_die_rate_bei_unruhigen_ticks[10800-600]
+FAILED tests/_b13/test_b13_basis.py::test_takt_trifft_die_rate_bei_unruhigen_ticks[18000-600]
+FAILED tests/_b13/test_b13_basis.py::test_takt_sehr_hohe_rate_wird_erreicht_oder_gemeldet[36000]
+FAILED tests/_b13/test_b13_basis.py::test_takt_sehr_hohe_rate_wird_erreicht_oder_gemeldet[72000]
+FAILED tests/_b13/test_b13_basis.py::test_nach_rueckstau_kein_nachhol_schwall_und_gleiche_nummer
+FAILED tests/_b13/test_b13_soll.py::test_diktat_jeder_soll_icd_code_ist_aus_dem_fall_ableitbar
+FAILED tests/_b13/test_b13_soll.py::test_ueberweisung_soll_icd_code_ist_aus_dem_fall_ableitbar
+9 failed, 66 passed in 133.55s (0:02:13)
+----------------------------- Captured stdout call -----------------------------
+NP13 {"case_id": "PRB-000001", "fall_angelegt": true, "fehler": null, "geschrieben": 60, "gold_lesbar": false, "test": "gold_kurzer_schreibvorgang", "zaehler": "1"}
+=========================== short test summary info ============================
+FAILED tests/_np13/test_np_basis.py::test_gold_abriss_mitten_in_einem_umlaut
+FAILED tests/_np13/test_np_basis.py::test_gold_kurzer_schreibvorgang_legt_keinen_fall_ohne_gold_an
+2 failed, 36 passed in 50.66s

@@ -1,0 +1,12 @@
+ Network agent-a7dd29ca7123ab197_default Creating 
+ Network agent-a7dd29ca7123ab197_default Creating 
+ Network agent-a7dd29ca7123ab197_default Created 
+ Network agent-a7dd29ca7123ab197_default Created 
+Ausgangsstand: grün (22 passed, 16 deselected in 1.45s )
+N1 Dateisperre entfernt: BEMERKT (1 failed, 3 passed, 16 deselected in 0.63s FAILED tests/_np13/test_np_basis.py::test_gold_mehrere_prozesse_auch_mit_abgerissenen_zeilen[8-3])
+N2 kein Zeilenende vor abgerissener Zeile: BEMERKT (1 failed, 2 passed, 16 deselected in 0.69s FAILED tests/_np13/test_np_basis.py::test_gold_mehrere_prozesse_auch_mit_abgerissenen_zeilen[6-7])
+N4 Überspringen abgeschaltet: BEMERKT (1 failed, 10 passed, 16 deselected in 1.00s FAILED tests/_np13/test_np_basis.py::test_zaehlerverlust_naechster_aufruf_baut_die_naechste_freie_nummer[2])
+N5 Überspringen prüft die eigene statt der nächsten Nummer (Lücke nach Absturzfall): BEMERKT (1 failed, 10 passed, 16 deselected in 0.88s FAILED tests/_np13/test_np_basis.py::test_zaehlerverlust_naechster_aufruf_baut_die_naechste_freie_nummer[2])
+N6 nach dem Überspringen wird nicht weitergezählt: BEMERKT (1 failed, 10 passed, 16 deselected in 0.86s FAILED tests/_np13/test_np_basis.py::test_zaehlerverlust_naechster_aufruf_baut_die_naechste_freie_nummer[2])
+N18 abgerissene Zeile: Prüfung am falschen Byte: NICHT BEMERKT (22 passed, 16 deselected in 1.52s )
+Summe: 5 von 6 Mutationen bemerkt

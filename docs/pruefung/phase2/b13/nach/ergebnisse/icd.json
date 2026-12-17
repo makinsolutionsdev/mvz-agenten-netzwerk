@@ -1,0 +1,115 @@
+{
+ "icd": {
+  "icd_eintraege": 55,
+  "bezeichnungen_mit_beispiel_vorsatz": 55,
+  "kerne_eindeutig": true,
+  "wortmengen_eindeutig": true,
+  "wortmenge_teilmenge_einer_anderen": [],
+  "kern_teilstring_eines_anderen": [],
+  "aehnlichste_paare_difflib": [
+   "0.89 N41.0/N76.0: plötzlich aufgetretene Entzündung der Vorsteherdrüse | plötzlich aufgetretene Entzündung der Scheide",
+   "0.82 M16.9/M17.9: abgenutztes Hüftgelenk | abgenutztes Kniegelenk",
+   "0.69 C53.9/C61: bösartige Geschwulst am Gebärmutterhals | bösartige Geschwulst der Vorsteherdrüse",
+   "0.68 G40.9/G43.9: wiederkehrende Krampfanfälle, Form im Fall nicht beschrieben | anfallsartiger starker Kopfschmerz, Form im Fall nicht beschrieben",
+   "0.68 K50.9/K51.9: chronische, in Schüben verlaufende Darmentzündung (erste Beispielform) | chronische Dickdarmentzündung mit Geschwüren (zweite Beispielform)"
+  ],
+  "aehnlichste_paare_wortmenge_jaccard": [
+   "0.67 N41.0/N76.0",
+   "0.50 G40.9/G43.9",
+   "0.40 F03/L30.9",
+   "0.33 M16.9/M17.9",
+   "0.33 K25.9/N20.0"
+  ],
+  "woerter_je_bezeichnung_min_max": [
+   2,
+   10
+  ],
+  "ueberweisung": {
+   "faelle": 3000,
+   "soll_icd_gesetzt": 2614,
+   "code_steht_im_fall": 1638,
+   "nur_text": 976,
+   "weder_code_noch_text": 0,
+   "diagnose_im_freitext": 0,
+   "diagnose_feld_mit_va_vorsatz": 1073,
+   "diagnose_feld_zeichengleich_icd_json": 1541,
+   "suche_ueber_feld_diagnose": {
+    "exakt_feld": {
+     "eindeutig": 561,
+     "nicht_gefunden": 415
+    },
+    "exakt_feld_ohne_vorsatz": {
+     "eindeutig": 976
+    },
+    "teilstring_ganz": {
+     "eindeutig": 976
+    },
+    "teilstring_kern": {
+     "eindeutig": 976
+    },
+    "wortmenge": {
+     "eindeutig": 976
+    }
+   }
+  },
+  "diktat": {
+   "faelle": 3000,
+   "soll_codes": 3867,
+   "code_steht_im_fall": 1932,
+   "nur_text": 1935,
+   "weder_code_noch_text": 0,
+   "bezeichnung_zeichengleich_im_freitext": 3867,
+   "bezeichnung_nicht_zeichengleich": 0,
+   "suche_je_nur_text_code": {
+    "teilstring_ganz@freitext": {
+     "eindeutig": 1935
+    },
+    "teilstring_ganz@diagnoseabschnitt": {
+     "eindeutig": 1935
+    },
+    "teilstring_kern@freitext": {
+     "eindeutig": 1935
+    },
+    "teilstring_kern@diagnoseabschnitt": {
+     "eindeutig": 1935
+    },
+    "wortmenge@freitext": {
+     "eindeutig": 1935
+    },
+    "wortmenge@diagnoseabschnitt": {
+     "eindeutig": 1935
+    }
+   },
+   "suche_je_fall": {
+    "teilstring_ganz@freitext": {
+     "genau_soll": 3000
+    },
+    "teilstring_ganz@diagnoseabschnitt": {
+     "genau_soll": 3000
+    },
+    "teilstring_kern@freitext": {
+     "genau_soll": 3000
+    },
+    "teilstring_kern@diagnoseabschnitt": {
+     "genau_soll": 3000
+    },
+    "wortmenge@freitext": {
+     "genau_soll": 3000
+    },
+    "wortmenge@diagnoseabschnitt": {
+     "genau_soll": 3000
+    }
+   }
+  },
+  "abrechnung": {
+   "faelle": 5000,
+   "soll_felder_mit_icd": 0,
+   "diagnosen_im_payload": 9361,
+   "diagnose_code_nicht_im_freitext": 0,
+   "nennungen_mit_bezeichnung_im_freitext": 9361,
+   "davon_zeichengleich_icd_json": 0,
+   "davon_ohne_vorsatz_beispiel": 9361,
+   "faelle_wortmenge_trifft_fremden_code": 0
+  }
+ }
+}

@@ -1,0 +1,36 @@
+{
+ "termin_alt": {
+  "faelle": 5000,
+  "ungleich_nach_maskieren_des_vornamens": 0,
+  "beispiele": [],
+  "freitext_zeichengleich_ohne_maske": 0,
+  "alte_vornamen": [
+   "Alma",
+   "Jorinde",
+   "Mira",
+   "Selma",
+   "Tilda",
+   "Wanda",
+   "Bero",
+   "Enno",
+   "Falk",
+   "Jaro",
+   "Lenz",
+   "Tjark"
+  ],
+  "neue_vornamen": [
+   "Mustrid",
+   "Beispia",
+   "Testine",
+   "Synthara",
+   "Fiktoria",
+   "Probela",
+   "Mustolf",
+   "Beispio",
+   "Testian",
+   "Synthor",
+   "Fiktus",
+   "Probert"
+  ]
+ }
+}

@@ -1,0 +1,11 @@
+Ausgangsstand: grün (208 passed, 1 skipped in 41.20s )
+N10 Fenster 92 Tage (Leistung im Folgequartal möglich): NICHT BEMERKT (208 passed, 1 skipped in 41.11s )
+N11 soll.quartal weicht vom payload ab: BEMERKT (1 failed, 27 passed in 0.52s FAILED tests/fallstrom/test_gen_abrechnung.py::test_gold_ist_lesbar_und_vollstaendig)
+N12 soll.pii fehlt bei Abrechnung: BEMERKT (1 failed, 27 passed in 0.53s FAILED tests/fallstrom/test_gen_abrechnung.py::test_gold_ist_lesbar_und_vollstaendig)
+N13 Pseudonym wieder gewürfelt: BEMERKT (1 failed, 88 passed in 15.74s FAILED tests/fallstrom/test_gen_ueberweisung_diktat.py::test_payload_folgt_den_synthetischen_mustern)
+N14 Ausgabemodell von B11 nimmt Zusatzfelder an: BEMERKT (1 failed, 96 passed in 17.59s FAILED tests/fallstrom/test_gen_ueberweisung_diktat.py::test_ausgabemodell_lehnt_zusatzfelder_ab)
+N15 Fachname als Literal statt aus der Wissensbasis: BEMERKT (1 failed, 89 passed in 15.90s FAILED tests/fallstrom/test_gen_ueberweisung_diktat.py::test_ueberweisung_soll_stimmt_mit_payload_ueberein)
+N16 gebräuchlicher Vorname: BEMERKT (1 failed, 69 passed in 13.24s FAILED tests/fallstrom/test_gen_termin.py::test_vornamen_sind_kunstwoerter - ...)
+N17 Rückstau-Pause meldet nichts im Status: BEMERKT (1 failed, 114 passed in 18.01s FAILED tests/fallstrom/test_takt.py::test_backpressure_schwelle_knapp_darunter_und_genau_erreicht[3-0])
+N18 abgerissene Zeile: Prüfung am falschen Byte: BEMERKT (1 failed, 61 passed in 12.29s FAILED tests/fallstrom/test_gen_termin.py::test_gold_zeile_je_fall_mit_pflichtfeldern)
+Summe: 8 von 9 Mutationen bemerkt

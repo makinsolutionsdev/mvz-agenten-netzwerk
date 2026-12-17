@@ -1,0 +1,11 @@
+Ausgangsstand: grün (208 passed, 1 skipped in 41.10s )
+N1 Dateisperre entfernt: BEMERKT (1 failed, 123 passed in 18.41s FAILED tests/fallstrom/test_takt.py::test_gleichzeitiges_anhaengen_an_gold_ergibt_nur_vollstaendige_zeilen)
+N2 kein Zeilenende vor abgerissener Zeile: NICHT BEMERKT (208 passed, 1 skipped in 40.91s )
+N3 Engine-Rückstau zählt nicht: BEMERKT (1 failed, 128 passed in 19.00s FAILED tests/fallstrom/test_takt.py::test_rueckstau_ungelesener_ereignisse_der_engine_pausiert_die_einspeisung)
+N4 Überspringen abgeschaltet: NICHT BEMERKT (208 passed, 1 skipped in 40.74s )
+N5 Überspringen prüft die eigene statt der nächsten Nummer (Lücke nach Absturzfall): BEMERKT (1 failed, 121 passed in 19.01s FAILED tests/fallstrom/test_takt.py::test_absturz_zwischen_fallanlage_und_zaehler_ergibt_genau_einen_fall)
+N6 nach dem Überspringen wird nicht weitergezählt: NICHT BEMERKT (208 passed, 1 skipped in 41.22s )
+N7 Quartal der Uhr statt Vorquartal: BEMERKT (1 failed, 27 passed in 0.52s FAILED tests/fallstrom/test_gen_abrechnung.py::test_gold_ist_lesbar_und_vollstaendig)
+N8 Fenster = wirkliche Quartalslänge (Fall n hängt wieder am Quartal): BEMERKT (1 failed, 31 passed in 4.72s FAILED tests/fallstrom/test_gen_abrechnung.py::test_600_faelle_felder_quartal_und_synthetik)
+N9 Vorquartal von Q1 bleibt im selben Jahr: BEMERKT (1 failed, 31 passed in 4.68s FAILED tests/fallstrom/test_gen_abrechnung.py::test_600_faelle_felder_quartal_und_synthetik)
+Summe: 6 von 9 Mutationen bemerkt

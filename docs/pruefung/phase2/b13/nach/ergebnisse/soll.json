@@ -1,0 +1,46 @@
+{
+ "soll": {
+  "termin": {
+   "faelle": 5000,
+   "abweichungen": {},
+   "beispiele": [],
+   "marker": {
+    "dringend": 756,
+    "falscher_standort": 1013,
+    "ohne_besonderheit": 3386
+   }
+  },
+  "ueberweisung": {
+   "faelle": 3000,
+   "abweichungen": {}
+  },
+  "diktat": {
+   "faelle": 3000,
+   "abweichungen": {}
+  },
+  "ueb_beispiele": [],
+  "ueb_pseudonyme_doppelt": 0,
+  "abrechnung": {
+   "faelle": 5000,
+   "abweichungen": {},
+   "beispiele": [],
+   "verteilung": {
+    "doppelabrechnung": 452,
+    "1_fehler": 1625,
+    "fehlerfrei": 3049,
+    "geschlecht": 284,
+    "unbekannte_ziffer": 457,
+    "ausschluss": 443,
+    "2_fehler": 326,
+    "diagnose_fehlt": 419,
+    "alter": 222
+   },
+   "alter_aus_eingangsjahr": {
+    "faelle_eingangsjahr_ungleich_quartalsjahr": 5000,
+    "faelle_anderes_ergebnis_mit_eingangsalter": 9
+   },
+   "quartal": "2025-Q4",
+   "eingang": "2026-01-01T08:00:00+00:00"
+  }
+ }
+}

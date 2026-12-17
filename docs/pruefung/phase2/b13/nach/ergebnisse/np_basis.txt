@@ -1,0 +1,101 @@
+ Container agent-a7dd29ca7123ab197-test-run-95c972c89175 Creating 
+ Container agent-a7dd29ca7123ab197-test-run-95c972c89175 Created 
+NP13 {"abgerissen": 0, "abrisse_je": 0, "ganze": 360, "leerzeilen": 0, "lesbar": 360, "prozesse": 3, "test": "gold_prozesse", "unlesbar": 0}
+.NP13 {"abgerissen": 0, "abrisse_je": 0, "ganze": 720, "leerzeilen": 0, "lesbar": 720, "prozesse": 6, "test": "gold_prozesse", "unlesbar": 0}
+.NP13 {"abgerissen": 102, "abrisse_je": 7, "ganze": 720, "leerzeilen": 0, "lesbar": 720, "prozesse": 6, "test": "gold_prozesse", "unlesbar": 102}
+.NP13 {"abgerissen": 320, "abrisse_je": 3, "ganze": 960, "leerzeilen": 0, "lesbar": 960, "prozesse": 8, "test": "gold_prozesse", "unlesbar": 320}
+.......FNP13 {"case_id": "PRB-000001", "fall_angelegt": true, "fehler": null, "geschrieben": 60, "gold_lesbar": false, "test": "gold_kurzer_schreibvorgang", "zaehler": "1"}
+F...NP13 {"erster_aufruf": "PRB-000001", "gebaut": [], "test": "zaehlerverlust_ein_fall"}
+......NP13 {"bauaufrufe": 70, "faelle": 45, "gold_zeilen": 70, "test": "zwei_laeufe"}
+.NP13 {"naechster": "PRB-020001", "sekunden": 0.091, "test": "ueberspringen_dauer", "vorhandene": 20000}
+.NP13 {"faelle_bis_pause": 50, "max_backlog": 50, "schwelle": 50, "status": "Backpressure: Einspeisung pausiert", "test": "engine_tot"}
+NP13 {"neue_faelle_in_60s": 20, "soll": 20, "test": "engine_wieder_da"}
+..NP13 {"faelle": 0, "max_backlog": 60, "status": "Backpressure: Einspeisung pausiert", "test": "ohne_engine_gruppe"}
+.NP13 {"ist": 12, "rate": 10800, "sekunden": 14.0, "soll": 12.0, "status": "", "test": "takt_echte_schleife"}
+.NP13 {"ist": 24, "rate": 21600, "sekunden": 14.0, "soll": 24.0, "status": "", "test": "takt_echte_schleife"}
+.NP13 {"ist": 24, "rate": 43200, "sekunden": 14.0, "soll": 48.0, "status": "", "test": "takt_echte_schleife"}
+.NP13 {"ereignisse": [], "errors": 7, "faelle": 0, "test": "dauerfehler", "tick_fehler": 7, "versuche": 7}
+.NP13 {"bauaufrufe": 60, "faelle": 30, "gold_zeilen": 60, "test": "zwei_laeufe_gold"}
+....NP13 {"funde": ["termin: 'allgemeinmedizin'"], "test": "literale_gleich_namen_der_wissensbasis"}
+....
+=================================== FAILURES ===================================
+___________________ test_gold_abriss_mitten_in_einem_umlaut ____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_gold_abriss_mitten_in_ein0')
+
+    def test_gold_abriss_mitten_in_einem_umlaut(tmp_path):
+        """Gold wird mit `ensure_ascii=False` geschrieben; Soll-Texte enthalten Umlaute (zwei Bytes). Reißt die
+        Zeile zwischen diesen zwei Bytes ab, muss `read_gold` die übrigen Zeilen trotzdem liefern."""
+        pfad = str(tmp_path / "gold.jsonl")
+        append_gold(pfad, {"case_id": "TRM-000001", "soll": {"v": 1}})
+        with open(pfad, "ab") as datei:
+            datei.write('{"case_id": "TRM-000002", "soll": {"text": "Prüfgr'.encode()[:-4])  # endet auf 0xC3
+        append_gold(pfad, {"case_id": "TRM-000002", "soll": {"v": 2}})
+        append_gold(pfad, {"case_id": "TRM-000003", "soll": {"v": 3}})
+        try:
+>           gold = read_gold(pfad)
+                   ^^^^^^^^^^^^^^^
+
+tests/_np13/test_np_basis.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agents/fallstrom/basis.py:83: in read_gold
+    for raw in handle:
+               ^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <encodings.utf_8.IncrementalDecoder object at 0xe9c153eb90a0>
+input = b'{"case_id": "TRM-000001", "soll": {"v": 1}}\n{"case_id": "TRM-000002", "soll": {"text": "Pr\xc3\n{"case_id": "TRM-000002", "soll": {"v": 2}}\n{"case_id": "TRM-000003", "soll": {"v": 3}}\n'
+final = False
+
+>   ???
+E   UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 90: invalid continuation byte
+
+<frozen codecs>:322: UnicodeDecodeError
+
+During handling of the above exception, another exception occurred:
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_gold_abriss_mitten_in_ein0')
+
+    def test_gold_abriss_mitten_in_einem_umlaut(tmp_path):
+        """Gold wird mit `ensure_ascii=False` geschrieben; Soll-Texte enthalten Umlaute (zwei Bytes). Reißt die
+        Zeile zwischen diesen zwei Bytes ab, muss `read_gold` die übrigen Zeilen trotzdem liefern."""
+        pfad = str(tmp_path / "gold.jsonl")
+        append_gold(pfad, {"case_id": "TRM-000001", "soll": {"v": 1}})
+        with open(pfad, "ab") as datei:
+            datei.write('{"case_id": "TRM-000002", "soll": {"text": "Prüfgr'.encode()[:-4])  # endet auf 0xC3
+        append_gold(pfad, {"case_id": "TRM-000002", "soll": {"v": 2}})
+        append_gold(pfad, {"case_id": "TRM-000003", "soll": {"v": 3}})
+        try:
+            gold = read_gold(pfad)
+        except UnicodeDecodeError as exc:
+>           pytest.fail(f"read_gold bricht ganz ab: {exc}")
+E           Failed: read_gold bricht ganz ab: 'utf-8' codec can't decode byte 0xc3 in position 90: invalid continuation byte
+
+tests/_np13/test_np_basis.py:206: Failed
+________ test_gold_kurzer_schreibvorgang_legt_keinen_fall_ohne_gold_an _________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_gold_kurzer_schreibvorgan0')
+
+    def test_gold_kurzer_schreibvorgang_legt_keinen_fall_ohne_gold_an(tmp_path):
+        """Platte fast voll: `os.write` schreibt nur einen Teil und meldet das über den Rückgabewert, nicht
+        über eine Ausnahme. Dann darf kein Fall entstehen, dessen Gold-Zeile unlesbar ist."""
+        skript = tmp_path / "kurz.py"
+        skript.write_text(_KURZ, encoding="utf-8")
+        lauf = subprocess.run(  # noqa: S603
+            [sys.executable, str(skript), str(tmp_path)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert lauf.returncode == 0, lauf.stderr[-800:]
+        ergebnis = json.loads(lauf.stdout.strip().splitlines()[-1])
+        melde(test="gold_kurzer_schreibvorgang", **ergebnis)
+>       assert not (ergebnis["fall_angelegt"] and not ergebnis["gold_lesbar"]), (
+            f"Fall angelegt, Gold-Zeile abgerissen ({ergebnis['geschrieben']} Bytes geschrieben), kein Fehler: {ergebnis}"
+        )
+E       AssertionError: Fall angelegt, Gold-Zeile abgerissen (60 Bytes geschrieben), kein Fehler: {'fehler': None, 'case_id': 'PRB-000001', 'fall_angelegt': True, 'gold_lesbar': False, 'geschrieben': 60, 'zaehler': '1'}
+E       assert not (True and not False)
+
+tests/_np13/test_np_basis.py:265: AssertionError
+=========================== short test summary info ============================
+FAILED tests/_np13/test_np_basis.py::test_gold_abriss_mitten_in_einem_umlaut
+FAILED tests/_np13/test_np_basis.py::test_gold_kurzer_schreibvorgang_legt_keinen_fall_ohne_gold_an
+2 failed, 36 passed in 49.47s
+
