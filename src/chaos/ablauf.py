@@ -24,6 +24,7 @@ from typing import Any
 
 from src.chaos.pruefungen import (
     Pruefung,
+    einspeisepause_bis,
     pruefe_agenten,
     pruefe_dubletten,
     pruefe_fortschritt,
@@ -31,7 +32,7 @@ from src.chaos.pruefungen import (
     zustandsmarken,
 )
 from src.core import messages as m
-from src.core.agent import hb_key
+from src.core.agent import INTAKE_PAUSE_MAX_S, hb_key
 from src.core.bus import EVENTS, agent_stream, group_name
 from src.core.registry import GROUPS
 from src.core.runner import control_key, proc_key
@@ -126,6 +127,7 @@ class Lauf:
     faelle: dict[str, Any] = field(default_factory=dict)
     beruhigung: dict[str, Any] = field(default_factory=dict)
     sabotage: dict[str, Any] | None = None
+    einspeisepause: dict[str, Any] = field(default_factory=dict)
 
     @property
     def bestanden(self) -> bool:
@@ -274,6 +276,10 @@ async def fuehre_aus(
     crash: dict[str, Any] | None = None
     ende_429 = 0.0
     normal = {"max_alter_s": 0.0}  # Höchstalter des Prozess-Lebenszeichens der nicht gestörten Gruppen
+    pausen: dict[str, Any] = {
+        "ende_max": None,
+        "gesehen": [],
+    }  # Einspeisepause des Orchestrators (nur gelesen)
 
     while offen or time.time() - t0 < plan.dauer_s or time.time() < ende_429:
         now = time.time()
@@ -332,6 +338,7 @@ async def fuehre_aus(
                 log(f"[{rel:6.1f} s] 429 für {plan.rate_429[1]:.0f} s")
         offen = bleibt
         await _beobachte(redis, lauf, kills, crash, proc_luecke_s, normal)
+        await _beobachte_pause(redis, lauf, pausen)
         beobachtet_crash = crash is not None and crash["zurueck_nach_s"] is None
         await asyncio.sleep(min(takt, CRASH_TAKT_S) if beobachtet_crash else takt)
 
@@ -351,13 +358,21 @@ async def fuehre_aus(
     while True:
         await asyncio.sleep(intervall)
         await _beobachte(redis, lauf, kills, crash, proc_luecke_s, normal)
+        await _beobachte_pause(redis, lauf, pausen)
+        # Wirkt eine Einspeisepause über das Ende der Störungen hinaus, entstehen bis zu ihrem Ende keine
+        # Fälle. Die Frist für „neuer Fall regulär beendet“ beginnt dann erst am Ende der Pause und wächst
+        # dadurch um höchstens INTAKE_PAUSE_MAX_S. Die Pause selbst wird nie verändert.
+        pause_ende = pausen["ende_max"] if pausen["ende_max"] and pausen["ende_max"] > t_ende else None
+        verlaengerung = min(pause_ende - t_ende, INTAKE_PAUSE_MAX_S) if pause_ende else 0.0
         p1 = await pruefe_agenten(store, redis, registry, stale)
         p2 = await pruefe_verlust(store, redis, registry, frueher=frueher_verlust, schonfrist_s=schonfrist_s)
-        p4 = await pruefe_fortschritt(store, redis, registry, vorher, t_ende, frueher=frueher_stehend)
+        p4 = await pruefe_fortschritt(
+            store, redis, registry, vorher, t_ende, frueher=frueher_stehend, pause_ende=pause_ende
+        )
         frueher_verlust, frueher_stehend = p2.merkmale, set(p4.merkmale)
         runden += 1
         fertig = p1.bestanden and p2.bestanden and p4.bestanden
-        if runden >= 2 and (fertig or time.time() - t_ende >= settle_max_s):
+        if runden >= 2 and (fertig or time.time() - t_ende >= settle_max_s + verlaengerung):
             break
     p3 = await pruefe_dubletten(store, redis)
     lauf.ende = time.time()
@@ -368,6 +383,7 @@ async def fuehre_aus(
         "beobachtungen": runden,
         "abstand_s": intervall,
         "vorzeitig_beendet": fertig,
+        "verlaengert_um_s_wegen_einspeisepause": round(verlaengerung, 1),
     }
     for kill in kills:
         nach = kill["neustart_nach_s"]
@@ -407,6 +423,7 @@ async def fuehre_aus(
     )
     lauf.betrieb["hoechstalter_proc_lebenszeichen_ungestoerter_gruppen_s"] = _rund(normal["max_alter_s"])
     lauf.faelle = _fallzahlen(store, t0, t_ende, lauf.ende, basis)
+    lauf.einspeisepause = _pausenbericht(store, pausen, t0, t_ende)
     return lauf
 
 
@@ -440,6 +457,56 @@ async def _beobachte(
             crash["aus"] = True
         elif crash["aus"]:
             crash["zurueck_nach_s"] = now - crash["ts"]
+
+
+async def _beobachte_pause(redis, lauf: Lauf, pausen: dict[str, Any]) -> None:
+    """Liest die Einspeisepause des Orchestrators; jedes neue Ende kommt in die Zeitleiste."""
+    now = time.time()
+    bis = await einspeisepause_bis(redis, now)
+    if bis is None or (pausen["ende_max"] is not None and abs(bis - pausen["ende_max"]) < 0.5):
+        return
+    pausen["gesehen"].append({"gesehen": _iso(now), "bis": _iso(bis), "bis_ts": round(bis, 1)})
+    pausen["ende_max"] = max(bis, pausen["ende_max"] or 0.0)
+    lauf.eintrag(
+        "einspeisepause", "Generatoren", f"vom Orchestrator angeordnet, wirkt bis {_iso(bis)[11:19]}", now
+    )
+
+
+def _pausenbericht(store, pausen: dict[str, Any], t0: float, t_ende: float) -> dict[str, Any]:
+    """Einspeisepausen im Lauf: was der Test gesehen hat und die Entscheidungen des Orchestrators dazu."""
+    rows = store.query(
+        "SELECT ts_real, trigger, runbook, decision, actions, human_informed FROM orchestrator_decisions"
+        " WHERE ts_real>=? ORDER BY id",
+        (t0,),
+    )
+    entscheidungen = []
+    for r in rows:
+        if r["decision"] != "einspeisung_pausieren":
+            continue
+        sekunden = next(
+            (a.get("sekunden") for a in (_json(r["actions"]) or []) if a.get("art") == "einspeisung_pause"),
+            None,
+        )
+        entscheidungen.append(
+            {
+                "zeit": _iso(r["ts_real"]),
+                "t": round(r["ts_real"] - t0, 1),
+                "ausloeser": r["trigger"],
+                "runbook": r["runbook"],
+                "massnahme": r["decision"],
+                "sekunden": sekunden,
+                "bis": _iso(r["ts_real"] + float(sekunden)) if sekunden is not None else None,
+                "mensch_informiert": bool(r["human_informed"]),
+            }
+        )
+    ende = pausen["ende_max"]
+    return {
+        "entscheidungen_des_orchestrators_im_lauf": len(rows),
+        "pausen_entscheidungen": entscheidungen,
+        "gesehen": pausen["gesehen"],
+        "letztes_ende": _iso(ende) if ende else None,
+        "wirkte_ueber_ende_der_stoerungen": bool(ende and ende > t_ende),
+    }
 
 
 async def _watchdog_neustarts(redis) -> int:

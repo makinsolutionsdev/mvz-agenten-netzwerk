@@ -8,13 +8,14 @@ import json
 import time
 
 from src.chaos.pruefungen import (
+    einspeisepause_bis,
     pruefe_agenten,
     pruefe_dubletten,
     pruefe_fortschritt,
     pruefe_verlust,
     zustandsmarken,
 )
-from src.core.agent import hb_key
+from src.core.agent import INTAKE_PAUSE_KEY, INTAKE_PAUSE_MAX_S, hb_key
 from src.core.messages import Task
 
 INTAKE = "intake-klassifizierer"
@@ -328,6 +329,56 @@ async def test_pruefung_4_zweite_beobachtung_zaehlt_nur_wer_in_beiden_steht(ctx)
     assert erste.zahlen["stehend"] == 2
     zweite = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, frueher={"S1"})
     assert not zweite.bestanden and zweite.zahlen["stehend_beobachtet"] == 2 and zweite.zahlen["stehend"] == 1
+
+
+# -- 4 mit Einspeisepause des Orchestrators ----------------------------------------------------
+def _neu(ctx, case_id: str, created_real: float, status: str = "abgeschlossen") -> None:
+    fall(ctx, case_id, status=status)
+    ctx.store.db.execute("UPDATE cases SET created_real=? WHERE case_id=?", (created_real, case_id))
+
+
+async def test_pruefung_4_bei_pause_zaehlt_nur_ein_fall_nach_ende_der_pause(ctx):
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time()
+    pause_ende = t_ende + 30.0
+    _neu(ctx, "VOR-PAUSE", t_ende + 1.0)  # zwischen Störungsende und Pausenende angelegt und beendet
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    assert not p.bestanden and p.zahlen["davon_regulaer_beendet"] == 1
+    assert p.zahlen["neue_faelle_nach_ende_der_pause"] == 0
+    assert p.befunde == [
+        "Nach dem Ende der Einspeisepause des Orchestrators wurde kein neu angelegter Fall regulär beendet"
+    ]
+    _neu(ctx, "NACH-PAUSE-OFFEN", pause_ende + 1.0, status="laeuft")  # nach der Pause, aber nicht fertig
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    assert not p.bestanden and p.zahlen["neue_faelle_nach_ende_der_pause"] == 1
+    assert p.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 0
+    _neu(ctx, "NACH-PAUSE-FERTIG", pause_ende + 2.0)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=pause_ende)
+    assert p.bestanden and p.befunde == []
+    assert p.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 1
+    assert p.zahlen["einspeisepause_bis"] == round(pause_ende, 1)
+
+
+async def test_pruefung_4_pause_vor_dem_ende_der_stoerungen_aendert_nichts(ctx):
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time()
+    _neu(ctx, "NEU", t_ende + 1.0)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, pause_ende=t_ende - 5)
+    assert p.bestanden and "einspeisepause_bis" not in p.zahlen
+
+
+async def test_einspeisepause_bis_liest_wie_der_kern(ctx):
+    now = time.time()
+    assert await einspeisepause_bis(ctx.redis, now) is None
+    await ctx.redis.set(INTAKE_PAUSE_KEY, now + 60)
+    assert await einspeisepause_bis(ctx.redis, now) == now + 60
+    await ctx.redis.set(INTAKE_PAUSE_KEY, now - 1)  # abgelaufen
+    assert await einspeisepause_bis(ctx.redis, now) is None
+    await ctx.redis.set(INTAKE_PAUSE_KEY, now + INTAKE_PAUSE_MAX_S + 10)  # wirkt laut Kern nicht
+    assert await einspeisepause_bis(ctx.redis, now) is None
+    await ctx.redis.set(INTAKE_PAUSE_KEY, "kaputt")
+    assert await einspeisepause_bis(ctx.redis, now) is None
+    assert await ctx.redis.get(INTAKE_PAUSE_KEY) == "kaputt"  # gelesen, nicht verändert
 
 
 # -- Die Prüfungen lesen nur ---------------------------------------------------------------------

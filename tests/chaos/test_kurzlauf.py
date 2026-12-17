@@ -15,18 +15,24 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import re
+import shutil
+import time
 
 import pytest
 
+from src.agents.betrieb.orchestrator_runbooks import RUNBOOK_DIR
 from src.chaos import bericht
 from src.chaos.__main__ import parameter_aus_umgebung
 from src.chaos.ablauf import ANZAHL_KILLS, CHAOS_429_KEY, Stoerer, fuehre_aus, plane
 from src.chaos.vorbedingung import mock_urteil, warte_auf_netz
+from src.core.agent import INTAKE_PAUSE_KEY
 from src.core.registry import GROUPS
 from src.core.runner import Supervisor
 
 DAUER_S = 6.0
 SETTLE_S = 20.0
+PAUSE_TEST_S = 4  # Einspeisepause des Orchestrators im Kurzlauf (im Betrieb 30 bis 300 s je Runbook)
 
 
 @pytest.fixture
@@ -34,6 +40,22 @@ def settings(settings):
     # Generatoren speisen ein (zusammen 1,5 Fälle je Sekunde), damit während und nach den Störungen
     # Fälle laufen. Die Zeit läuft wie im Test üblich 1:1; Überweisungen warten deshalb auf den Befund.
     return dataclasses.replace(settings, cases_per_hour=5400.0)
+
+
+@pytest.fixture
+def ctx(ctx, tmp_path):
+    """Der echte Orchestrator läuft mit, mit einer Kopie der Runbooks, in der jede Einspeisepause
+    PAUSE_TEST_S dauert (Standard und Obergrenze). Sonst wartete jeder Kurzlauf 60 s auf das Ende der
+    Pause aus `api-stoerung`. Die Pause wirkt weiter und wird vom Chaos-Test genauso behandelt."""
+    kopie = tmp_path / "runbooks"
+    shutil.copytree(RUNBOOK_DIR, kopie)
+    for datei in kopie.glob("*.md"):
+        text = re.sub(
+            r"(pause_sekunden(?:_max)?): \d+", rf"\1: {PAUSE_TEST_S}", datei.read_text(encoding="utf-8")
+        )
+        datei.write_text(text, encoding="utf-8")
+    ctx.extras["runbook_dir"] = str(kopie)
+    return ctx
 
 
 class NetzStoerer(Stoerer):
@@ -131,6 +153,12 @@ async def test_kurzlauf_besteht_und_schreibt_den_bericht(net, ctx, tmp_path):
     assert p1.zahlen["frisch_und_laufend"] == 40
     assert p2.zahlen["verloren"] == 0 and p4.zahlen["davon_regulaer_beendet"] > 0
     assert p3.zahlen["doppelte_schritt_ergebnisse"] == 0
+    pause = lauf.einspeisepause
+    if pause["wirkte_ueber_ende_der_stoerungen"]:
+        # Dann zählt nur ein Fall, der nach dem Ende der Pause angelegt und beendet wurde.
+        assert p4.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] > 0
+    for e in pause["pausen_entscheidungen"]:
+        assert e["massnahme"] == "einspeisung_pausieren" and e["sekunden"] == PAUSE_TEST_S
 
     parameter = {
         "chaos_minutes": DAUER_S / 60,
@@ -144,7 +172,8 @@ async def test_kurzlauf_besteht_und_schreibt_den_bericht(net, ctx, tmp_path):
     assert daten["bestanden"] is True and daten["rueckgabewert"] == 0
     assert daten["parameter"]["chaos_seed"] == 20261217 and len(daten["pruefungen"]) == 4
     text = md.read_text(encoding="utf-8")
-    for teil in ("CHAOS_SEED=20261217", "## Zeitleiste", "## Grenzen", "Gesamturteil: bestanden", "B01-3"):
+    teile = ("CHAOS_SEED=20261217", "## Zeitleiste", "## Grenzen", "Gesamturteil: bestanden", "B01-3")
+    for teil in (*teile, "## Einspeisepause des Orchestrators"):
         assert teil in text
 
 
@@ -188,3 +217,41 @@ async def test_429_schluessel_wird_gesetzt_und_laeuft_ab(ctx):
     await asyncio.sleep(0.6)
     assert not await ctx.limits.chaos_429_active()
     assert await ctx.redis.get(CHAOS_429_KEY) is not None  # Schlüssel bleibt, wirkt aber nicht mehr
+
+
+class PausenStoerer(NetzStoerer):
+    """Stellt eine Einspeisepause her, die sicher über das Ende der Störungen hinaus wirkt (so wie sie der
+    Orchestrator nach dem 429 anordnet). Nur dieser Test setzt den Schlüssel selbst; der Chaos-Test liest ihn nur."""
+
+    def __init__(self, net, bis: float) -> None:
+        super().__init__(net)
+        self.bis = bis
+
+    async def rate_429(self, dauer_s: float) -> None:
+        await super().rate_429(dauer_s)
+        await self.redis.set(INTAKE_PAUSE_KEY, self.bis, ex=700)
+
+
+async def test_kurzlauf_wartet_eine_einspeisepause_ab_und_verlangt_danach_einen_fertigen_fall(net, ctx):
+    await _bereit(net, ctx)
+    plan = plane(20261217, DAUER_S, ctx.registry)
+    bis = time.time() + DAUER_S + 5.0  # endet 5 s nach dem geplanten Ende der Störungen
+    lauf = await fuehre_aus(
+        ctx,
+        plan,
+        stoerer=PausenStoerer(net, bis),
+        settle_max_s=SETTLE_S,
+        proc_luecke_s=0.3,
+        log=lambda *_: None,
+    )
+    urteile = {p.nr: (p.bestanden, p.befunde[:3]) for p in lauf.pruefungen}
+    assert lauf.bestanden, urteile
+    assert lauf.einspeisepause["wirkte_ueber_ende_der_stoerungen"]
+    p4 = lauf.pruefungen[3]
+    ende = p4.zahlen["einspeisepause_bis"]
+    assert ende >= bis - 0.1 and p4.zahlen["davon_regulaer_beendet_nach_ende_der_pause"] > 0
+    assert lauf.ende > ende  # die Beruhigung lief über das Ende der Pause hinaus
+    assert 0 < lauf.beruhigung["verlaengert_um_s_wegen_einspeisepause"] <= 600
+    # Die Pause wurde nicht verändert: Der Schlüssel trägt (mindestens) das gesetzte Ende.
+    assert float(await ctx.redis.get(INTAKE_PAUSE_KEY)) >= bis
+    assert "einspeisepause" in [e["art"] for e in lauf.zeitleiste]

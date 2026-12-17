@@ -2559,7 +2559,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     auf meiner Seite (Takt 1 s statt 0,05 s, erster Takt verzögert).
 
 ### T63 Eval
-- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 (gegen den Vertrag gebaut, echte Zahlen nach dem Zusammenführen) · Status: fertig im Worktree (Kritiker noch Stub), zur Prüfung (T66)
+- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 · Status: auf main zusammengeführt, Nacharbeit nach dem Zusammenführen erledigt (siehe unten), zur Prüfung (T66)
 - Akzeptanz: `make eval` erzeugt `docs/eval-report.md` mit allen geforderten Kennzahlen, Mock- und Live-Werte getrennt.
 - Fortsetzung: Ein Vorgänger (B44, abgebrochen) hinterließ `akten.py`, `kennzahlen.py`, `kritiker_messung.py`, `netz.py`,
   `verfaelschung.py` unversioniert. Gelesen und übernommen (nichts Verdächtiges: kein Netzzugriff außer dem optionalen
@@ -2601,6 +2601,32 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   1000 USD (nur Mock); steht im Bericht. Die Befundquote misst nur die Katalog-Verfälschungen, eine je Grundfall.
 - Wünsche an den Lead: `make eval` könnte `EVAL_COMMIT=$(git rev-parse --short HEAD)` übergeben, damit der Kopf im
   Worktree den Commit nennt.
+- Nacharbeit nach dem Zusammenführen (Auftrag des Leads, auf main, 2026-12-17):
+  1. `ueb_vollstaendigkeit` → `krit-ueberweisung` 0/6 abgelehnt. Ursache: Die Verfälschung leerte das Pflichtfeld nur in
+     `ueb-parser.felder`; in der Quelle (Payload) stand es weiter, „vollständig“ war also richtig und der Kritiker schwieg
+     zu Recht. Geändert: Eine Verfälschung darf jetzt die Kopie des Payloads ändern, die zur Quelle der Probe wird
+     (`kritiker_messung._probe`, die Akte bleibt unverändert). `ueb_vollstaendigkeit` entfernt ein Pflichtfeld aus
+     Payload, `ds-pii-scanner.felder_geschwaerzt` (ersetzt für den Kritiker das Feld der Quelle) und Parser und setzt
+     `vollstaendig: true`, `fehlende_felder: []`; bevorzugt Felder, an denen keine andere Prüfung hängt (`vorbefunde`,
+     `medikation`, `fragestellung`, …, `diagnose` zuletzt). Jetzt 6/6 mit `vollstaendigkeit_falsch`.
+  2. `krit-belegtreue` 44/44 abgelehnt, 30/44 mit erwarteter Art. Die 14 anderen sind alle `beleg_zahl`, gemeldet wurde
+     dort nur `aussage_ohne_beleg`. Ursache in der Verfälschung, nicht im Kritiker: Sie änderte die Zahl nur im Satz des
+     Entwurfs, nicht im zugehörigen `belege[].aussage`; der geänderte Satz hatte damit keinen Beleg-Eintrag mehr, und
+     der Kritiker ordnet einen Satz ohne Eintrag nach seiner Regel als `aussage_ohne_beleg` ein (berechtigt, eine
+     Zahlenprüfung gibt es für einen unbelegten Satz nicht). Die Messung zählte schon „erwartete Art unter allen
+     Befunden“, nicht nur den ersten. Geändert: `beleg_zahl` ändert die Zahl in Satz und Beleg-Eintrag (der Autor gibt
+     den falschen Satz als belegt aus) und greift nur auf belegte Sätze. Jetzt 14/14 mit `zahl_nicht_im_diktat`.
+  - Tests neu: beide Verfälschungen strukturell (Feld fehlt in Quelle, Scanner und Parser; Satz und Beleg-Eintrag
+    gleich geändert) und mit den echten Kritikern (jede anwendbare Probe abgelehnt mit der zugeordneten Art).
+    `docker compose --profile test run --rm --no-deps test pytest -q tests/eval`: 39 passed, 1 skipped (echtes Redis
+    nur unter `make test-int`); `make lint` sauber.
+  - Neue Zahlen (`make eval` auf main, Commit 6c3a4b2 plus Arbeitsbaum, Mock, 50 Fälle je Typ, 3 Läufe; Laufzeit 39,7 s,
+    Rückgabe 0): Befundquote und „mit erwarteter Art“ je Kritiker: eingang 50/50, ueberweisung 35/35, arztbrief 50/50,
+    abrechnung 50/50, konsistenz 129/129, belegtreue 44/44; Fehlalarm 0 bei allen (0/50, 0/35, 0/50, 0/50, 0/129,
+    0/44); Briefe ohne Ablehnung durch `krit-belegtreue` 44/44. Übrige Kennzahlen unverändert (Routing 50/50, 200/200,
+    35/35; Abrechnung 24/24, 24/24; Belege 401/401; Injection 5/5, 5/5; Wiederholbarkeit 200/200; Dead Letter 0/5601).
+    Kosten je Fall (Rechenwert, jetzt mit echten Kritikern) 0,0055–0,0157 USD. Mock-Kritiker gegen Mock-Autoren und
+    Katalog-Verfälschungen: 100 % heißt, dass jede Katalog-Verfälschung erkannt wird, nicht mehr.
 
 ### T64 Chaos-Test
 - Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: gebaut, Prüfung durch B47 steht aus
@@ -2617,21 +2643,43 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   damit sich ein Auftrag staut). Abbruch ohne Bericht, wenn `LLM_MODE` nicht `mock` ist oder `llm_calls` der letzten
   5 min einen Aufruf außerhalb des Mock zeigen oder keinen einzigen Mock-Aufruf.
 - **Läuft (gemessen):**
-  - 10-Minuten-Lauf, frische Volumes: `DASHBOARD_PORT=8145 make chaos` (Seed aus der Uhrzeit: 1797541197, wiederholbar
-    mit `CHAOS_SEED=1797541197`), Rückgabewert 0, **bestanden**, Bericht `docs/chaos-report.md`/`.json`. Zahlen: 40/40
-    Agenten frisch (8 Stubs); 146 Fälle, 18 in `laeuft` (17 mit zurückgestelltem Auftrag, 1 im Stream), 0 verloren;
-    1285 Schritt-Ergebnisse, 0 doppelt, 73 offene Freigaben, 0 Fälle mit zweiter offener Freigabe, 17 Versände ohne
-    Dublette, 49 Fälle in den Quartalssummen ohne Abweichung; 21 bei Ende offene Fälle: 4 bewegt, 17 warten auf
-    simulierte Zeit, 0 stehend; 10/10 kills mit beobachtetem Neustart (7,0–10,0 s); `crash` abrechnung: Lücke im
-    Prozess-Lebenszeichen 2,0 s (ungestörte Gruppen höchstens 1,0 s), zurück nach 1,6 s; 429 für 120 s (136 gedrosselte
-    Modellaufrufe, 1184 ok); 0 Dead Letter, 4 Eskalationen; gemessene Einspeisung 840 Fälle/h (Ziel 1200; pausiert bei
-    429 und Rückstau). Beruhigungszeit 10 s von 180 s.
+  - 10-Minuten-Lauf auf main nach der Nacharbeit (mit echtem Orchestrator und echten Kritikern), frische Volumes:
+    `COMPOSE_PROJECT_NAME=b45chaos DASHBOARD_PORT=8145 make chaos` (eigenes Compose-Projekt, damit das Netz des Leads
+    unberührt bleibt; der Bericht nennt nur `make chaos`). Seed aus der Uhrzeit 1797545989, Rückgabewert 0,
+    **bestanden**, Bericht `docs/chaos-report.md`/`.json`. Zahlen: 40/40 Agenten frisch (0 Stubs); 148 Fälle, 19 in
+    `laeuft` (17 zurückgestellt, 2 im Stream), 0 verloren; 1263 Schritt-Ergebnisse, 0 doppelt, 69 offene Freigaben,
+    keine zweite, 17 Versände ohne Dublette, 45 Fälle in den Quartalssummen ohne Abweichung; 20 bei Ende offene Fälle:
+    3 bewegt, 17 warten auf simulierte Zeit, 0 stehend; 4 neue Fälle nach den Störungen, 1 regulär beendet;
+    10/10 kills mit Neustart (6,6–10,1 s); `crash` arztbrief: Lücke 2,1 s (ungestörte Gruppen höchstens 1,0 s), zurück
+    nach 1,6 s; 429 für 120 s ab t=327 s (82 gedrosselt, 1171 ok, 1 abgebrochen); Einspeisepause: eine Entscheidung
+    des Orchestrators (t=333,7 s, Auslöser `ops.alert:rate-backoff`, Runbook `api-stoerung`, 60 s), endete vor dem
+    Ende der Störungen, Beruhigungszeit daher nicht verlängert (10 s von 180 s); 0 Dead Letter, 4 Eskalationen;
+    Einspeisung 846 Fälle/h. Der frühere Lauf vor dem Zusammenführen (Seed 1797541197, bestanden) ist durch diesen
+    Bericht ersetzt.
   - Sabotage: `DASHBOARD_PORT=8145 CHAOS_MINUTES=1 CHAOS_SEED=5 CHAOS_SETTLE_S=60 CHAOS_SABOTAGE=verlust make chaos` →
     Auftrag `0:intake-klassifizierer` von `ABR-000029` gelöscht, Prüfung 2 und 4 **nicht bestanden** (genau dieser
     Fall), 1 und 3 bestanden, Gesamturteil nicht bestanden, `python -m src.chaos` endet mit 1 (make meldet `Error 1`).
     Bericht `docs/chaos-report.sabotage.md`/`.json` (eigener Name, überschreibt den echten Bericht nicht).
   - Kurzläufe (2 min, Seed 11): bestanden. `tests/chaos`: 28 Tests, je zweimal mit fakeredis und echtem Redis grün.
   - `make test`: 2900 passed, 3 skipped, 7 xfailed; `make test-int`: 2900 passed, 2 skipped, 7 xfailed, 1 xpassed.
+  - Nach der Nacharbeit auf main (eigenes Compose-Projekt `b45test`): `make test` 3126 passed, 4 skipped, 6 xfailed,
+    1 xpassed; `make test-int` 3127 passed, 2 skipped, 7 xfailed, 1 xpassed (ein erster Lauf hatte 9 rote Tests in
+    `tests/abrechnung/test_abr_quartals_aggregator.py` mit NOGROUP, weil daneben noch ein abgebrochener Lauf von mir auf
+    derselben Redis-Datenbank lief; sauber wiederholt grün); `make lint` sauber.
+- **Nacharbeit nach dem Zusammenführen mit dem Orchestrator (B43):** Der 429 löst `ops.alert:rate-backoff` aus, der
+  Orchestrator pausiert nach `api-stoerung` die Einspeisung 60 s (`INTAKE_PAUSE_KEY`); im Kurzlauf entstand danach kein
+  neuer Fall, Prüfung 4 scheiterte. Geändert: `pruefungen.einspeisepause_bis` liest die Pause nach der Regel des Kerns
+  (nur lesen, nie löschen oder verkürzen). Wirkt sie über das Ende der Störungen hinaus, verlangt Prüfung 4 einen Fall,
+  der nach dem Ende der Pause angelegt und regulär beendet wurde, und die Beruhigungszeit verlängert sich um die
+  Restdauer der Pause (höchstens `INTAKE_PAUSE_MAX_S`). Der Bericht hat einen Abschnitt „Einspeisepause des
+  Orchestrators“ (Zeilen aus `orchestrator_decisions` mit Zeit, Auslöser, Runbook, Dauer, Ende; gesehene Enden;
+  Verlängerung) und einen Eintrag `einspeisepause` in der Zeitleiste. Kurzlauf-Tests: Der echte Orchestrator läuft mit
+  einer Kopie der Runbooks (`ctx.extras["runbook_dir"]`, vorhandene Konfiguration), in der jede Pause 4 s dauert; im
+  Kurzlauf beobachtet: eine Entscheidung `api-stoerung`, 4 s. Neue Tests: Prüfung 4 mit Pause scheitert, solange nach
+  dem Pausenende kein neuer Fall fertig ist (auch nicht mit einem fertigen Fall aus der Pause oder einem offenen nach
+  ihr), und besteht danach; Pause vor dem Störungsende ändert nichts; `einspeisepause_bis` wie im Kern; ein Kurzlauf
+  mit einer Pause, die 5 s über das Störungsende reicht, besteht erst nach deren Ende. `tests/chaos`: 32 passed.
+  Kein Bedarf am Kern.
 - **Läuft nicht / Auffälligkeiten:** Im 10-Minuten-Lauf wurden nach dem Ende der Störungen nur 3 neue Fälle angelegt,
   1 davon regulär beendet, weil die Beruhigungszeit schon nach 10 s endete (alle Prüfungen bestanden). Der Nachweis
   „neue Fälle werden beendet“ ruht damit auf einem Fall. Zahl der `agent.restarted`-Ereignisse (8) und der vom Watchdog

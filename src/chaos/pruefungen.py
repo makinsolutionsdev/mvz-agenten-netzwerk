@@ -20,7 +20,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.core.agent import hb_key
+from src.core.agent import INTAKE_PAUSE_KEY, INTAKE_PAUSE_MAX_S, hb_key
 from src.core.bus import DELAYED, agent_stream
 
 AGGREGATOR_INDEX = "abr:quartale"
@@ -63,6 +63,18 @@ def _json(raw: Any) -> Any:
         return json.loads(_s(raw))
     except (TypeError, ValueError):
         return None
+
+
+async def einspeisepause_bis(redis, now: float | None = None) -> float | None:
+    """Ende der vom Orchestrator angeordneten Einspeisepause (echte Zeit), wenn sie jetzt wirkt; sonst None.
+    Dieselbe Regel wie `Context.intake_paused()` im Kern: wirksam nur, wenn das Ende in der Zukunft liegt
+    und höchstens INTAKE_PAUSE_MAX_S entfernt ist. Liest nur; der Test ändert die Pause nie."""
+    now = time.time() if now is None else now
+    try:
+        until = float(_s(await redis.get(INTAKE_PAUSE_KEY)) or 0)
+    except (TypeError, ValueError):
+        return None
+    return until if now < until <= now + INTAKE_PAUSE_MAX_S else None
 
 
 def zustandsmarken(store) -> dict[str, Marke]:
@@ -331,13 +343,17 @@ async def pruefe_fortschritt(
     vorher: dict[str, Marke],
     t_ende: float,
     frueher: set[str] | None = None,
+    pause_ende: float | None = None,
 ) -> Pruefung:
     """`vorher`: Zustandsmarken am Ende der Störungen. Ein Fall von vor dem Ende der Störungen steht,
     wenn er danach immer noch keinen Zustand hat, unverändert in `angelegt` steht oder mit unveränderter
     Marke in `laeuft` steht und kein zurückgestellter Auftrag auf simulierte Zeit wartet.
     `frueher`: stehende Fälle der vorigen Beobachtung; ist sie gegeben, zählt nur, wer in beiden steht
     (ein zurückgestellter Auftrag ist für einen Augenblick weder im Stream noch zurückgestellt).
-    Dazu: Nach den Störungen angelegte Fälle erreichen ein reguläres Ende ihres Playbooks."""
+    Dazu: Nach den Störungen angelegte Fälle erreichen ein reguläres Ende ihres Playbooks.
+    `pause_ende`: Ende einer Einspeisepause des Orchestrators, die über das Ende der Störungen hinaus
+    wirkte. Während der Pause entstehen keine Fälle; dann zählt nur ein Fall, der nach dem Ende der Pause
+    angelegt und regulär beendet wurde."""
     faelle = store.query(
         "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
         " LEFT JOIN case_state s ON s.case_id=c.case_id"
@@ -353,6 +369,11 @@ async def pruefe_fortschritt(
         "neue_faelle_nach_den_stoerungen": 0,
         "davon_regulaer_beendet": 0,
     }
+    nach_pause = pause_ende is not None and pause_ende > t_ende
+    if nach_pause:
+        zahlen["einspeisepause_bis"] = round(pause_ende, 1)
+        zahlen["neue_faelle_nach_ende_der_pause"] = 0
+        zahlen["davon_regulaer_beendet_nach_ende_der_pause"] = 0
     stehend: dict[str, str] = {}
     for fall in faelle:
         case_id = fall["case_id"]
@@ -360,6 +381,11 @@ async def pruefe_fortschritt(
         if float(fall["created_real"]) >= t_ende:
             zahlen["neue_faelle_nach_den_stoerungen"] += 1
             zahlen["davon_regulaer_beendet"] += 1 if marke[0] in REGULAERES_ENDE else 0
+            if nach_pause and float(fall["created_real"]) >= pause_ende:
+                zahlen["neue_faelle_nach_ende_der_pause"] += 1
+                zahlen["davon_regulaer_beendet_nach_ende_der_pause"] += (
+                    1 if marke[0] in REGULAERES_ENDE else 0
+                )
             continue
         zahlen["faelle_vor_ende_der_stoerungen"] += 1
         alt = vorher.get(case_id, ("", "", 0.0))
@@ -383,7 +409,12 @@ async def pruefe_fortschritt(
     bestaetigt = sorted(c for c in stehend if frueher is None or c in frueher)
     zahlen["stehend"] = len(bestaetigt)
     befunde = [stehend[c] for c in bestaetigt]
-    if zahlen["davon_regulaer_beendet"] == 0:
+    if nach_pause:
+        if zahlen["davon_regulaer_beendet_nach_ende_der_pause"] == 0:
+            befunde.append(
+                "Nach dem Ende der Einspeisepause des Orchestrators wurde kein neu angelegter Fall regulär beendet"
+            )
+    elif zahlen["davon_regulaer_beendet"] == 0:
         befunde.append("Nach den Störungen wurde kein neu angelegter Fall regulär beendet")
     return Pruefung(
         4,

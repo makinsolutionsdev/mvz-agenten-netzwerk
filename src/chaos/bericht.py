@@ -36,6 +36,9 @@ GRENZEN = [
     "(Mock-)Versand ist nur als Schritt-Ergebnis sichtbar, es gibt keine Gegenstelle, die mitzählt.",
     "Die Beruhigungszeit endet, sobald die Prüfungen 1, 2 und 4 bestehen. Was danach geschieht, sieht der "
     "Test nicht.",
+    "Eine Einspeisepause des Orchestrators wird beobachtet, nicht geprüft: Ob sie angemessen war, beurteilt der "
+    "Test nicht. Er sieht die Pause nur in seinen Beobachtungsabständen (höchstens 5 s); eine kürzere Pause dazwischen "
+    "steht nur über `orchestrator_decisions` im Bericht.",
     "Fälle aus der Zeit vor dem Test (Volume mit Altdaten) gehen in die Prüfungen ein; ihre Zahl steht "
     "unter „Fälle“.",
 ]
@@ -80,6 +83,7 @@ def als_dict(lauf: Lauf, parameter: dict[str, Any], vorbedingung: str) -> dict[s
         "betrieb": lauf.betrieb,
         "faelle": lauf.faelle,
         "sabotage": lauf.sabotage,
+        "einspeisepause": lauf.einspeisepause,
         "grenzen": GRENZEN,
     }
 
@@ -166,6 +170,35 @@ def als_markdown(d: dict[str, Any]) -> str:
         f"| {e['t']} | {e['zeit'][11:19]} | {e['art']} | {e['ziel'] or '–'} | {e['detail'] or '–'} |"
         for e in d["zeitleiste"]
     ]
+    z += ["", "## Einspeisepause des Orchestrators", ""]
+    pause = d.get("einspeisepause") or {}
+    if not pause.get("pausen_entscheidungen") and not pause.get("gesehen"):
+        z.append(
+            f"Keine Einspeisepause im Lauf ({pause.get('entscheidungen_des_orchestrators_im_lauf', 0)} "
+            "Entscheidungen des Orchestrators in `orchestrator_decisions`)."
+        )
+    else:
+        z += [
+            "Der Orchestrator darf die Einspeisung pausieren (`ops:orchestrator:einspeisung_pause_bis`). Der Test "
+            "liest die Pause nur. Wirkt sie über das Ende der Störungen hinaus, zählt sie als erklärte Wartezeit: "
+            "Prüfung 4 verlangt dann einen Fall, der nach dem Ende der Pause angelegt und regulär beendet wurde, "
+            "und die Beruhigungszeit verlängert sich um die Restdauer der Pause (höchstens 600 s).",
+            "",
+            f"- Wirkte über das Ende der Störungen hinaus: {'ja' if pause.get('wirkte_ueber_ende_der_stoerungen') else 'nein'}"
+            f" · letztes gesehenes Ende: {pause.get('letztes_ende') or '–'} (UTC) · Beruhigungszeit verlängert um "
+            f"{d['beruhigung'].get('verlaengert_um_s_wegen_einspeisepause', 0)} s",
+            f"- Entscheidungen des Orchestrators im Lauf: {pause.get('entscheidungen_des_orchestrators_im_lauf', 0)}",
+            "",
+            "Zeilen aus `orchestrator_decisions` mit `einspeisung_pausieren`:",
+            "",
+            "| t (s) | Zeit (UTC) | Auslöser | Runbook | Pause (s) | bis (UTC) | Mensch informiert |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        z += [
+            f"| {e['t']} | {e['zeit'][11:19]} | {e['ausloeser']} | {e['runbook']} | {e['sekunden']} | "
+            f"{(e['bis'] or '–')[11:19] or '–'} | {'ja' if e['mensch_informiert'] else 'nein'} |"
+            for e in pause.get("pausen_entscheidungen", [])
+        ]
     z += ["", "## Betrieb während des Tests (kein Bestehenskriterium)", ""]
     z += _zeilen(d["betrieb"])
     z += ["", "## Fälle", ""]
@@ -185,7 +218,8 @@ def als_markdown(d: dict[str, Any]) -> str:
         "4. Verglichen wird mit dem Zustand am Ende der Störungen. Ein Fall von davor, der noch offen war, muss "
         "sich seitdem bewegt haben oder mit zurückgestelltem Auftrag auf simulierte Zeit warten "
         "(Befundrücklauf). Dazu muss mindestens ein danach angelegter Fall `abgeschlossen` oder "
-        "`wartet_auf_freigabe` erreicht haben.",
+        "`wartet_auf_freigabe` erreicht haben. Wirkte eine Einspeisepause des Orchestrators über das Ende der "
+        "Störungen hinaus, muss dieser Fall nach dem Ende der Pause angelegt sein.",
         "",
         "## Grenzen",
         "",
