@@ -16,6 +16,7 @@ Alle Daten sind synthetisch. Keine echten Personen, Praxen oder Kassennummern.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import random
@@ -59,11 +60,18 @@ def append_gold(path: str, line: dict[str, Any]) -> None:
     Generatoren nicht vermischen."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     data = (json.dumps(line, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o644)
     try:
+        # Unter einer Dateisperre: Prüfen und Schreiben gehören zusammen, auch über Prozesse hinweg.
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        # Endet die Datei mit einer abgerissenen Zeile (Absturz mitten im Schreiben), beginnt die
+        # neue Zeile mit einem Zeilenende. Sonst klebte sie an der kaputten und wäre unlesbar (B13-4).
+        size = os.fstat(fd).st_size
+        if size > 0 and os.pread(fd, 1, size - 1) != b"\n":
+            data = b"\n" + data
         os.write(fd, data)
     finally:
-        os.close(fd)
+        os.close(fd)  # gibt auch die Sperre frei
 
 
 def read_gold(path: str) -> dict[str, dict[str, Any]]:
@@ -110,7 +118,9 @@ class Generator(Agent):
         return f"{self.prefix}-{index:06d}"
 
     def interval_s(self) -> float:
-        """Echte Sekunden zwischen zwei Fällen dieses Generators; 0 = nichts einspeisen."""
+        """Echte Sekunden zwischen zwei Fällen dieses Generators; 0 = nichts einspeisen.
+        Grenze: Je Takt (0,5 s) entsteht höchstens ein Fall. Über 3 × 7200 Fällen je Stunde wird die
+        Rate deshalb unterschritten; gemessen genau bis 10800/h (B13-6, Prüfung B13)."""
         rate = self.ctx.settings.cases_per_hour / GENERATORS
         return 3600.0 / rate if rate > 0 else 0.0
 
@@ -119,6 +129,17 @@ class Generator(Agent):
         entstehen kann (Modell vorübergehend nicht verfügbar)."""
         ctx = self.ctx
         index = int(await ctx.redis.get(counter_key(self.name)) or 0) + 1
+        # Ging nur der Zähler verloren (Datenbank blieb), liegen die nächsten Nummern schon vor.
+        # Sie werden in einem Zug übersprungen statt je Nummer einen Takt zu verbrauchen (B13-5).
+        # Die erste Nummer darf vorliegen (Absturz zwischen Fallanlage und Zähler, siehe unten);
+        # übersprungen wird nur, was dahinter schon existiert.
+        skipped = 0
+        while skipped < 100_000 and ctx.store.get_case(self.case_id_for(index + 1)) is not None:
+            index += 1
+            skipped += 1
+        if skipped:
+            await ctx.redis.eval(_ADVANCE_LUA, 1, counter_key(self.name), index)
+            index += 1
         case_id = self.case_id_for(index)
         if ctx.store.get_case(case_id) is None:
             try:

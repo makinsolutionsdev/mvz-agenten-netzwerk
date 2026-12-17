@@ -32,7 +32,7 @@ from typing import Any, ClassVar
 from pydantic import BaseModel, ValidationError
 
 from src.core import messages as m
-from src.core.bus import Bus, agent_stream, group_name
+from src.core.bus import EVENTS, Bus, agent_stream, group_name
 from src.core.clock import SimClock
 from src.core.config import Settings
 from src.core.limits import Limits, LLMUnavailable
@@ -114,8 +114,10 @@ class Context:
         )
 
     async def max_backlog(self) -> int:
-        """Größter Rückstau über alle Agenten-Streams (für Backpressure der Generatoren)."""
-        worst = 0
+        """Größter Rückstau über alle Agenten-Streams und die Ereignisse der Engine (für Backpressure
+        der Generatoren). Jeder neue Fall ist zuerst ein Ereignis, das die Engine lesen muss: Kommt
+        sie nicht nach, darf die Einspeisung den Stau nicht vergrößern (B13-2)."""
+        worst = await self.bus.backlog(EVENTS, group_name("engine"))
         for spec in self.registry.agents:
             worst = max(worst, await self.bus.backlog(agent_stream(spec.name), group_name(spec.name)))
         return worst

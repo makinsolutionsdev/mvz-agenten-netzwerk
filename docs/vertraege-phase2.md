@@ -297,3 +297,18 @@ Leere Tabellen (z. B. noch keine Orchestrator-Entscheidungen) zeigen einen Hinwe
 - `HEAD` ist auf allen GET-Routen erlaubt. Der Dienst beendet sich auch mit offenen SSE-Verbindungen
   innerhalb weniger Sekunden.
 - Unter `/static/` wird `dev/` nicht ausgeliefert.
+
+## Nachtrag zu Abschnitt 1.3 und 2 nach Prüfung B13 (2026-12-17)
+
+- B13-1: Das Soll von Überweisung und Diktat verlangt ICD-Codes, die im Fall nur als Bezeichnung stehen.
+  Die acht Lookup-Tools suchen nur nach Code. Entscheidung (E17): Das Soll bleibt; zu Beginn von Phase 3
+  kommt ein neuntes Tool `icd_suchen(text)` (Suche über die Bezeichnungen der Wissensbasis, exakt auf
+  Wortebene, höchstens 10 Treffer, „nicht gefunden“ ist ein gültiges Ergebnis). Bis dahin ist dieser Teil
+  des Solls für einen Agenten nicht erreichbar.
+- Backpressure zählt auch den Rückstau der Engine an `stream:events` (B13-2).
+- `korrekt_abrechenbar` im Soll der Abrechnung: Bei einem Ausschluss fehlen beide Ziffern des Paars, bei
+  einer Doppelabrechnung die Ziffer ganz. `soll.pii` ist bei Abrechnungsfällen eine leere Liste.
+- Leistungstage einer Abrechnung liegen nie nach dem Eingang des Falls (B13-3).
+- Ein Pseudonym steht für genau eine Person (B13-8). Ausgabemodelle der Generatoren lehnen Zusatzfelder ab.
+- Fälle ohne Playbook (bis Phase 3: Termin, Abrechnung, Diktat) enden sichtbar im Zustand `ohne_playbook`
+  und werden später nicht automatisch wieder aufgenommen.
