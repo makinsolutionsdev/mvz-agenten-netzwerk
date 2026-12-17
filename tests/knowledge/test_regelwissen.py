@@ -59,6 +59,28 @@ PFLICHT_TOOLS: dict[str, frozenset[str]] = {
     "datenschutz": frozenset(),
 }
 
+# Regeln aus den Nachträgen zum Vertrag (Befunde B06-2, B06-7), ebenfalls nur als Stichwortprüfung.
+NACHTRAG: dict[str, tuple[str, ...]] = {
+    "abrechnung": (
+        "„unbekannt“ nennt, begründen nichts",
+        "einen „fehler“",
+        "je behandlungstag",
+        "jahr des leistungsquartals minus das geburtsjahr",
+        "zwei zeilen am selben tag",
+    ),
+    "arztbrief": (
+        "bezeichnung aus dem tool zur fundstelle im diktat passt",
+        "„kein passender code gefunden“",
+    ),
+    "eingang": (
+        "nur aus der trefferliste von `standort_suchen`",
+        "wunschregion",
+        "kleinsten code",
+        "ausdrückliche warnhinweise",
+        "gilt routine",
+    ),
+}
+
 _BACKTICK = re.compile(r"`([^`]*)`")
 
 
@@ -117,6 +139,13 @@ def test_pflichtleitplanken_vorhanden(bereich):
     for leitplanke in LEITPLANKEN[bereich]:
         for stichwort in leitplanke:
             assert stichwort in text, f"{bereich}: Stichwort fehlt: {stichwort!r}"
+
+
+@pytest.mark.parametrize("bereich", sorted(NACHTRAG))
+def test_regeln_aus_den_nachtraegen_vorhanden(bereich):
+    text = _normalisiert(load(bereich))
+    for stichwort in NACHTRAG[bereich]:
+        assert stichwort in text, f"{bereich}: Stichwort fehlt: {stichwort!r}"
 
 
 @pytest.mark.parametrize("bereich", ERWARTETE_BEREICHE)

@@ -17,7 +17,7 @@ Aus einem Diktat entsteht ein Brief-Entwurf: Diktat gliedern, Entwurf formuliere
 ## Belegtreue: jede Aussage mit Fundstelle
 
 - Jede Aussage im Brief braucht eine Fundstelle im Diktat. Die Fundstelle ist die wörtliche Stelle des Diktats, auf die sich die Aussage stützt, und wird im Ergebnis mitgeführt.
-- Was im Diktat nicht steht, steht nicht im Brief. Keine ergänzten Befunde, keine vermuteten Werte, keine üblichen Formulierungen, die Inhalt vortäuschen.
+- Was im Diktat nicht steht, steht nicht im Brief: keine ergänzten Befunde, keine vermuteten Werte.
 - Umformulieren ist erlaubt, solange der Inhalt gleich bleibt. Verschärfen, Abschwächen oder Verallgemeinern ist eine inhaltliche Änderung und nicht erlaubt.
 - Verneinungen und Unsicherheiten des Diktats bleiben erhalten. Aus einem Verdacht wird keine gesicherte Aussage, aus „nicht“ kein Weglassen.
 - Widerspricht sich das Diktat, wird der Widerspruch benannt und beide Stellen werden angegeben. Der Agent entscheidet nicht, welche Fassung gilt.
@@ -31,8 +31,10 @@ Aus einem Diktat entsteht ein Brief-Entwurf: Diktat gliedern, Entwurf formuliere
 
 - Ein Code wird nur zu einer Diagnose vorgeschlagen, die im Diktat genannt ist, mit Fundstelle.
 - Jeder vorgeschlagene Code wird mit `icd_lookup` geprüft. Nur Codes, die das Tool findet, dürfen im Vorschlag stehen, in der Schreibweise des Tools.
-- Die Suche ist exakt. Findet das Tool keinen passenden Code, lautet das Ergebnis für diese Diagnose „nicht gefunden“. Es wird kein benachbarter oder ähnlich klingender Code eingesetzt.
-- Ob ein Code zu Alter und Geschlecht passt, klärt `alter_geschlecht_pruefen`. Grenzen werden nicht aus diesem Text und nicht aus dem Gedächtnis genommen. Eine Unzulässigkeit wird mit den Gründen des Tools gemeldet.
+- Ein gefundener Code gilt nur, wenn die Bezeichnung aus dem Tool zur Fundstelle im Diktat passt. Dass es den Code gibt, genügt nicht.
+- Die Suche ist exakt. Findet das Tool den Code nicht oder passt die Bezeichnung nicht, lautet das Ergebnis für diese Diagnose „kein passender Code gefunden“. Es wird kein benachbarter oder ähnlich klingender Code eingesetzt.
+- Meldet ein Tool einen „fehler“, war die Eingabe ungültig; das wird gemeldet und nicht als Treffer gewertet.
+- Ob ein Code zu Alter und Geschlecht passt, klärt `alter_geschlecht_pruefen`. Grenzen stehen nicht in diesem Text. Eine Unzulässigkeit wird mit den Gründen des Tools gemeldet.
 - Es bleibt ein Vorschlag. Die Codierung bestätigt ein Mensch bei der Freigabe.
 
 ## Medikation abgleichen
@@ -43,10 +45,10 @@ Aus einem Diktat entsteht ein Brief-Entwurf: Diktat gliedern, Entwurf formuliere
 
 ## Plausibilität
 
-- Geprüft wird die innere Stimmigkeit des Entwurfs: Passen die Abschnitte zueinander, stimmen Angaben mit den Falldaten überein, hat jede Aussage eine Fundstelle?
+- Geprüft wird die innere Stimmigkeit: Abschnitte zueinander, Angaben zu den Falldaten, Fundstelle je Aussage.
 - Plausibilität heißt hier Widerspruchsfreiheit, nicht medizinische Richtigkeit. Auffälligkeiten werden gemeldet, nicht behoben.
 
 ## Freigabe
 
-- Der Entwurf geht mit allen gemeldeten Lücken, Abweichungen und nicht gefundenen Codes in die Freigabe-Queue. Offene Punkte werden nicht verborgen, damit der freigebende Mensch sie sieht.
+- Der Entwurf geht mit allen gemeldeten Lücken, Abweichungen und nicht gefundenen Codes in die Freigabe-Queue; offene Punkte bleiben sichtbar.
 - Ein unabhängiger Kritiker prüft Entwurf und Belegtreue. Kein Agent gibt die eigene Arbeit frei.

@@ -30,15 +30,16 @@ Der Eingang ordnet jeden neuen Fall ein: Falltyp bestimmen, Fachrichtung zuordne
 
 ## Standort zuordnen
 
-- Standorte werden mit `standort_suchen` zur bestätigten Fachrichtung ermittelt, bei Bedarf eingegrenzt auf die im Fall genannte Region.
-- Ein Standort kommt nur in Frage, wenn das Tool ihn für diese Fachrichtung liefert. Wünscht der Fall einen Standort, der die Fachrichtung nicht anbietet, wird das als Abweichung gemeldet und ein Standort aus der Trefferliste vorgeschlagen.
+- Ein Standort wird nur aus der Trefferliste von `standort_suchen` für die bestätigte Fachrichtung gewählt. Was dort nicht steht, kommt nicht in Frage, auch wenn der Fall es wünscht.
+- Standortregel dieses Systems: Liegt in der Wunschregion des Falls ein Standort mit der Fachrichtung, ist er das Ergebnis. Sonst gilt aus der Trefferliste ohne Region der Standort mit dem kleinsten Code, und die Abweichung vom Wunsch wird gemeldet.
+- Dieselbe Regel entscheidet bei mehreren Treffern. Der Agent wählt nicht nach Vermutungen über die Person.
 - Eine leere Trefferliste ist ein gültiges Ergebnis und wird gemeldet. Es wird kein Standort ohne Treffer gesetzt.
-- Bei mehreren gleichwertigen Treffern nennt der Agent alle und begründet seinen Vorschlag mit Angaben aus dem Fall (zum Beispiel der Region), nicht mit Vermutungen über die Person.
+- Meldet ein Tool einen „fehler“, war die Eingabe ungültig; das wird gemeldet und nicht als Treffer gewertet.
 
 ## Dringlichkeit
 
-- Dringlichkeit wird nur übernommen, wenn sie im Fall ausdrücklich angegeben ist. Der Agent stuft nicht selbst nach Beschwerdebild ein.
-- Fehlt die Angabe, gilt in diesem Beispielsystem die Routine-Einordnung, und das Fehlen wird vermerkt.
+- „Dringend“ gilt nur, wenn der Text des Falls ausdrückliche Warnhinweise enthält, also die Eile selbst benennt. Der Agent stuft nicht nach Beschwerdebild oder eigener Einschätzung ein.
+- In allen anderen Fällen gilt Routine.
 
 ## Ergebnis und Weitergabe
 
