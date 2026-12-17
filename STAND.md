@@ -180,8 +180,46 @@ für eine Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03,
 - Akzeptanz: exakte Lookups als Tool-Definitionen; unbekannter Code liefert „nicht gefunden“, nie eine Schätzung.
 
 ### T22 Wissensbasis: Regelwissen
-- Besitzer: B05 · Ordner: `src/knowledge/regeln` · Abhängig von: T15 · Status: offen
+- Besitzer: B05 · Ordner: `src/knowledge/regeln` · Abhängig von: T15 · Status: in Prüfung
 - Akzeptanz: je Fachbereich ein kurzes Markdown, über `llm.call` cachebar.
+- Geliefert: `src/knowledge/regeln/{eingang,ueberweisung,arztbrief,abrechnung,datenschutz}.md`,
+  `src/knowledge/regeln/__init__.py` (`BEREICHE`, `load(bereich)`), `tests/knowledge/test_regelwissen.py`.
+- Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
+  → `All checks passed!` · `57 files already formatted` · `159 passed in 7.64s` (Ausgangsstand 115, neu 44).
+- Wortzahl (`wc -w src/knowledge/regeln/*.md`): abrechnung 575, arztbrief 577, datenschutz 584, eingang 570,
+  ueberweisung 577. Grenze im Test: 600.
+- Läuft (per Test belegt): alle fünf Texte laden; erste Zeile beginnt mit „Vereinfachtes Beispiel“; Wortzahl
+  ≤ 600; in Backticks stehen nur Toolnamen aus Vertrag 1.3, und Toolnamen stehen nur in Backticks; je Text die
+  erwarteten Tools genannt; Pflichtleitplanken je Datei per Stichwort; keine Ziffer in den Texten (damit keine
+  Tabellenwerte, kein Datum); zweimal Laden byte-identisch und gleich der Datei; `load` gecacht; unbekannter
+  Bereich → `KeyError`.
+- Läuft nicht: nichts bekannt.
+- Ungeprüft:
+  - Ob die Texte im Live-Modus tatsächlich aus dem Cache gelesen werden. Es gab keinen Live-Aufruf. Offen ist
+    insbesondere, ob System-Prompt + Regeltext + Tools die Mindestlänge erreichen, ab der die API einen Präfix
+    überhaupt cacht (modellabhängig, von mir nicht nachgeschlagen). Messbar an `cache_read_tokens` in `llm_calls`.
+  - Wirkung der Regeln auf das Verhalten der Agenten (Phase 3, Eval). Die Stichwortprüfung belegt nur, dass die
+    Leitplanken im Text stehen, nicht, dass sie befolgt werden.
+  - Übereinstimmung mit den Tools von B04 und den Daten von B03: Die Texte stützen sich allein auf Vertrag 1.3;
+    der Code von T20/T21 lag in diesem Worktree nicht vor. Die Toolliste im Test ist eine Konstante aus dem
+    Vertrag, kein Abgleich mit `src.knowledge.tools.TOOLS`.
+  - Fachliche Richtigkeit: bewusst nicht geprüft (A05).
+- Annahmen (B05):
+  - Zuordnung der Tools zu den Bereichen ist meine Lesart von Registry und Vertrag (z. B. Arztbrief:
+    `icd_lookup`, `alter_geschlecht_pruefen`; Datenschutz: kein Tool).
+  - Regeln ohne Vorgabe im Vertrag sind als Regeln dieses Beispielsystems formuliert, u. a.: fehlende
+    Dringlichkeitsangabe → Routine; „doppelt“ = häufiger als die Mengengrenze aus `ebm_lookup` oder
+    inhaltsgleicher Mehrfacheintrag; Korrekturvorschläge nur Streichen/Zurückstellen/Rückfrage, nie zusätzliche
+    Ziffern; Datenschutzprüfer verändert Ausgaben nicht selbst. Phase-3-Agenten und Gold (Vertrag 2) müssen dazu
+    passen, sonst Text anpassen.
+  - Kritiker und Betrieb bekommen kein eigenes Regelwissen (Vertrag 1.4 nennt fünf Bereiche).
+- Wünsche an den Lead (B05):
+  - Beim Zusammenführen einen Test ergänzen, der die Konstante `TOOLNAMEN` gegen `src.knowledge.tools.TOOLS`
+    abgleicht (liegt außerhalb meines Ordners bzw. braucht T21).
+  - Klären, welches Regelwissen die Kritiker bekommen (das des geprüften Bereichs?).
+  - Die Texte nennen die vier Falltypen aus Vertrag 2; kommt ein Typ dazu, muss `eingang.md` nachgezogen werden.
+  - Der Testlauf legt im Worktree-Compose-Projekt ein Netzwerk und ein Redis-Volume an (trotz `--no-deps`);
+    nicht von mir aufgeräumt.
 
 ### T23 Prüfung Wissen
 - Besitzer: B06 · Abhängig von: T20–T22 · Status: offen
