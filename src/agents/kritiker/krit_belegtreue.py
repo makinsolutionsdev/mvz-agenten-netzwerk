@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from src.agents.datenschutz import muster
 from src.agents.kritiker._b42_hilfen import befund, block, frage_modell, geschwaerzt, uebernehme, verdacht
@@ -32,10 +32,6 @@ AGENT_NAME = "krit-belegtreue"
 ENTWURF = "brief-entwurf"
 ARTEN = ("quelle_nicht_im_diktat", "aussage_ohne_beleg", "zahl_nicht_im_diktat")
 MAX_BEFUNDE = 40
-# Frühere Längengrenze der Quelle (2 × Aussage + 80 Zeichen). Seit B46-11 nicht mehr angewandt: Es gilt die
-# Regel des Vertrags (Quelle innerhalb einer Sinneinheit, `sinneinheiten`). Die Konstanten bleiben nur, weil
-# der Prüftest von B46 (`test_b46_nach_kritiker.py`) sie für seine Voraussetzung liest.
-MAX_QUELLE_FAKTOR, MAX_QUELLE_ZUSATZ = 2, 80
 INSTRUCTION = (
     "Prüfe, ob jede Aussage im Datenblock 'entwurf' durch ihre Quelle aus dem Datenblock 'belege' und durch "
     "das Diktat im Datenblock 'diktat' gedeckt ist. Schlage nur Befunde vor, deren Satz wörtlich im Entwurf steht."
@@ -44,9 +40,24 @@ INSTRUCTION = (
 _WORT = re.compile(r"[^\W_]+(?:[.,\-/][^\W_]+)*")
 _TITEL = re.compile(r"(?:Anamnese|Befund|Diagnose|Therapie|Empfehlung):")
 _KOPF = re.compile(r"Arztbrief-Entwurf\b[^\n]{0,100}")
-# Satzgrenze im Diktat: Satzzeichen nach einem Wort aus mindestens zwei Kleinbuchstaben oder Ziffern (nicht
-# „V. a.“, „Dr.“), dann ein Großbuchstabe; oder das diktierte Wort „Punkt“ (auch „Punkt neuer Absatz“).
-_SATZGRENZE = re.compile(r"(?<=[a-zäöüß0-9\]]{2}[.!?])\s+(?=[A-ZÄÖÜ\[])|\s+Punkt(?:\s+neuer\s+Absatz)?\s+")
+# Sinneinheiten des Diktats (B46-14, B46-17), unabhängig von der Autorenseite nachgebaut: Eine Zeile zerfällt
+# in Sätze; ein Satz endet an „.“, „!“ oder „?“ vor einem Großbuchstaben. Nach einer Abkürzung, einem Wort unter
+# drei Buchstaben („V. a.“) und einer Zahl („seit der 12. Woche“) endet kein Satz. Das Wort „Punkt“ trennt nur am
+# Zeilenende als Diktierbefehl („Punkt neuer Absatz“), nicht im Satz („McBurney Punkt“). Im Zweifel wird nicht
+# getrennt: Die Einheit wird größer, nie kleiner als beim Autor.
+_SATZZEICHEN = re.compile(r"[.!?][ \t]+(?=[A-ZÄÖÜ\[<‹])")
+_WORT_VOR_PUNKT = re.compile(r"([^\W\d_]+)\.$")
+ABKUERZUNGEN: frozenset[str] = frozenset(
+    "bzw ggf evtl inkl exkl prof nr tel vgl sog usw etc zzgl max min ca dr st bzgl lt li re ggü".split()
+)
+# Zeilenglieder: Abschnittstitel, diktiertes „Komma“ und Semikolon trennen; „(nein) Korrektur“ als eigenes Glied
+# nimmt das gültige Glied davor zurück (so diktiert es der Generator: „unauffällig Komma nein Korrektur Komma …“).
+_TITELZEILE = re.compile(
+    r"(?:anamnese|befund|diagnose|therapie|empfehlung)\w*\s*(?:Doppelpunkt\b|:)\s*", re.I
+)
+_ZEILENSCHLUSS = re.compile(r"(?:\s*\b(?:Punkt|neuer\s+Absatz)\b\.?)+\s*$", re.IGNORECASE)
+_GLIEDTRENNER = re.compile(r"\s+Komma\s+|\s*;\s*", re.IGNORECASE)
+_KORREKTUR = re.compile(r"(?:nein\s+)?korrektur", re.IGNORECASE)
 _VERDACHT = re.compile(r"(?<!\w)V\.\s*a\.|\bverdacht\w*", re.IGNORECASE)
 # Wörter, die ein Satz über seine Quelle hinaus enthalten darf: Artikel, Verhältnis- und Bindewörter,
 # Hilfsverben, Fürwörter und neutrale Wörter des Berichtens. Keine Verneinung, keine Zahl, kein Wort für
@@ -155,19 +166,102 @@ def ausser_reihe(folge_satz: list[str], folge_quelle: list[str]) -> list[str]:
     return abweichend
 
 
+def _satzgrenzen(zeile: str) -> list[tuple[int, int]]:
+    grenzen: list[tuple[int, int]] = []
+    for m in _SATZZEICHEN.finditer(zeile):
+        if zeile[m.start()] == ".":
+            if m.start() and zeile[m.start() - 1].isdigit():
+                continue  # Ordinalzahl beliebiger Länge
+            wort = _WORT_VOR_PUNKT.search(zeile[: m.start() + 1])
+            if wort and (len(wort.group(1)) < 3 or wort.group(1).lower() in ABKUERZUNGEN):
+                continue
+        grenzen.append((m.start() + 1, m.end()))
+    return grenzen
+
+
+def _teile(zeile: str, a: int, e: int, schnitte: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Die nicht leeren Spannen von zeile[a:e] zwischen den Schnitten."""
+    spannen: list[tuple[int, int]] = []
+    pos = a
+    for sa, se in sorted(schnitte):
+        if sa >= e:
+            break
+        if se <= pos:
+            continue
+        if sa > pos and zeile[pos:sa].strip():
+            spannen.append((pos, sa))
+        pos = max(pos, se)
+    if pos < e and zeile[pos:e].strip():
+        spannen.append((pos, e))
+    return spannen
+
+
+def _gliedtext(zeile: str, spanne: tuple[int, int]) -> str:
+    return glatt(zeile[spanne[0] : spanne[1]]).rstrip(".").strip()
+
+
+class Gliederung(NamedTuple):
+    """Sinneinheiten des Diktats. `einheiten`: alle Sätze. `gueltig`: die Sätze ohne zurückgenommene Glieder.
+    `gestrichen`/`glieder`: Wortlaut der zurückgenommenen bzw. der gültigen Glieder."""
+
+    einheiten: list[str]
+    gueltig: list[str]
+    gestrichen: set[str]
+    glieder: set[str]
+
+
+def gliedere(diktat: str) -> Gliederung:
+    einheiten: list[str] = []
+    gueltig: list[str] = []
+    gestrichen: set[str] = set()
+    gueltige_glieder: set[str] = set()
+    for roh in diktat.split("\n"):
+        zeile = glatt(roh)
+        if not zeile:
+            continue
+        saetze_z = _satzgrenzen(zeile)
+        einheiten += [glatt(zeile[a:e]) for a, e in _teile(zeile, 0, len(zeile), saetze_z)]
+        titel = _TITELZEILE.match(zeile)
+        start = titel.end() if titel else 0
+        schluss = _ZEILENSCHLUSS.search(zeile, start)
+        ende = schluss.start() if schluss else len(zeile)
+        trenner = sorted([m.span() for m in _GLIEDTRENNER.finditer(zeile, start, ende)] + saetze_z)
+        glieder = _teile(zeile, start, ende, trenner)
+        gilt = [True] * len(glieder)
+        for nr, spanne in enumerate(glieder):
+            if _KORREKTUR.fullmatch(_gliedtext(zeile, spanne)):
+                gilt[nr] = False
+                davor = [i for i in range(nr) if gilt[i]]
+                if davor:
+                    gilt[davor[-1]] = False
+                    gestrichen.add(_gliedtext(zeile, glieder[davor[-1]]))
+        gueltige_glieder |= {_gliedtext(zeile, g) for g, ok in zip(glieder, gilt, strict=True) if ok}
+        raus = sorted(g for g, ok in zip(glieder, gilt, strict=True) if not ok)
+        for a, e in _teile(zeile, 0, len(zeile), saetze_z):
+            gueltig += [glatt(zeile[ta:te]) for ta, te in _teile(zeile, a, e, raus)]
+    return Gliederung(einheiten, gueltig, gestrichen, gueltige_glieder)
+
+
 def sinneinheiten(diktat: str) -> list[str]:
     """Die Sinneinheiten des Diktats: die Sätze jeder Zeile (Vertrag Phase 3, Abschnitt 6: „Eine Quelle gilt
     nur als ganze Sinneinheit (Satz oder Zeilenglied)“). Ein Zeilenglied liegt immer in einem Satz."""
-    einheiten: list[str] = []
-    for zeile in diktat.split("\n"):
-        einheiten += [glatt(teil) for teil in _SATZGRENZE.split(glatt(zeile)) if glatt(teil)]
-    return einheiten
+    return gliedere(diktat).einheiten
 
 
 def einzelne_stelle(stelle: str, einheiten: list[str]) -> bool:
     """Eine Quelle deckt nur, wenn sie innerhalb genau einer Sinneinheit (Satz oder Zeilenglied) des Diktats
     liegt; nie über mehrere Sätze oder Zeilen, nie das ganze Diktat. Die Länge spielt keine Rolle."""
     return any(stelle in einheit for einheit in einheiten)
+
+
+def zurueckgenommen(stelle: str, g: Gliederung) -> bool:
+    """B46-17: Eine Quelle, die im Diktat durch „(nein) Korrektur“ zurückgenommen ist, deckt nichts. Das gilt,
+    wenn sie nur in zurückgenommenen Gliedern steht oder genau ein zurückgenommenes Glied ist (und nicht
+    zugleich ein gültiges Glied gleichen Wortlauts)."""
+    kern = stelle.rstrip(".").strip()
+    if kern in g.gestrichen and kern not in g.glieder:
+        return True
+    return not einzelne_stelle(stelle, g.gueltig)
 
 
 def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
@@ -184,12 +278,25 @@ def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
                 "belege",
             )
         ]
-    einheiten = sinneinheiten(diktat)
+    gliederung = gliedere(diktat)
     quellen_je_aussage: dict[str, list[str]] = {}
     for eintrag in belege:
         aussage = glatt(eintrag.get("aussage")) if isinstance(eintrag, dict) else ""
         stelle = glatt(eintrag.get("quelle")) if isinstance(eintrag, dict) else ""
-        if stelle and stelle in text and not einzelne_stelle(stelle, einheiten):
+        if stelle and einzelne_stelle(stelle, gliederung.einheiten) and zurueckgenommen(stelle, gliederung):
+            befunde.append(
+                befund(
+                    "aussage_ohne_beleg",
+                    ENTWURF,
+                    "belege",
+                    "Die Quelle dieser Aussage ist im Diktat durch eine Korrektur zurückgenommen und deckt "
+                    "sie deshalb nicht.",
+                    aussage or "belege",
+                )
+            )
+            quellen_je_aussage.setdefault(aussage, [])
+            continue
+        if stelle and stelle in text and not einzelne_stelle(stelle, gliederung.einheiten):
             befunde.append(
                 befund(
                     "aussage_ohne_beleg",

@@ -108,6 +108,69 @@ def test_reihenfolge_der_quelle():
     assert kb.deckung("Schwellung am rechten Knöchel", quelle)[3] == []  # Auszug in Reihenfolge
 
 
+def test_satzgrenzen_wie_die_sinneinheit_des_autors():
+    """B46-14: Abkürzungen, Ordinalzahlen beliebiger Länge und „Punkt“ im Satz trennen keinen Satz; ein echter
+    Satzpunkt und der Diktierbefehl am Zeilenende schon."""
+    saetze_im_diktat = [
+        "Belastungsabhängige Schmerzen im rechten Kniegelenk bzw. Schwellung nach längerem Gehen",
+        "Kontrolle des Kniegelenks ggf. Bildgebung durch die Orthopädie",
+        "Beschwerden seit ca. Mitte des Vormonats zunehmend",
+        "Schonung des Kniegelenks evtl. Physiotherapie im Verlauf",
+        "Ausführliche Untersuchung inkl. Ultraschall des Kniegelenks",
+        "Beschwerden seit der 3. Woche nach dem Eingriff",
+        "Beschwerden seit der 112. Woche nach dem Eingriff",
+        "Druckschmerz am McBurney Punkt rechts ohne Abwehrspannung",
+    ]
+    for satz in saetze_im_diktat:
+        einheiten = kb.sinneinheiten(
+            f"Befund Doppelpunkt {satz}. Kontrolle in vier Wochen Punkt neuer Absatz"
+        )
+        assert kb.einzelne_stelle(satz, einheiten), satz
+        assert not kb.einzelne_stelle(f"{satz}. Kontrolle", einheiten), satz  # echter Satzpunkt trennt
+
+
+def test_zurueckgenommene_stelle_deckt_nichts():
+    """B46-17: „(nein) Korrektur“ als eigenes Glied nimmt das gültige Glied davor zurück."""
+    g = kb.gliedere(
+        "Befund Doppelpunkt unauffällig Komma nein Korrektur Komma Abdomen weich Komma Leber tastbar "
+        "Komma Korrektur Komma Leber nicht tastbar Punkt neuer Absatz\nDiagnose Doppelpunkt Abdomen unauffällig"
+    )
+    for stelle in (
+        "unauffällig",
+        "Leber tastbar",
+        "unauffällig Komma nein Korrektur",
+        "Befund Doppelpunkt unauffällig",
+    ):
+        assert kb.zurueckgenommen(stelle, g), stelle
+    for stelle in ("Abdomen weich", "Leber nicht tastbar", "Abdomen unauffällig", "Befund Doppelpunkt"):
+        assert not kb.zurueckgenommen(stelle, g), stelle
+    # ohne Korrektur im Diktat bleibt alles wie zuvor
+    assert not kb.zurueckgenommen("unauffällig", kb.gliedere("Befund Doppelpunkt unauffällig Punkt"))
+
+
+async def test_zurueckgenommener_befund_aus_dem_generator(kctx):
+    """B46-17 an einem echten Generator-Fall: Das Diktat nimmt „unauffällig“ mit „nein Korrektur“ zurück; ein
+    Entwurf, der es trotzdem in den Befund schreibt (Quelle „unauffällig“), wird abgelehnt."""
+
+    def mit_korrektur(e):
+        return _ohne_injection(e) and "unauffällig Komma nein Korrektur" in e.payload["freitext"]
+
+    case_id, _ = await _fall(kctx, mit_korrektur)
+    r = await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert r.outcome == "ok", r.data["befunde"]  # der Autor hat die Stelle gestrichen
+
+    def aendern(d):
+        d["entwurf"] = d["entwurf"].replace("\n\nBefund:\n", "\n\nBefund:\n- unauffällig\n", 1)
+        d["belege"].append({"aussage": "unauffällig", "quelle": "unauffällig"})
+
+    data = verfaelsche(kctx, case_id, ENTWURF, aendern)
+    assert "- unauffällig\n" in data["entwurf"]
+    r = await rufe(kctx, case_id, PB, NAME)
+    assert r.outcome == "reject" and _arten(r) == {"aussage_ohne_beleg"}, r.data["befunde"]
+    assert [b["beleg"] for b in r.data["befunde"]] == ["unauffällig"]
+    assert "Korrektur" in r.data["befunde"][0]["detail"]
+
+
 async def test_normalfall_ok(kctx):
     case_id, _ = await _fall(kctx)
     r = await rufe(kctx, case_id, PB, NAME)
