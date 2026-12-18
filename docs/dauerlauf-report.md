@@ -4,7 +4,7 @@ Erzeugt von `python -m src.dauerlauf` (Aufgabe T72). Belegt die Definition of Do
 
 - **Gesamturteil: bestanden** (Rückgabewert 0)
 - Befehl: `DAUERLAUF_MINUTES=60 DAUERLAUF_INTERVALL_S=60 DAUERLAUF_SETTLE_S=180 make dauerlauf` (im Container: `python -m src.dauerlauf`)
-- Commit: `4ff77d6` (eingecheckter Stand)
+- Commit: `6dcc68d` (eingecheckter Stand)
 - Zeitraum (UTC): Beginn 2026-12-18T08:09:37+00:00, Ende des Fensters 2026-12-18T09:09:37+00:00, Ende 2026-12-18T09:09:47+00:00
 - Fenster 3600.0 s (eingestellt 60 min), Stichproben alle 60 s, Endprüfung 10.1 s von höchstens 180 s, Lauf gesamt 3610.1 s
 - Netz: LLM_MODE=mock, TIME_FACTOR=168.0, CASES_PER_HOUR=30.0, Grenze Lebenszeichen 8.0 s, BACKPRESSURE_MAX_LEN=200 (Einstellungen des Prozesses, der beobachtet)

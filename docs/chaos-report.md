@@ -4,7 +4,7 @@ Erzeugt von `python -m src.chaos` (Aufgabe T64). Alle Zahlen stammen aus genau d
 
 - **Gesamturteil: bestanden** (Rückgabewert 0)
 - Befehl: `CHAOS_MINUTES=10 CHAOS_SEED=1797554766 CHAOS_SETTLE_S=180 make chaos` (im Container: `python -m src.chaos`; ein freier Dashboard-Port wird bei Bedarf mit `DASHBOARD_PORT=…` davor gesetzt)
-- Commit: `f384b41` (eingecheckter Stand)
+- Commit: `d896d8b` (eingecheckter Stand)
 - Erzeugt: 2026-12-18T00:57:07+00:00 (UTC) · Beginn des Laufs (t = 0): 2026-12-18T00:46:06+00:00 · erstes Störereignis: 2026-12-18T00:46:50+00:00
 - Seed: `1797554766` (aus der Uhrzeit, nicht vorgegeben)
 - Dauer der Störungen: 600.3 s (geplant 600 s), Beruhigungszeit 60.2 s von höchstens 180 s, Lauf gesamt 660.5 s

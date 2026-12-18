@@ -13,7 +13,7 @@ Ausführen (per tar in eine Kopie im Container, mit Zeitgrenze; `data/knowledge`
 tar --no-xattrs -C docs/pruefung/phase2/b06 -cf - . | docker compose --profile test run --rm --no-deps -T test sh -c "mkdir -p /tmp/app && tar -C /app --exclude='./.[a-zA-Z]*' -c . | tar -x -C /tmp/app && mkdir -p /tmp/app/tests/_b06 && tar -x -C /tmp/app/tests/_b06 && cd /tmp/app && timeout 200 pytest -q tests/_b06 -p no:cacheprovider"
 ```
 
-Stand am Prüftag (2026-12-17, Commit e35bf16 als Grundlage): `14 failed, 163 passed`. Rot waren:
+Stand am Prüftag (2026-12-17, Commit 56028fd als Grundlage): `14 failed, 163 passed`. Rot waren:
 - `test_b06_diagnose_pflicht_wird_nicht_durch_nicht_hinterlegten_code_erfuellt` (7 Fälle) und
   `test_regeltext_und_tool_zu_nicht_gefundenem_code_stimmen_ueberein`: Präfix-Vergleich in `diagnose_pruefen`.
 - `test_b06_fachrichtung_name_unicode_verwechslungszeichen` (2 von 3) und

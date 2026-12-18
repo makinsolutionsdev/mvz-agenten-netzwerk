@@ -7,7 +7,7 @@
     "dauerlauf_minutes": 60.0,
     "dauerlauf_intervall_s": 60.0,
     "dauerlauf_settle_s": 180.0,
-    "commit": "4ff77d6"
+    "commit": "6dcc68d"
   },
   "einstellungen_des_netzes": {
     "llm_mode": "mock",
@@ -19,7 +19,7 @@
   "vorbedingung": "11 Modellaufrufe im Fenster, alle im Mock; 40 Agenten laufen",
   "bestanden": true,
   "rueckgabewert": 0,
-  "commit": "4ff77d6",
+  "commit": "6dcc68d",
   "commit_hinweis": "eingecheckter Stand",
   "beginn": "2026-12-18T08:09:37+00:00",
   "ende_fenster": "2026-12-18T09:09:37+00:00",

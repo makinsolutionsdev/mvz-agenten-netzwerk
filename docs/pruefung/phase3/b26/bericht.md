@@ -1,6 +1,6 @@
 # Prüfbericht B26 (T49): Überweisung und Arztbrief aus Phase 3
 
-Prüfer: B26, unabhängig. Stand des Codes: Commit `a56ecd3`. Nur Mock-Modus, nur synthetische Daten.
+Prüfer: B26, unabhängig. Stand des Codes: Commit `3e005b5`. Nur Mock-Modus, nur synthetische Daten.
 Kein Produktivcode und kein bestehender Test wurde geändert.
 
 ## Urteil

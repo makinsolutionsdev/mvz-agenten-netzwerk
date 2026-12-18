@@ -334,7 +334,7 @@ Stand je Aufgabe: [STAND.md](STAND.md).
 | 4 | Kritiker, Orchestrator und Runbooks, Eval, Chaos | 3 Teams parallel | Bau B41–B45; Prüfung B46, B47 (E22) |
 | 5 | README, Dauerlauf-Messung, Abgabeprüfung | läuft | Bau B36, B38; Prüfung B37 (E25) |
 
-**Zahlen** (gezählt aus `docs/build-agenten.md` und `STAND.md`, Stand Beginn Phase 5, Commit `ed98e32`):
+**Zahlen** (gezählt aus `docs/build-agenten.md` und `STAND.md`, Stand Beginn Phase 5, Commit `8ea85a4`):
 
 - Geplant waren 38 Build-Agenten (25 Bauende einschließlich Lead, 13 Prüfer).
 - Vergeben sind **44 Kennungen**: 1 Lead, 30 Bauende (davon 5 nur für Nacharbeit, B29–B33), 13 Prüfer. Die
@@ -372,7 +372,7 @@ Stand je Aufgabe: [STAND.md](STAND.md).
   nachgemessen hat. Fünf Injection-Merkmale der Überweisung entstanden in Kenntnis der Prüfersätze.
 - Die **Behebungen nach den Nachprüfungen der Phase 1** (T16, T17: „zweite Nachprüfung der Behebung steht aus“)
   und einzelne Behebungen aus Phase 2 (z. B. NP06-1, NP06-2 in T23).
-- Phase 4 ist nach drei Runden von B46 und B47 abgenommen (Schlussprüfungen `c641a85`, `2624282`).
+- Phase 4 ist nach drei Runden von B46 und B47 abgenommen (Schlussprüfungen `6855b8b`, `8fa64be`).
 
 ## 9. Kennzahlen
 
@@ -380,7 +380,7 @@ Stand je Aufgabe: [STAND.md](STAND.md).
 deterministische Mock-Handler, die Fälle und ihr Soll kommen aus Generatoren derselben Codebasis. Jede Zahl
 unten steht in der genannten Datei; Abschnitt „Live (Qualität)“ des Eval-Berichts ist leer („nicht gemessen“).
 
-**Eval** — [docs/eval-report.md](docs/eval-report.md) · Befehl `make eval` · Commit `f384b41` · 2026-12-18 ·
+**Eval** — [docs/eval-report.md](docs/eval-report.md) · Befehl `make eval` · Commit `d896d8b` · 2026-12-18 ·
 50 Fälle je Falltyp, 3 Läufe, 600 Fälle
 
 | Kennzahl | Wert |
@@ -398,7 +398,7 @@ unten steht in der genannten Datei; Abschnitt „Live (Qualität)“ des Eval-Be
 | Neustarts / Dead-Letter-Quote | 0 / 0/5601 |
 
 **Chaos-Test** — [docs/chaos-report.md](docs/chaos-report.md) · Befehl
-`CHAOS_MINUTES=10 CHAOS_SEED=1797554766 CHAOS_SETTLE_S=180 make chaos` · Commit `f384b41` · 2026-12-18
+`CHAOS_MINUTES=10 CHAOS_SEED=1797554766 CHAOS_SETTLE_S=180 make chaos` · Commit `d896d8b` · 2026-12-18
 
 | Kennzahl | Wert |
 |---|---|
@@ -414,10 +414,10 @@ unten steht in der genannten Datei; Abschnitt „Live (Qualität)“ des Eval-Be
 | gemessene Einspeisung während der Störungen | 846 Fälle/h |
 
 **Der Chaos-Test kann scheitern** — [docs/chaos-report.sabotage.md](docs/chaos-report.sabotage.md) · Befehl
-`CHAOS_MINUTES=1 CHAOS_SEED=5 CHAOS_SETTLE_S=60 CHAOS_SABOTAGE=verlust make chaos` · Commit `2624282`: Ein
+`CHAOS_MINUTES=1 CHAOS_SEED=5 CHAOS_SETTLE_S=60 CHAOS_SABOTAGE=verlust make chaos` · Commit `8fa64be`: Ein
 absichtlich gelöschter Auftrag wird erkannt, Gesamturteil „NICHT BESTANDEN“, Prüfungen 2 und 4 rot, `verloren` 1.
 
-**Testsuite** — [STAND.md](STAND.md), Abschnitt „Abnahme Phase 4“ · Commit `f384b41`: `make test` 3215 passed,
+**Testsuite** — [STAND.md](STAND.md), Abschnitt „Abnahme Phase 4“ · Commit `d896d8b`: `make test` 3215 passed,
 `make test-int` 3216 passed, `runner --check` OK (40 Agenten, 4 Playbooks).
 
 **Kapazität** — STAND.md, Übergabe, Befund L3-1 · Befehl `CASES_PER_HOUR=3600 DASHBOARD_PORT=8081 make mock`
@@ -427,7 +427,7 @@ etwa 8 Aufrufe je Fall, also rund 2200 Fälle/h. Das ist eine Schätzung aus ein
 ## 10. 1-Stunden-Dauerlauf (Mock)
 
 **Bestanden.** Bericht: [docs/dauerlauf-report.md](docs/dauerlauf-report.md) (`.json` mit allen 60 Stichproben),
-Commit `4ff77d6` ohne „-dirty“, 2026-12-18 08:09–09:09 UTC. Befehl (eigenes Compose-Projekt mit frischem Volume, E25):
+Commit `6dcc68d` ohne „-dirty“, 2026-12-18 08:09–09:09 UTC. Befehl (eigenes Compose-Projekt mit frischem Volume, E25):
 
 ```bash
 COMPOSE_PROJECT_NAME=lauf1h DASHBOARD_PORT=8082 DAUERLAUF_CASES_PER_HOUR=600 make dauerlauf
@@ -465,7 +465,7 @@ Maßstab aus dem Auftrag, wiedergegeben in STAND.md unter „Phase 5 – Abgabe�
 | 1 | `docker compose up` startet alle 40 Agenten, Dashboard zeigt 40 aktive Agenten | erfüllt (Mock) | Frischer Klon durch B37: `make setup`, `make mock` → 11 Dienste healthy, Dashboard 40/40 aktiv, 0 Stubs ([Bericht B37](docs/pruefung/phase5/b37/bericht.md)); Handtest des Leads nach dem 1-h-Lauf: 40/40 |
 | 2 | Alle 4 Playbooks laufen im Mock-Modus 1 h ohne Eingriff; pytest grün | erfüllt (Mock) | [dauerlauf-report.md](docs/dauerlauf-report.md) bestanden, 7/7 Prüfungen (Abschnitt 10); `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, `make test-int` → `3247 passed, 2 skipped, 7 xfailed, 1 xpassed` (2026-12-18, nach der Abgabeprüfung) |
 | 3 | Live-Modus bereit für Dauerlauf ≥ 12 h mit `DAILY_BUDGET_USD` | **teilweise** | Budget (80 % drosseln, 100 % Stopp), Rate-Limiter, Breaker und Live-Pfad gebaut und gegen Attrappen getestet; Start im Live-Modus ohne Key geprüft (Konfigurationsfehler, Breaker, Orchestrator meldet, 0 Dead Letter). **Kein echter API-Aufruf** (A03, A06, A09): Ob ein 12-h-Lauf live trägt, ist nicht belegt |
-| 4 | Chaos-Test bestanden, Eval-Bericht liegt vor | erfüllt (Mock) | [chaos-report.md](docs/chaos-report.md) bestanden, [eval-report.md](docs/eval-report.md), beide auf `f384b41` ohne „-dirty“ |
+| 4 | Chaos-Test bestanden, Eval-Bericht liegt vor | erfüllt (Mock) | [chaos-report.md](docs/chaos-report.md) bestanden, [eval-report.md](docs/eval-report.md), beide auf `d896d8b` ohne „-dirty“ |
 | 5 | Secret-Scan sauber, nur synthetische Daten | erfüllt | B37: Arbeitsbaum und ganze Historie ohne Keys, Secret-Datei nie eingecheckt, Synthetik ohne Befund; Autorenangaben vor der Veröffentlichung auf Platzhalter umgeschrieben (B37-1, [commit-umschreibung.md](docs/commit-umschreibung.md)); Leak-Suche des Leads über 705 Dateien: 0 Namen, 0 Keys |
 
 ## 12. Befehle, Projektstruktur, harte Regeln

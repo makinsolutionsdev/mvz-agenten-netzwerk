@@ -1,6 +1,6 @@
 # Prüfung Phase 5 – B37 (Abgabeprüfer)
 
-Bericht: [bericht.md](bericht.md). Alle Befehle im Repo-Wurzelordner. Prüfstand: Commit `4ff77d6` (`main`).
+Bericht: [bericht.md](bericht.md). Alle Befehle im Repo-Wurzelordner. Prüfstand: Commit `6dcc68d` (`main`).
 
 ## Skripte (lokal, Python 3, keine Pakete)
 
@@ -28,7 +28,7 @@ docker compose --profile test down
 Der Container nutzt das Image `medic-center:dev`; es muss aus dem geprüften Stand gebaut sein
 (`docker compose build engine`).
 
-Ergebnis auf `4ff77d6` (2026-12-18, abschließender Lauf): `4 failed, 3 passed in 209.64s` — rot:
+Ergebnis auf `6dcc68d` (2026-12-18, abschließender Lauf): `4 failed, 3 passed in 209.64s` — rot:
 `test_engine_steht_am_ende_des_fensters_still` (zeitabhängig: in zwei früheren Läufen grün),
 `test_engine_steht_mitten_im_fenster_still`, `test_ein_fall_bleibt_dauerhaft_mitten_im_playbook_stehen`,
 `test_einspeisung_versiegt_nach_wenigen_sekunden` (Befunde B37-2 bis B37-4). Grün: hängender Agent, doppelter

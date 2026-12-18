@@ -1,7 +1,7 @@
 # Nachprüfung zu B16 (Dashboard: API T31, Oberfläche T32, Compose-Dienst)
 
 - Nachprüfer: NP-Dashboard (unabhängig von B14, B15, B16 und vom Lead)
-- Stand: Commit `711731f` (enthält die Nacharbeit `93a1157`, `d967f0b` und die Änderungen des Leads an Port und Makefile)
+- Stand: Commit `abd4756` (enthält die Nacharbeit `60e6a89`, `c333ead` und die Änderungen des Leads an Port und Makefile)
 - Datum: 2026-12-17
 - Rechner: macOS, Docker-Laufzeit **Colima** (Portweiterleitung über einen `ssh`-Prozess auf 127.0.0.1), nicht Docker Desktop
 - Belege: `docs/pruefung/phase2/b16/nach/` (Skripte, Rohausgaben, `bilder/`, `oberflaeche_dom.md`)

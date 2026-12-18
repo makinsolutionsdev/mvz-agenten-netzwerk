@@ -1,6 +1,6 @@
 # NP06 – Nachprüfung der Nacharbeit im Strang Wissen (zu T23, Befunde B06-1 bis B06-10)
 
-- Stand: Commit `711731f` (main), eigener Worktree, Branch `worktree-agent-a233a3a4ef15a0fb6`
+- Stand: Commit `abd4756` (main), eigener Worktree, Branch `worktree-agent-a233a3a4ef15a0fb6`
 - Datum: 2026-12-17
 - Prüfer: NP06 (unabhängig; hat an T20–T22 und an der Prüfung B06 nicht mitgearbeitet)
 - Geändert wurde nur `docs/pruefung/phase2/b06/nach/` und dieser Bericht. Kein Produktivcode, keine Tests

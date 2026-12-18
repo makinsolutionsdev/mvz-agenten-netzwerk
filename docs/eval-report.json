@@ -1,6 +1,6 @@
 {
  "befehl": "make eval  (python -m src.eval)",
- "commit": "f384b41 (Code im Arbeitsbaum entspricht dem Commit; Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE)",
+ "commit": "d896d8b (Code im Arbeitsbaum entspricht dem Commit; Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE)",
  "datum": "2026-12-18T00:46:35+00:00",
  "einstellungen": [
   "Simulierte Uhr steht und wird von der Eval gestellt (Sprünge in Tagen: 11, 4, danach bei Bedarf je 7).",

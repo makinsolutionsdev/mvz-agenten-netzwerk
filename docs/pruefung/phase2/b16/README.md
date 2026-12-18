@@ -1,6 +1,6 @@
 # Prüfung B16 – Dashboard (T33), 2026-12-17
 
-Geprüft: T31 (API, B14), T32 (Oberfläche, B15), Compose-Dienst `dashboard`. Stand: `main` bei `c430c6f`.
+Geprüft: T31 (API, B14), T32 (Oberfläche, B15), Compose-Dienst `dashboard`. Stand: `main` bei `ea1b942`.
 Der Prüfer hat nichts am Produktivcode geändert. Alle Zahlen stammen aus den genannten Befehlen dieses Laufs
 (Mock-Modus, synthetische Daten). Die Datenbank im Compose-Volume war beim Start nicht leer (31 ältere Fälle
 aus einem früheren Lauf desselben Tages).

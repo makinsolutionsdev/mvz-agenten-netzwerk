@@ -1,6 +1,6 @@
 # Bericht B46 – Prüfung Kritiker und Steuerung (Phase 4, T65)
 
-Prüfer: B46, unabhängig (nichts davon gebaut). Stand: main bei `ed7163d`, 2026-12-18. Maßstab: Vertrag Phase 4,
+Prüfer: B46, unabhängig (nichts davon gebaut). Stand: main bei `d005c06`, 2026-12-18. Maßstab: Vertrag Phase 4,
 Abschnitte 2 und 3. Nur gelesen und eigene Tests geschrieben; keine Datei außerhalb dieses Ordners geändert.
 
 Testlauf (Befehl in `README.md`, Kopie im Container, Mock-Modus, fakeredis):
@@ -201,10 +201,10 @@ des Orchestrators ist nur über die Mock-Handler und über eingesetzte Antworten
 - Die Gesamtobergrenze 30 Modellaufrufe je Stunde unter Last (meine Flut erreichte 23).
 - Ob die Prompts der Kritiker sinnvoll sind (nur Pflichtsatz und Aufbau gelesen).
 
-## Nachprüfung (main bei `6e8d807`, 2026-12-18)
+## Nachprüfung (main bei `9036fe0`, 2026-12-18)
 
-Geprüft: die Behebungen `23d972f` (B46-1, B46-3), `7570764` (B46-2, B46-4), `786db78` (B46-5) und
-`a30038a` (B46-6), gelesen per `git show`, dazu eigene Umgehungsversuche in `test_b46_nach_kritiker.py`
+Geprüft: die Behebungen `75cd808` (B46-1, B46-3), `863eceb` (B46-2, B46-4), `37be4ee` (B46-5) und
+`9bcaadc` (B46-6), gelesen per `git show`, dazu eigene Umgehungsversuche in `test_b46_nach_kritiker.py`
 und `test_b46_nach_orchestrator.py`. Die Tests des ersten Durchgangs blieben unverändert.
 
 Läufe (Befehl in `README.md`, Kopie im Container, Mock, fakeredis):
@@ -308,12 +308,12 @@ Läufe (Befehl in `README.md`, Kopie im Container, Mock, fakeredis):
 - Den Fehlalarm „1.000 mg“ gegen „1000 mg“ (B46-8, umgekehrte Richtung).
 - Echtes Redis und Mehrprozess-Netz für die neuen Tests (nur fakeredis).
 
-## Zweite Nachprüfung (main bei `42bb021`, 2026-12-18)
+## Zweite Nachprüfung (main bei `2e903ce`, 2026-12-18)
 
-Geprüft: `c41328c` (B46-4, B46-8, B46-9), `42bb021` (B46-7, B46-10, B46-11), `91ca113` (B46-12) und `1e5f734`
+Geprüft: `038baaa` (B46-4, B46-8, B46-9), `2e903ce` (B46-7, B46-10, B46-11), `598b87d` (B46-12) und `301526d`
 (B46-13), gelesen per `git show`. Dazu Umgehungsversuche in `test_b46_nach2_kritiker.py` und
 `test_b46_nach2_orchestrator.py` und die Grenzen in STAND T60, T61 und T62. Bestehende Tests blieben unverändert;
-der Lead hatte meine Dateien unverändert in `4b210b4` committet (`git diff 4b210b4 HEAD` leer).
+der Lead hatte meine Dateien unverändert in `d8c6591` committet (`git diff d8c6591 HEAD` leer).
 
 Läufe (Befehl in `README.md`, Kopie im Container, Mock, fakeredis):
 - Tests des ersten Durchgangs und der ersten Nachprüfung, unverändert: `209 passed, 1 skipped in 42.50s`. Die
@@ -434,9 +434,9 @@ Diese Vorbehalte müssen als Grenzen in die README:
 - Wie häufig B46-10 und B46-14 mit einem echten Modell vorkommen.
 - Wie der Dashboard-Weg `review.decided` sendet (nur die Engine-Seite gelesen und getestet).
 
-## Schlussprüfung (main bei `79dc297`, 2026-12-18)
+## Schlussprüfung (main bei `05fb4f8`, 2026-12-18)
 
-Geprüft: `2edbcb4` (Rest von B46-4), `f384b41` (B46-14, B46-17, `MAX_QUELLE_*` entfernt), `7a1f5e0` (B46-18) und
+Geprüft: `5ee5986` (Rest von B46-4), `d896d8b` (B46-14, B46-17, `MAX_QUELLE_*` entfernt), `710bf2a` (B46-18) und
 die Grenzen in STAND T60, T61 und E23. Neue Datei `test_b46_schluss_pruefung.py`; bestehende Dateien unverändert.
 
 **Ersetzter Test:** `test_b46_nach_kritiker.py::test_nach_b46_3_kurze_aussage_aus_langem_satz_kein_fehlalarm` las

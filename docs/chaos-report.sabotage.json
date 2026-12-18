@@ -9,13 +9,13 @@
     "seed_aus_uhrzeit": false,
     "chaos_settle_s": 60.0,
     "chaos_sabotage": "verlust",
-    "commit": "2624282"
+    "commit": "8fa64be"
   },
   "modus": "mock",
   "vorbedingung": "10 Modellaufrufe im Fenster, alle im Mock; 40 Agenten laufen",
   "bestanden": false,
   "rueckgabewert": 1,
-  "commit": "2624282",
+  "commit": "8fa64be",
   "commit_hinweis": "eingecheckter Stand",
   "beginn": "2026-12-18T01:09:48+00:00",
   "erstes_ereignis": "2026-12-18T01:09:55+00:00",

@@ -2,7 +2,7 @@
 
 Stand: 2026-12-17 · Prüfer: B13 · geprüft: `src/agents/fallstrom/basis.py` (Lead), `gen_termin.py` (B10),
 `gen_ueberweisung_diktat.py` (B11), `gen_abrechnung.py` (B12), `src/agents/prompts/gen-*.v1.md`,
-`tests/fallstrom/`. Stand des Codes: `main` bis einschließlich `93a1157` (mit der zweiten Nacharbeit von B12).
+`tests/fallstrom/`. Stand des Codes: `main` bis einschließlich `60e6a89` (mit der zweiten Nacharbeit von B12).
 
 Kein Produktivcode und kein fremder Test wurde geändert. Mutationen liefen nur auf einer Kopie im Container.
 Alle Zahlen stammen aus den Läufen unten. Live-Modus ist ungeprüft (kein API-Key).
@@ -50,8 +50,8 @@ docker compose --profile test run --rm --no-deps -T test sh -c "ruff check . && 
 |---|---|
 | B13-Tests, Mock, nach `git merge main` | `14 failed, 60 passed, 1 skipped in 37.19s` |
 | B13-Tests, echtes Redis 7 (vor dem Merge) | `14 failed, 61 passed in 49.90s` (dieselben 14) |
-| Suite der Autoren vor dem Merge (`6e2d4d4`) | `2 failed, 752 passed, 1 skipped in 44.20s` (die zwei bekannten) |
-| Suite der Autoren nach dem Merge (`93a1157`) | `All checks passed!` · `90 files already formatted` · `762 passed, 1 skipped in 53.90s` |
+| Suite der Autoren vor dem Merge (`f699c8e`) | `2 failed, 752 passed, 1 skipped in 44.20s` (die zwei bekannten) |
+| Suite der Autoren nach dem Merge (`60e6a89`) | `All checks passed!` · `90 files already formatted` · `762 passed, 1 skipped in 53.90s` |
 | Mutationsprobe (vor dem Merge) | Teil 1: `13 von 15 Mutationen bemerkt` · Teil 2: `16 von 17 Mutationen bemerkt` |
 
 Die 14 roten B13-Tests sind die Belege der Befunde unten. Die Behebung der zwei bekannten roten Tests durch

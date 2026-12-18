@@ -26,13 +26,13 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C docs/pruefung/phase4/b47 -cf - . | docker 
 
 `./data` wird hier nicht ausgeschlossen: Die Wissensbasis liegt unter `data/knowledge/` und wird gebraucht.
 
-Erste Runde 2026-12-18 auf main (HEAD ed7163d): ruff sauber, `22 passed, 7 xfailed in 63.02s`.
+Erste Runde 2026-12-18 auf main (HEAD d005c06): ruff sauber, `22 passed, 7 xfailed in 63.02s`.
 
-Nachprüfung 2026-12-18 auf main (0d3752c, während des Laufs 51570c4): ruff sauber, `7 failed, 31 passed, 4 xfailed in
+Nachprüfung 2026-12-18 auf main (80c2780, während des Laufs 7c18e59): ruff sauber, `7 failed, 31 passed, 4 xfailed in
 77.75s`. Die 7 failed sind die strikten xfail-Tests der ersten Runde als `XPASS(strict)` (behoben); ihre positiven
 Fassungen stehen in `test_b47_nach_behebungen.py`. Neu: `test_b47_nach_umgehungen.py` (B47-10, B47-11, B47-13),
 `test_b47_nach_neustarts.py` (B47-12).
 
-Schlussprüfung 2026-12-18 auf main (79dc297, während des Laufs c641a85): ruff sauber, `11 failed, 35 passed in
+Schlussprüfung 2026-12-18 auf main (05fb4f8, während des Laufs 6855b8b): ruff sauber, `11 failed, 35 passed in
 101.88s`. Die 11 failed sind die strikten xfail-Tests zu B47-2 bis B47-13 als `XPASS(strict)` (alle behoben); ihre
 positiven Fassungen stehen in `test_b47_nach_behebungen.py` und `test_b47_schluss_behebungen.py` und bestehen.

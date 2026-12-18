@@ -1,7 +1,7 @@
 # Prüfung B28 – Regel-Audit über alle Agenten und Prompts (T51), 2026-12-17
 
 Geprüft: alle 40 Agenten der Registry (32 mit Modul, 8 Stubs), 23 Prompt-Dateien, 4 Playbooks, 5 Regeltexte.
-Stand: Branch `worktree-agent-a27da14de2367853d`, ausgehend von `a56ecd3`. Der Prüfer hat keinen
+Stand: Branch `worktree-agent-a27da14de2367853d`, ausgehend von `3e005b5`. Der Prüfer hat keinen
 Produktivcode und keinen bestehenden Test geändert. Nur Mock-Modus, nur synthetische Daten.
 
 Ergebnis und Befunde: [bericht.md](bericht.md).

@@ -1,6 +1,6 @@
 # Bericht B28 – Regel-Audit über alle Agenten und Prompts (T51)
 
-Stand: 2026-12-17, Branch `worktree-agent-a27da14de2367853d`, ausgehend von `a56ecd3`. Nur Mock-Modus,
+Stand: 2026-12-17, Branch `worktree-agent-a27da14de2367853d`, ausgehend von `3e005b5`. Nur Mock-Modus,
 nur synthetische Daten. Kein Produktivcode und kein bestehender Test wurde geändert. Befehle: [README.md](README.md).
 
 **Urteil: Zustimmung mit Auflagen.** Die harten Regeln 1 bis 6, 8, 10 und 11 hält jeder gebaute Agent

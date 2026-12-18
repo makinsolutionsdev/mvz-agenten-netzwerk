@@ -2,7 +2,7 @@
 
 Geprüft: T24 (Kosten-Wächter, Rate-Limiter), T25 (Watchdog, Audit-Logger, Backpressure) und die
 Kern-Behebungen des Leads (`Bus.backlog`, Abrechnung auf dem Tag der Reservierung, `Context.new_case`,
-dazu die Änderungen aus ca7f141). Der Prüfer hat keinen Produktivcode geändert. Kein Live-Lauf.
+dazu die Änderungen aus bd9e5a3). Der Prüfer hat keinen Produktivcode geändert. Kein Live-Lauf.
 
 ## Ausführen
 
@@ -30,13 +30,13 @@ das kein Befund ist.
 |---|---|
 | `test_b09_budget.py` | Budgetgrenzen über `ctx.llm.call` im Mock: 80 %/100 %, Regel B02-N5, Gleichzeitigkeit, ungültiges Budget, kaputter Zähler, Tageswechsel UTC über `llm.call`, hängende Reservierung, Abbruch beim Abrechnen |
 | `test_b09_regler.py` | Regler gegen harte Grenzen (fail-closed, lockern), Abgleich A07, „genau eine Meldung je Wechsel“, Form der Meldung, Haltezeit, Flattern, Rate-Limiter |
-| `test_b09_breaker.py` | Nachprüfung Circuit Breaker nach ca7f141 (Probeplatz, ungültige Ausgabe) |
+| `test_b09_breaker.py` | Nachprüfung Circuit Breaker nach bd9e5a3 (Probeplatz, ungültige Ausgabe) |
 | `test_b09_watchdog.py` | Neustart ohne Verlust und Dublette, Abstand und Häufungsmeldung, Hänger, langsamer gesunder Agent, Verlauf, `Supervisor._cancel` |
 | `test_b09_audit_backpressure.py` | Audit lückenlos und ohne Dubletten, Kürzen, `EVENTS_MAXLEN`, Datenminimierung, `Bus.backlog` gegen offene Aufträge, `Context.new_case` |
 | `mutationen.py` | 25 gezielte Mutationen, laufen nur in der Kopie im Container |
 | `conftest.py`, `hilfen.py`, `lauf.sh` | Fixtures, Markierung `befund`, Aufruf |
 
-## Ergebnis (Stand des Zweigs nach `git merge main`, enthält ca7f141 und 12ed95a)
+## Ergebnis (Stand des Zweigs nach `git merge main`, enthält bd9e5a3 und a27dd8c)
 
 Die Zahlen und Befunde stehen im Schlussbericht des Prüfers an den Lead. Hier nur die Befehle, aus
 denen sie stammen:

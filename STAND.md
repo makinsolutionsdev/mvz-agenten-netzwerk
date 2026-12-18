@@ -19,7 +19,7 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
 - Der Auftraggeber leert den Gesprächsverlauf zwischendurch. Dieser Abschnitt ist deshalb die einzige Übergabe: Wer neu
   einsteigt, liest hier, was läuft, und sieht unter `docs/pruefung/phase2/<prüfer>/nachpruefung.md` nach, welche
   Nachprüfung schon einen Bericht hat. Die Nachprüfer schreiben in eigenen Worktrees: zuerst dort nachsehen
-  (`git worktree list`, Branches mit Commits nach `711731f`), dann zusammenführen. Fehlt ein Bericht auch dort,
+  (`git worktree list`, Branches mit Commits nach `abd4756`), dann zusammenführen. Fehlt ein Bericht auch dort,
   wird diese Nachprüfung neu gestartet.
 - Nachprüfung, Stand: **abgeschlossen** (2026-12-17). Vier Berichte unter `docs/pruefung/phase2/<prüfer>/nachpruefung.md`, Ergebnisse
   in den Blöcken T23, T26, T30, T33. Suite danach: `make test` → `1295 passed, 2 skipped, 7 xfailed`; `make test-int` →
@@ -27,7 +27,7 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   ist zeitabhängig und besteht gegen echtes Redis).
 - Phase 3, Stand (2026-12-17): Vertrag `docs/vertraege-phase3.md` (mit Nachtrag in Abschnitt 5). **Alle acht Bau-Agenten
   (B17–B24, T40–T47) und `icd_suchen` sind fertig und auf `main` zusammengeführt.** 17 ältere Netz-, Watchdog- und
-  Nachprüfungstests, die noch die Überweisung mit acht Schritten erwarteten, hat der Lead angepasst (`b878992`, kein
+  Nachprüfungstests, die noch die Überweisung mit acht Schritten erwarteten, hat der Lead angepasst (`5be9593`, kein
   Produktivcode). Suite danach: `make test` → `2362 passed, 3 skipped, 7 xfailed`; `make test-int` →
   `2362 passed, 2 skipped, 7 xfailed, 1 xpassed`; `runner --check` → `OK: 40 Agenten, 4 Playbooks`.
   Noch Stub: die sechs Kritiker, `orchestrator`, `eval-runner` (Phase 4).
@@ -35,13 +35,13 @@ Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfu
   B25 Eingang/Datenschutz: Zustimmung mit Auflagen (2 hoch: Scanner verfehlt 34 von 70 PII in freien Texten, schwärzt Fachinhalt).
   B26 Überweisung/Arztbrief: **Ablehnung** (5 hoch; Generator-Fälle je 400 ohne Abweichung). B27 Abrechnung: Zustimmung mit
   Auflagen (2 hoch). B28 Regel-Audit: Zustimmung mit Auflagen (1 hoch; harte Regeln 1–6, 8, 10, 11 eingehalten).
-  Vom Lead im Kern behoben: B26-7, B26-8 (`fc3912c`), Hinweise B25 zu `render_case_data` und Stub (`9a7445f`);
+  Vom Lead im Kern behoben: B26-7, B26-8 (`89bad6a`), Hinweise B25 zu `render_case_data` und Stub (`237aead`);
   Suite danach `make test` → `2366 passed, 3 skipped, 7 xfailed`, `make test-int` → `2366 passed, 2 skipped, 7 xfailed, 1 xpassed`.
-  **Nacharbeit abgeschlossen und zusammengeführt (2026-12-17):** B29 Überweisung (`a2af93e`), B30 Arztbrief + B28-1
-  (`b0b9b64`), B31 Eingang/Datenschutz + B28-2 + B27-10 (`43d001e`), B32 Abrechnung + B28-3/-7/-8 (`f9201c6`, Playbook
-  `abrechnung_quartal` Version 2), B33 Überweisung liest `felder_geschwaerzt` (`971dcea`). Vertrag: Abschnitt 6 (`47fbaaa`).
+  **Nacharbeit abgeschlossen und zusammengeführt (2026-12-17):** B29 Überweisung (`6ae1836`), B30 Arztbrief + B28-1
+  (`91af579`), B31 Eingang/Datenschutz + B28-2 + B27-10 (`bff05ca`), B32 Abrechnung + B28-3/-7/-8 (`05602d3`, Playbook
+  `abrechnung_quartal` Version 2), B33 Überweisung liest `felder_geschwaerzt` (`21e41b2`). Vertrag: Abschnitt 6 (`40b2a51`).
   Einzelheiten je Befund in den Absätzen „Nacharbeit …“ der Blöcke T40–T47.
-  **Endstand Phase 3 auf `main` (`971dcea`):** `make test` → `2867 passed, 3 skipped, 7 xfailed`, ruff sauber;
+  **Endstand Phase 3 auf `main` (`21e41b2`):** `make test` → `2867 passed, 3 skipped, 7 xfailed`, ruff sauber;
   `make test-int` → `2867 passed, 2 skipped, 7 xfailed, 1 xpassed`; `runner --check` → `OK: 40 Agenten, 4 Playbooks`.
   **Prüfertests nach der Nacharbeit (vom Lead auf `main` gemessen, Befehle in `docs/pruefung/phase3/<prüfer>/README.md`):**
   B25 `17 failed, 483 passed` (vorher 200 rot; gemessen vor B33); B26 `1 failed, 182 passed` (vorher 68; der eine ist durch
@@ -691,7 +691,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
 - Urteile: 14 von 18 behoben, B09-10 schon vorher, B09-2 offen wie geführt, **B09-11 und B09-15 nur teilweise**. Einordnung der elf roten Originaltests (fakeredis) Test für Test bestätigt; gegen echtes Redis sind es 12 (`lauf.sh real --runxfail` → `12 failed, 132 passed`, der zwölfte ist veraltet wie der Burst-Test).
 - Berichtigung zu B09-2: Verwaiste Reservierungen entstanden auch ohne Prozessabbruch (NP09-1, NP09-2). Die Aussage „nur nach hartem Prozessabbruch“ in der Tabelle oben war falsch.
 - Mutationsprobe von B09 wiederholt: 18 anwendbar, 16 verlässlich bemerkt (M05 nicht, M07 nur über einen wackelnden Test); eigene Mutationen des Prüfers an den neuen Kernstellen: 17 von 24 bemerkt.
-- **Behoben nach der Nachprüfung (Lead, `dc046a6`):** NP09-1 (Reservieren abgeschirmt, Rückgabe nach Abbruch), NP09-5 (Hex-Zähler), NP09-7 (aufgegebene Instanz schreibt kein Lebenszeichen mehr; damit B09-11 weiter behoben), NP09-10. Die Tests des Prüfers dazu bestehen. NP09-15 (wackelnder Suite-Test): Ursache war NP09-7, siehe F26.
+- **Behoben nach der Nachprüfung (Lead, `94125b6`):** NP09-1 (Reservieren abgeschirmt, Rückgabe nach Abbruch), NP09-5 (Hex-Zähler), NP09-7 (aufgegebene Instanz schreibt kein Lebenszeichen mehr; damit B09-11 weiter behoben), NP09-10. Die Tests des Prüfers dazu bestehen. NP09-15 (wackelnder Suite-Test): Ursache war NP09-7, siehe F26.
 - Die Kerntests des Prüfers laufen jetzt in der Suite (`tests/nachpruefung/np09/`), damit die Mutationen N01, N02, N07, N09, N12 bemerkt werden. **Ungeprüft:** Die Mutationsprobe wurde danach nicht wiederholt; die Behebungen des Leads hat kein Prüfer nachgeprüft.
 - **Offen:** NP09-2 (Redis-Fehler in `settle` lässt Reservierung stehen; sichere Seite), NP09-3, NP09-4 (Logzeile nach Abbruch falsch oder fehlend), NP09-6 (zwei gedrosselte Aufrufe je Schritt können im Dead Letter enden), NP09-8 (gestoppte Instanz arbeitet ihren Stapel ab), NP09-9 (Unbestätigtes eines fremden Consumers in `g:engine` hält die Bremse an), NP09-11 (niedrig–mittel: Stopp des Kerns durch Waisen wird nicht gemeldet), NP09-12, NP09-13 (Bezeichner-Muster im Audit lässt Datum, Nummer, `vorname.nachname` durch), NP09-14, Kosmetik `BURST_KERN_MAX`.
 
@@ -740,7 +740,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
     KARD 42, NEUR 39, ORTH 37, URO 28. Geändert haben sich Wunsch- und Soll-Standorte (andere Zuordnung in der Wissensbasis):
     Soll S01 97, S02 80, S03 52, S04 71; Wunsch S01 76, S02 74, S03 65, S04 85. Die Standortzahlen vor der Umstellung habe ich nicht
     gemessen, ein Vorher-Vergleich je Standort fehlt deshalb. Einzelne Fälle (Fallkennung n) haben jetzt andere Standorte und
-    teils andere Folgewerte (Kanal, Name usw.) als im Stand von Commit `9d7edb0`.
+    teils andere Folgewerte (Kanal, Name usw.) als im Stand von Commit `d2dbd6c`.
   - Folge der Wissensbasis: Jede Fachrichtung außer HAUS gibt es an genau zwei von vier Standorten. Der Anteil `falscher_standort`
     bleibt 0,20, weil er vor der Fachrichtung gezogen wird. Die Regel „kleinster Code“ bevorzugt bei Umleitung S01 (KARD, ORTH, GYN)
     und S02 (DERM, NEUR, GAST); S04 ist nie Ziel einer Umleitung, S03 nur für URO.
@@ -753,7 +753,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
   - Prüfertests nach dem Befehl aus `docs/pruefung/phase2/b13/README.md` (Zeile 34), eingeschränkt mit
     `tests/_b13/test_b13_soll.py -k 'termin or kunstwort or namenslisten'` → `8 passed, 19 deselected in 9.16s`; darunter
     `test_termin_vornamen_sind_erkennbar_erfunden`. Die übrigen B13-Tests habe ich nicht ausgeführt.
-  - Was sich an den Fällen ändert: nur der Vorname (in `freitext` und `soll.pii`). Vergleich alter Stand (`a861165`) gegen neuen
+  - Was sich an den Fällen ändert: nur der Vorname (in `freitext` und `soll.pii`). Vergleich alter Stand (`388b574`) gegen neuen
     über Index 1–1000 im Mock: nach Ausblenden von Vorname und `eingang_sim` 0 abweichende Fälle (payload, soll, marker).
     PII aus dem Soll steht in allen 1000 Fällen wörtlich im Freitext (zusätzlich per Test über 300 Fälle).
   - Ungeprüft bleibt wie oben: Live-Modus, Lauf im Netz, `make test-int`.
@@ -1059,7 +1059,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - Taktgenauigkeit neu gemessen, mit Leser: 30 bis 10800/h höchstens 0,06 % Abweichung. Berichtigung: Von den sieben roten Takt-Tests gehören 4 zur Bremse und 3 zu B13-6, nicht 5 und 2.
 - Mutationsprobe von B13 wiederholt: 31 von 32 bemerkt; eigene des Prüfers 14 von 18 (NP13-4: N2, N4, N6, N10 bemerkt die Suite nicht).
 - B13-1 nachgemessen: 976 von 2614 (Überweisung) und 1935 von 3867 (Diktat) Soll-Codes stehen nur als Text im Fall, 0 ohne Code und ohne Text. Exakte Gleichheit findet 415 der 976 nicht. **Vorgabe für `icd_suchen` (T43):** normalisieren (Groß/Klein, „Beispiel:“, „V. a.“), dann Wortmengen-Enthaltensein; keine unscharfe Suche (ähnlichste Bezeichnungen 0,89).
-- **Behoben nach der Nachprüfung (Lead, `c5cf183`):** NP13-1 (Abriss mitten im Umlaut machte das Gold unlesbar), NP13-2 (kurzer Schreibvorgang). Tests des Prüfers: vorher `2 failed, 36 passed`, jetzt `38 passed`. NP13-5: „Probert“, „Synthia“, „Testinger“ ersetzt (Build-Agent); dass die Kunstwörter keine echten Namen sind, ist an keiner Quelle geprüft.
+- **Behoben nach der Nachprüfung (Lead, `f0b126a`):** NP13-1 (Abriss mitten im Umlaut machte das Gold unlesbar), NP13-2 (kurzer Schreibvorgang). Tests des Prüfers: vorher `2 failed, 36 passed`, jetzt `38 passed`. NP13-5: „Probert“, „Synthia“, „Testinger“ ersetzt (Build-Agent); dass die Kunstwörter keine echten Namen sind, ist an keiner Quelle geprüft.
 - **Offen (niedrig):** NP13-3 (live bei 10800/h nur rund 8985/h, weil Generatoren und Fachagenten sich 5 Modellaufrufe je Sekunde teilen; Status meldet nichts) → README „Grenzen“; NP13-4; NP13-7.
 - **Für Phase 3 (NP13-8):** Abrechnungsagenten rechnen das Alter aus dem Jahr in `quartal`, nicht aus dem Eingangsjahr; sonst kippt die Altersprüfung in 9 von 5000 Fällen.
 
@@ -1272,8 +1272,8 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     Verschwinden der Störungszeilen. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
 
 ### T33 Prüfung Dashboard
-- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14 und B15 zusammengeführt (`93a1157`, `d967f0b`); die Tabelle unten zeigt noch den Stand der Aufträge, die Nachprüfung trägt den tatsächlichen Stand ein
-- Bericht, Skripte und 27 Bildschirmfotos: `docs/pruefung/phase2/b16/`. Geprüft gegen das laufende Netz (Mock, `CASES_PER_HOUR=3600`), Stand `c430c6f`.
+- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14 und B15 zusammengeführt (`60e6a89`, `c333ead`); die Tabelle unten zeigt noch den Stand der Aufträge, die Nachprüfung trägt den tatsächlichen Stand ein
+- Bericht, Skripte und 27 Bildschirmfotos: `docs/pruefung/phase2/b16/`. Geprüft gegen das laufende Netz (Mock, `CASES_PER_HOUR=3600`), Stand `ea1b942`.
 - Gehalten hat: Oberfläche gegen echte API ohne Feldabweichung, ohne JS-Ausnahme; 14 Zahlenvergleiche Anzeige ↔ API ↔ Quelle (SQLite/Redis) ohne Abweichung; kein schreibender Endpunkt (alle Schreibmethoden 405; 6468 Anfragen in 60 s ließen Redis und SQLite unverändert); Injektions- und XSS-Proben ohne Wirkung; API übersteht Redis-Ausfall (503 statt Absturz) und erholt sich.
 - **Ungeprüft** (laut B16): andere Browser, Bildschirmleser, große Datenmengen (gemessen bis rund 700 Fälle), Dead Letter und Freigaben mit Daten aus dem echten Netz, mehr als ein Replikat.
 
@@ -1293,8 +1293,8 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 
 **Nachprüfung der Nacharbeit (2026-12-17, neuer unabhängiger Prüfer; Bericht `docs/pruefung/phase2/b16/nachpruefung.md`, Belege in `b16/nach/`): Zustimmung mit Auflagen.** Die Tabelle oben zeigt die Aufträge; der tatsächliche Stand:
 - Gemessen behoben: B16-2, -3 (Beenden 3,4 s statt 40 s), -4, -5 (Störung nach 0,7 bis 2 s), -6, -8, -9, -11. Teilweise: B16-10 (nur Sammelverweis A10).
-- **B16-1 war nicht behoben:** Auf diesem Rechner (Colima) meldete `make mock` bei belegtem Port Erfolg. **Behoben (Lead, `3f41c3a`):** `make mock`/`make up` fragen nach dem Start `/api/health` ab und enden sonst mit Fehler. Nachgestellt: Port 8080 belegt → Fehler; Port 8081 → Start.
-- **B16-7/NP16-6 behoben (Lead, `3f41c3a`):** Dashboard bekommt die Umgebungsdatei der Agenten nicht mehr; im laufenden Dienst kein Name mit KEY/MODEL/TOKEN außer `GPG_KEY` des Basis-Images. In einem Checkout mit Secret-Datei nicht nachgemessen.
+- **B16-1 war nicht behoben:** Auf diesem Rechner (Colima) meldete `make mock` bei belegtem Port Erfolg. **Behoben (Lead, `f6aea1a`):** `make mock`/`make up` fragen nach dem Start `/api/health` ab und enden sonst mit Fehler. Nachgestellt: Port 8080 belegt → Fehler; Port 8081 → Start.
+- **B16-7/NP16-6 behoben (Lead, `f6aea1a`):** Dashboard bekommt die Umgebungsdatei der Agenten nicht mehr; im laufenden Dienst kein Name mit KEY/MODEL/TOKEN außer `GPG_KEY` des Basis-Images. In einem Checkout mit Secret-Datei nicht nachgemessen.
 - Gehalten hat: Vertrag (12 685 Einzelprüfungen, 0 Abweichungen), 29 Zahlenvergleiche API ↔ Quelle, nur lesend (6776 Anfragen in 60 s), XSS/Injektion ohne Wirkung, 1 000 003 Fälle (langsamste Antwort rund 1,0 s).
 - **Offen:** NP16-2 (mittel: Absturz und Neustart eines Gruppenprozesses hinterlässt keine Meldung; der Kern schreibt dafür keinen Audit-Eintrag) → mit dem Chaos-Test T64; NP16-3 (Meldungstabelle bricht bei langem Text aus), NP16-4 (Traceback je offener SSE-Verbindung beim Beenden), NP16-5 (Index auf `audit.action` fehlt). Keine Tests der Oberfläche: 4 von 4 Mutationen in `app.js` unbemerkt.
 
@@ -2278,7 +2278,7 @@ Live-Modus ungeprüft)
 
 ### T50 Prüfung Abrechnung
 - Besitzer: B27 · Abhängig von: T45, T46 · Status: Prüfung erledigt, Urteil **Zustimmung mit Auflagen**; Behebung und Nachprüfung stehen aus
-- Bericht, Tests und Befehl: `docs/pruefung/phase3/b27/` (`bericht.md`, `README.md`). Nur Mock und fakeredis, Stand des Codes `a56ecd3`.
+- Bericht, Tests und Befehl: `docs/pruefung/phase3/b27/` (`bericht.md`, `README.md`). Nur Mock und fakeredis, Stand des Codes `3e005b5`.
 - Läufe am Prüftag (Befehl aus dem README): alles außer Netz-Massentest `86 failed, 167 passed, 2 deselected in 21.12s`; Netz-Massentest mit `-e B27_N=300`: `1 failed, 1 passed in 614.42s`. Jeder rote Test ist im Bericht einem Befund zugeordnet.
 - Gehalten hat: 300 von 300 Generator-Fällen im ganzen Netz in `wartet_auf_freigabe`, 0 Abweichungen vom Gold (`fehler`, `korrekt_abrechenbar`, `kennzahlen`), Abrechnung unverändert, 0 Dead Letter, 3300 Modellaufrufe `ok`, Quartalssummen = Gold; nur „freigegeben“ schließt ab, alles andere bricht ab; genau ein Quartalsabschluss bei 12 Instanzen, Neustart, doppelter Zustellung und Redis-Fehler um `EXEC`; ein Modell, das Funde erfindet oder verschweigt, ändert `fehler`, `korrekt_abrechenbar` und `kennzahlen` nie; Freitext erreicht kein Modell (7 eigene Formulierungen); 1400 Modellaufrufe über 200 Fälle ohne Pseudonym, Freitext, Geburtsjahr; harte Regeln eingehalten.
 - Befunde:
@@ -2761,7 +2761,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     gleich geändert) und mit den echten Kritikern (jede anwendbare Probe abgelehnt mit der zugeordneten Art).
     `docker compose --profile test run --rm --no-deps test pytest -q tests/eval`: 39 passed, 1 skipped (echtes Redis
     nur unter `make test-int`); `make lint` sauber.
-  - Neue Zahlen (`make eval` auf main, Commit 6c3a4b2 plus Arbeitsbaum, Mock, 50 Fälle je Typ, 3 Läufe; Laufzeit 39,7 s,
+  - Neue Zahlen (`make eval` auf main, Commit 35f4bb8 plus Arbeitsbaum, Mock, 50 Fälle je Typ, 3 Läufe; Laufzeit 39,7 s,
     Rückgabe 0): Befundquote und „mit erwarteter Art“ je Kritiker: eingang 50/50, ueberweisung 35/35, arztbrief 50/50,
     abrechnung 50/50, konsistenz 129/129, belegtreue 44/44; Fehlalarm 0 bei allen (0/50, 0/35, 0/50, 0/50, 0/129,
     0/44); Briefe ohne Ablehnung durch `krit-belegtreue` 44/44. Übrige Kennzahlen unverändert (Routing 50/50, 200/200,
@@ -2921,21 +2921,21 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   belegbar machen; Kern).
 
 ### T65 Prüfung Kritiker/Steuerung
-- Besitzer: B46 · Abhängig von: T60–T62 · Status: fertig, Schlussprüfung: Zustimmung (c641a85)
+- Besitzer: B46 · Abhängig von: T60–T62 · Status: fertig, Schlussprüfung: Zustimmung (6855b8b)
 - Bericht und Tests: `docs/pruefung/phase4/b46/` (Befunde B46-1 bis B46-18)
-- Dritte Runde: B46-4 Rest (B41, 2edbcb4), B46-14 und B46-17 (B42), B46-18 (Lead, 7a1f5e0)
+- Dritte Runde: B46-4 Rest (B41, 5ee5986), B46-14 und B46-17 (B42), B46-18 (Lead, 710bf2a)
 - Als Grenze statt Behebung: B46-15, B46-16 (T60), B46-10 und offene Teile von B46-14 (T61), Absender als Selbstangabe (E23)
 
 ### T66 Prüfung Messung
-- Besitzer: B47 · Abhängig von: T63, T64 · Status: fertig, Bedingungen erfüllt, Schlussprüfung: Zustimmung (2624282)
+- Besitzer: B47 · Abhängig von: T63, T64 · Status: fertig, Bedingungen erfüllt, Schlussprüfung: Zustimmung (8fa64be)
 - Bericht und Tests: `docs/pruefung/phase4/b47/` (Befunde B47-1 bis B47-13)
-- Bedingungen: B47-12 behoben (B45, f6ec810); Eval und 10-Minuten-Chaos-Lauf auf f384b41 ohne „-dirty“ (erfüllt)
-- Dritte Runde: B47-9 (Lead, 7a1f5e0; Berichtstexte B44, B45), B47-10 bis B47-12 (B45, f6ec810), B47-13 (B44, 9344bf6)
+- Bedingungen: B47-12 behoben (B45, a5ffacc); Eval und 10-Minuten-Chaos-Lauf auf d896d8b ohne „-dirty“ (erfüllt)
+- Dritte Runde: B47-9 (Lead, 710bf2a; Berichtstexte B44, B45), B47-10 bis B47-12 (B45, a5ffacc), B47-13 (B44, e0ab8fa)
 
 ### Abnahme Phase 4 (Lead, 2026-12-18)
-- Endstand Code f384b41; volle Suite: `make test` 3215 passed, `make test-int` 3216 passed, `runner --check` OK (40 Agenten, 4 Playbooks).
-- Berichte auf f384b41 ohne „-dirty“: `docs/eval-report.*` (1fc1979), `docs/chaos-report.*` (10 Minuten, bestanden, 79dc297).
-- Prüfer: B46 stimmt zu (c641a85), B47 stimmt zu (2624282); beide mit Grenzen für die README, Liste unten.
+- Endstand Code d896d8b; volle Suite: `make test` 3215 passed, `make test-int` 3216 passed, `runner --check` OK (40 Agenten, 4 Playbooks).
+- Berichte auf d896d8b ohne „-dirty“: `docs/eval-report.*` (14266b1), `docs/chaos-report.*` (10 Minuten, bestanden, 05fb4f8).
+- Prüfer: B46 stimmt zu (6855b8b), B47 stimmt zu (8fa64be); beide mit Grenzen für die README, Liste unten.
 - Handtest (`DASHBOARD_PORT=8081 make mock`, Port 8080 auf dem Rechner belegt; Bestand aus früheren Läufen):
   - Freigabe per `review.decided`: Absender `gen-termin` von der Engine verworfen (Log-Warnung, Fall bleibt in Freigabe), Absender `mensch` schließt den Fall ab; Dashboard zeigt „durch Mensch freigegeben“.
   - `docker compose kill kritiker`: Watchdog meldet nach etwa 13 s `prozess-ausgefallen`, Dashboard „Störung“ mit 6 Kritikern ohne Lebenszeichen, Orchestrator entscheidet nach Runbook `agent-fehlerhaeufung` „Mensch informieren“ mit Begründung. Docker startet den so beendeten Container nicht neu (bekannt, B01-3); von Hand gestartet.
@@ -2997,16 +2997,16 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 - Akzeptanz: Definition of Done 1–5 einzeln belegt; frischer Klon startet in 3 Befehlen.
 - B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
   README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
-- Befunde (B37, 2026-12-18, Stand `4ff77d6`, Bericht `docs/pruefung/phase5/b37/bericht.md`): **Zustimmung mit Auflagen.**
+- Befunde (B37, 2026-12-18, Stand `6dcc68d`, Bericht `docs/pruefung/phase5/b37/bericht.md`): **Zustimmung mit Auflagen.**
   Frischer Klon: `make setup`, `make mock` → 11 Dienste healthy, Dashboard 40/40 aktiv, 0 Stubs, nach ~14 min Fälle in
   allen 4 Playbooks, 0 Tracebacks (DoD 1 erfüllt). Secret-Scan Arbeitsbaum und `git log -p --all`: sauber, Secret-Datei
   nie eingecheckt. Inhalte (Session-Logs, Aktivitätslog, Historie): 0 Treffer der Schwärzungsmuster. Synthetik, README-Zahlen,
   Agententabelle (40, 30/10): ohne Abweichung.
   - B37-1 hoch: 157 von 216 Commits auf `main` tragen als Autor/Committer eine echte Identität (Muster aus `redact.local`,
-    keine Platzhalter-Domain), `935fb39`…`58e37e6`. Vor Veröffentlichung Historie bereinigen; bis dahin DoD 5 offen.
+    keine Platzhalter-Domain), `e97bf39`…`5900d90`. Vor Veröffentlichung Historie bereinigen; bis dahin DoD 5 offen.
   - B37-9 mittel: `make test` → `1 failed, 3245 passed, 4 skipped, 6 xfailed, 1 xpassed`; `make test-int` →
     `1 failed, 3246 passed, 2 skipped, 7 xfailed, 1 xpassed`; rot `tests/test_haertung.py::test_b02_16_22_live_pfad_sdk_vorgaben_und_doppelte_ergebnisse`
-    (`KeyMissing` aus `320149d`, besteht nur mit Key in der Umgebung).
+    (`KeyMissing` aus `8400356`, besteht nur mit Key in der Umgebung).
   - B37-2/-3/-4 mittel: Dauerlauf besteht trotz Engine-Stillstand mitten im Fenster, versiegender Einspeisung und eines
     dauerhaft zurückgestellten Falls mitten im Playbook (Gegentests `docs/pruefung/phase5/b37/test_b37_dauerlauf.py`:
     `4 failed, 3 passed`). B38-Tests `tests/dauerlauf`: 29 passed.
@@ -3024,7 +3024,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 
 ### T72 Dauerlauf-Messung
 - Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: fertig, B37 Zustimmung mit Auflagen (B37-2 bis -4 als Grenze)
-  (Code 9741f0f)
+  (Code b5c4205)
 - Ziel: `python -m src.dauerlauf` beobachtet das laufende Mock-Netz `DAUERLAUF_MINUTES` lang (Standard 60) **ohne
   Eingriff**, sammelt Stichproben (Agenten, Queues, Fälle je Playbook und Zustand, Dead Letter, Neustarts) und prüft am
   Ende mit den Prüfungen aus `src/chaos/pruefungen.py` auf Verlust, Dubletten, Fortschritt je Playbook und 40 lebende
@@ -3066,9 +3066,9 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
     Auftrag weit zurück: Prüfung 4 sieht erklärtes Warten, Prüfung 5 scheitert für `arztbrief_standard`), bei Dead Letter
     im Lauf (Prüfung 6), bei fehlenden Agenten (Gruppe `betrieb` beendet, Prüfung 1); Parameterprüfung; kein Eingriff.
   - Probelauf im echten Netz, eigenes Compose-Projekt und eigenes Image-Tag (das geteilte `medic-center:dev` blieb
-    unberührt): Image aus 9741f0f gebaut, `COMPOSE_PROJECT_NAME=b38probe DASHBOARD_PORT=8093 LLM_MODE=mock
+    unberührt): Image aus b5c4205 gebaut, `COMPOSE_PROJECT_NAME=b38probe DASHBOARD_PORT=8093 LLM_MODE=mock
     CASES_PER_HOUR=600 docker compose -f docker-compose.yml -f <override mit image: medic-center:b38probe> up -d`, dann
-    `… run --rm --no-deps -T -e DAUERLAUF_COMMIT=9741f0f -e DAUERLAUF_MINUTES=3 -e DAUERLAUF_INTERVALL_S=15
+    `… run --rm --no-deps -T -e DAUERLAUF_COMMIT=b5c4205 -e DAUERLAUF_MINUTES=3 -e DAUERLAUF_INTERVALL_S=15
     -e DAUERLAUF_REPORT_DIR=/probe -v <ignorierter Ordner>:/probe engine python -m src.dauerlauf` → Rückgabe 0,
     **bestanden** (Bericht nicht committet, danach gelöscht). Zahlen: Fenster 180 s, 13 Stichproben, in allen 40/40
     Agenten; Endprüfung nach 10,1 s; 30 Fälle im Fenster (600/h gemessen), 33 im Lauf; je Playbook erreicht: Termin 11
@@ -3104,7 +3104,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
   - Neutraler Text in `mock_urteil` („läuft nur im Mock“ statt „der Chaos-Test …“), Besitzer `src/chaos`.
 
 ### Abnahme Phase 5 (Lead, 2026-12-18)
-- 1-h-Lauf (DoD 2): `COMPOSE_PROJECT_NAME=lauf1h DASHBOARD_PORT=8082 DAUERLAUF_CASES_PER_HOUR=600 make dauerlauf` auf `4ff77d6`
+- 1-h-Lauf (DoD 2): `COMPOSE_PROJECT_NAME=lauf1h DASHBOARD_PORT=8082 DAUERLAUF_CASES_PER_HOUR=600 make dauerlauf` auf `6dcc68d`
   ohne „-dirty“, frisches Volume, 08:09–09:09 UTC → **bestanden**, 7/7 Prüfungen, 61 Stichproben je 40/40 Agenten, 549 Fälle,
   0 Dead Letter, 0 Watchdog-Neustarts, 4523 Mock-Aufrufe. Bericht `docs/dauerlauf-report.*`, Zahlen in README Abschnitt 10.
 - Auswertung des Leads zu B37-2/-3 aus den Stichproben: in 56 von 60 Minuten neue Fälle; die vier Minuten ohne neuen Fall
@@ -3115,10 +3115,10 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 - Handtest Dashboard (Port 8082, nach dem Lauf): 40/40 aktiv, 0 Stubs, 8/8 Prozesse, 0 Dead Letter, 277 offene Freigaben,
   Budget 90,4 % „Drossel“, Meldungen `budget-drossel` und `orchestrator-hinweis`. L5-4: Kachel „Modus MOCK – keine
   Modellaufrufe“ steht neben 4,52 $ Tagesbudget; dass Mock-Kosten simuliert sind, sagt die Oberfläche nicht (Grenze).
-- Auflagen B37: B37-9 behoben (`affb6a1`), B37-7 und B37-8 behoben (`0cd97a2`), B37-5 und B37-6 als Grenze, B37-1 durch
+- Auflagen B37: B37-9 behoben (`33851d5`), B37-7 und B37-8 behoben (`36ffc41`), B37-5 und B37-6 als Grenze, B37-1 durch
   Umschreiben der Autorenangaben vor der Veröffentlichung (Anweisung des Auftraggebers 2026-12-18: „Ja mach mal“).
 - Live ohne Key (DoD 3) siehe T71, L5-1/L5-2. Ein echter API-Aufruf fehlt weiterhin.
-- Suite nach allen Behebungen (Code `0cd97a2`): `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, ruff sauber;
+- Suite nach allen Behebungen (Code `36ffc41`): `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, ruff sauber;
   `make test-int` → `3247 passed, 2 skipped, 7 xfailed, 1 xpassed`.
 - Session-Export (`make sessions`): 63 Session-Dateien; Leak-Suche über 705 versionierte Dateien: 0 Namen, 0 Keys,
   E-Mail-Treffer nur Dekoratoren und Platzhalter-Domains.
@@ -3151,8 +3151,8 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 | E20 | 2026-12-17 | Phase 4 ist freigegeben; unabhängige Nachprüfung der Phase-3-Nacharbeit und Live-Stichprobe nur auf ausdrücklichen Wunsch | Antwort des Auftraggebers vor dem Leeren des Verlaufs, danach wörtlich „Starte Phase 4“ | freigegeben 2026-12-17 |
 | E21 | 2026-12-17 | `krit-konsistenz` läuft in Überweisung, Arztbrief und Abrechnung, `krit-belegtreue` im Arztbrief (Playbook-Versionen 3, 2, 3). Der Orchestrator bekommt einen geschlossenen Maßnahmenkatalog ohne Abbruch und ohne Neustart; die Engine wiederholt einen Schritt auf Anordnung höchstens zweimal; eine angeordnete Pause der Einspeisung wirkt höchstens 600 s | Beide Querkritiker standen in keinem Playbook und wären nie aufgerufen worden. Neustarts ordnet allein der Watchdog an (E10). Grenzen im Kern, damit kein Modellvorschlag sie lockern kann (B02: Wiederholen ohne Obergrenze) | umgesetzt im Kern, Bau in T60–T62 |
 | E22 | 2026-12-17 | Kennungen der Phase 4 sind B41–B47 statt B29–B35 | B29–B33 wurden in der Nacharbeit zu Phase 3 vergeben | umgesetzt |
-| E23 | 2026-12-18 | Der Kern nimmt `orchestrator.command` nur vom Absender `orchestrator` an und führt nur `eskalieren` und `wiederholen` aus, `abbrechen` von niemandem. `review.decided` nur vom reservierten Absender `mensch`, der in keiner Registry steht. **Grenze:** Der Absender eines Ereignisses ist eine Selbstangabe des sendenden Prozesses, keine Authentifizierung; jeder Code mit Zugriff auf Redis kann ihn fälschen | B46-6, B46-13, B46-18: Befehle und Entscheidungen kamen von jedem Agenten an. Eine echte Authentifizierung (signierte Ereignisse) ist im Projektrahmen nicht gebaut. Das Dashboard kann Freigaben nur anzeigen, nicht entscheiden | umgesetzt (a30038a, 1e5f734, 7a1f5e0) |
-| E24 | 2026-12-18 | Eine Quelle in `krit-belegtreue` deckt eine Aussage nur innerhalb genau einer Sinneinheit (Satz oder Zeilenglied), in der Reihenfolge der Quelle; zurückgenommene Stellen („nein Korrektur“) decken nichts | B46-3, B46-10, B46-11, B46-17; Vertrag Phase 3, Abschnitt 5 | umgesetzt (42bb021, dritte Runde) |
+| E23 | 2026-12-18 | Der Kern nimmt `orchestrator.command` nur vom Absender `orchestrator` an und führt nur `eskalieren` und `wiederholen` aus, `abbrechen` von niemandem. `review.decided` nur vom reservierten Absender `mensch`, der in keiner Registry steht. **Grenze:** Der Absender eines Ereignisses ist eine Selbstangabe des sendenden Prozesses, keine Authentifizierung; jeder Code mit Zugriff auf Redis kann ihn fälschen | B46-6, B46-13, B46-18: Befehle und Entscheidungen kamen von jedem Agenten an. Eine echte Authentifizierung (signierte Ereignisse) ist im Projektrahmen nicht gebaut. Das Dashboard kann Freigaben nur anzeigen, nicht entscheiden | umgesetzt (9bcaadc, 301526d, 710bf2a) |
+| E24 | 2026-12-18 | Eine Quelle in `krit-belegtreue` deckt eine Aussage nur innerhalb genau einer Sinneinheit (Satz oder Zeilenglied), in der Reihenfolge der Quelle; zurückgenommene Stellen („nein Korrektur“) decken nichts | B46-3, B46-10, B46-11, B46-17; Vertrag Phase 3, Abschnitt 5 | umgesetzt (2e903ce, dritte Runde) |
 
 | E25 | 2026-12-18 | Phase 5 bekommt einen dritten Bau-Agenten B38 für die Dauerlauf-Messung (`src/dauerlauf`, `make dauerlauf`); der 1-h-Lauf läuft in eigenem Compose-Projekt mit frischem Volume | DoD 2 verlangt 1 h ohne Eingriff, es gab dafür nur den Chaos-Test (mit Eingriffen). Eigenes Projekt, damit Altdaten (eskalierte Fälle von Playbook-Wechseln) die Messung nicht verfälschen und kein Volume gelöscht wird | entschieden |
 

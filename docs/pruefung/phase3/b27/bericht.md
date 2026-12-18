@@ -1,6 +1,6 @@
 # Prüfung B27 (T50): Abrechnung aus Phase 3
 
-Stand: 2026-12-17 · Prüfer: B27 · Stand des Codes: `a56ecd3` · nur Mock-Modus, kein Live-Aufruf.
+Stand: 2026-12-17 · Prüfer: B27 · Stand des Codes: `3e005b5` · nur Mock-Modus, kein Live-Aufruf.
 
 Geprüft: `src/agents/abrechnung/` (acht Agenten, `_hilfen_b22.py`, `_hilfen_b23.py`), Prompts `abr-*.v1.md`,
 `playbooks/abrechnung_quartal.yaml`, `tests/abrechnung/`. Kein Produktivcode und kein bestehender Test wurde

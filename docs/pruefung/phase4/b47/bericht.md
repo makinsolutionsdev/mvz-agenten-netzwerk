@@ -1,6 +1,6 @@
 # Bericht B47 – Prüfung Messung (Eval T63, Chaos-Test T64)
 
-Prüfer: B47, unabhängig, nichts davon gebaut. Stand: main, HEAD `ed7163d`, 2026-12-18. Maßstab: Vertrag Phase 4,
+Prüfer: B47, unabhängig, nichts davon gebaut. Stand: main, HEAD `d005c06`, 2026-12-18. Maßstab: Vertrag Phase 4,
 Abschnitte 4 und 5; STAND.md, Blöcke T63 und T64. Nur gelesen und in einer Kopie im Container ausgeführt; keine
 Datei außerhalb dieses Ordners geändert, kein Bericht unter `docs/` überschrieben, kein Docker-Chaos-Lauf.
 
@@ -71,7 +71,7 @@ geschlecht). Die Rechnung prüft die Formel, nicht die Güte der Agenten.
 - Erster Absatz von `docs/eval-report.md`: „Mock-Agent gegen Mock-Generator“: hält.
 - Abschnitt „Live (Qualität)“: 10 Kennzahlen, jede „nicht gemessen“, keine Zahl: hält.
 - Kosten: „Rechenwert aus geschätzten Tokens …, kein ausgegebenes Geld“: hält.
-- Befehl und Datum stehen in beiden Berichten. **Commit:** Eval-Bericht nennt `6c3a4b2`, gemessen wurde mit
+- Befehl und Datum stehen in beiden Berichten. **Commit:** Eval-Bericht nennt `35f4bb8`, gemessen wurde mit
   nicht eingechecktem Code; Chaos-Bericht nennt keinen Commit (B47-1).
 
 ## 3. Kritiker-Messung kann scheitern
@@ -136,7 +136,7 @@ Gegenstand dieser Läufe):
 
 Der veröffentlichte Sabotage-Bericht (`docs/chaos-report.sabotage.json`) stimmt mit dem Text in STAND überein
 (`ABR-000029`, Prüfung 2 und 4 nicht bestanden, Rückgabe 1). Er stammt von 20:59 UTC und damit aus der Zeit vor
-der Nacharbeit zur Einspeisepause (Commit `ed7163d`); mein eigener Sabotage-Lauf zeigt dasselbe Verhalten auf
+der Nacharbeit zur Einspeisepause (Commit `d005c06`); mein eigener Sabotage-Lauf zeigt dasselbe Verhalten auf
 dem jetzigen Stand.
 
 Gebaute Zustände (eigene, zusätzlich zu `tests/chaos/test_pruefungen.py`): Prüfung 2 und 4 bestehen trivial bei
@@ -179,13 +179,13 @@ hängen bleibt (B47-5), und wenn alle nach dem Störungsende angelegten Fälle e
 
 ### B47-1 (mittel) – Herkunft der Berichte: Commit falsch oder fehlend
 
-- Eval: `docs/eval-report.md` nennt „Commit 6c3a4b2“. Die gemessenen Verfälschungen stehen dort nicht:
-  `git show 6c3a4b2:src/eval/verfaelschung.py | grep -c "Pflichtfeld fehlt in Quelle"` → 0;
-  `git show 2116ab4:src/eval/verfaelschung.py | grep -c …` → 1. Der Bericht wurde mit nicht eingechecktem Code
-  erzeugt (STAND T63: „Commit 6c3a4b2 plus Arbeitsbaum“), der Kopf sagt das nicht. Ursache: `make eval` setzt
+- Eval: `docs/eval-report.md` nennt „Commit 35f4bb8“. Die gemessenen Verfälschungen stehen dort nicht:
+  `git show 35f4bb8:src/eval/verfaelschung.py | grep -c "Pflichtfeld fehlt in Quelle"` → 0;
+  `git show 77a14ac:src/eval/verfaelschung.py | grep -c …` → 1. Der Bericht wurde mit nicht eingechecktem Code
+  erzeugt (STAND T63: „Commit 35f4bb8 plus Arbeitsbaum“), der Kopf sagt das nicht. Ursache: `make eval` setzt
   `EVAL_COMMIT=$(git rev-parse --short HEAD)` ohne Kennzeichen für einen geänderten Arbeitsbaum.
 - Chaos: `docs/chaos-report.md` und `.sabotage.md` nennen keinen Commit. Der Sabotage-Bericht stammt aus einem
-  älteren Stand (20:59 UTC, vor `ed7163d`), ohne dass der Bericht es zeigt.
+  älteren Stand (20:59 UTC, vor `d005c06`), ohne dass der Bericht es zeigt.
 - Vorschlag: `git describe --always --dirty` (oder `rev-parse` plus `git status --porcelain`) in beiden Make-Zielen
   übergeben und in den Kopf schreiben; Berichte nur aus eingechecktem Stand erzeugen.
 
@@ -266,9 +266,9 @@ hängen bleibt (B47-5), und wenn alle nach dem Störungsende angelegten Fälle e
 
 ---
 
-# Nachprüfung (2026-12-18, main bei `0d3752c`, während des Laufs `51570c4`)
+# Nachprüfung (2026-12-18, main bei `80c2780`, während des Laufs `7c18e59`)
 
-Auftrag: Behebungen von B44 (`b7a8887`), B45 (`8dc8f29`), Makefile (`3606f8c`) unabhängig nachprüfen, Umgehungen
+Auftrag: Behebungen von B44 (`2c04076`), B45 (`caf0f3e`), Makefile (`e240d7e`) unabhängig nachprüfen, Umgehungen
 versuchen, Abweichung der Neustart-Ereignisse klären. Bestehende Testdateien unverändert; neu:
 `test_b47_nach_behebungen.py` (positive Fassungen), `test_b47_nach_umgehungen.py`, `test_b47_nach_neustarts.py`.
 
@@ -281,7 +281,7 @@ B47-6, B47-7): Die Mängel bestehen in der gebauten Form nicht mehr. Ihre positi
 
 | Befund | Urteil | Beleg |
 |---|---|---|
-| B47-1 Commit | **teilweise** | Kennung im Kopf beider Berichte, `-dirty` bei geänderter Datei unter `src/`, `data/`, `Makefile` (im Wegwerf-Klon nachgestellt, siehe B47-9). Neue, nicht eingecheckte Dateien erkennt sie nicht (B47-9). Eval-Bericht steht auf `3606f8c`; seitdem geändert: Kritiker (`c41328c`, `42bb021`), Orchestrator, Engine. Die Kritiker-Befundquote im Bericht misst also nicht den Endstand |
+| B47-1 Commit | **teilweise** | Kennung im Kopf beider Berichte, `-dirty` bei geänderter Datei unter `src/`, `data/`, `Makefile` (im Wegwerf-Klon nachgestellt, siehe B47-9). Neue, nicht eingecheckte Dateien erkennt sie nicht (B47-9). Eval-Bericht steht auf `e240d7e`; seitdem geändert: Kritiker (`038baaa`, `2e903ce`), Orchestrator, Engine. Die Kritiker-Befundquote im Bericht misst also nicht den Endstand |
 | B47-2 Stub = 0 % | **behoben**, Rest B47-13 | Routing, Falltyp, Matcher, Injection, Korrektur selbst: Stub → aus dem Nenner, „nicht gemessen (Stub)“; eval-runner schweigt. Nicht erfasst: Stub eines vorgelagerten Abrechnungsprüfers |
 | B47-3 `fail` als bestanden | **behoben** | nur `ok` zählt, `fail` getrennt unter `kritiker_nicht_pruefbar` |
 | B47-4 überfällige Zurückstellung | **behoben** | Fälligkeit gegen `now_sim`; Toleranz 60 echte Sekunden × Zeitfaktor (10 080 simulierte s im Bericht). Die Engine gibt alle 0,5 s frei; 60 s sind großzügig, decken aber nur Ausfälle der Freigabe ab, die mehr als 60 s vor der Prüfung begannen (Grenze, kein eigener Befund) |
@@ -293,7 +293,7 @@ B47-6, B47-7): Die Mängel bestehen in der gebauten Form nicht mehr. Ihre positi
 ## Umgehungsversuche
 
 - **B47-1, `-dirty`:** im Wegwerf-Klon unter dem Scratchpad (kein Eingriff ins Repo) die Makefile-Formel
-  ausgeführt: sauber → `0d3752c`; Zeile an `src/eval/kennzahlen.py` → `0d3752c-dirty`; Änderung an
+  ausgeführt: sauber → `80c2780`; Zeile an `src/eval/kennzahlen.py` → `80c2780-dirty`; Änderung an
   `data/knowledge/*` → `-dirty`; an `Makefile` → `-dirty`; vorgemerkt (staged) unter `src/` → `-dirty`; Änderung
   unter `docs/` → ohne Kennzeichen (gewollt); **neue, nicht eingecheckte Datei `src/eval/neu_b47.py` → ohne
   Kennzeichen** (B47-9).
@@ -321,7 +321,7 @@ Ende des Laufs die Einträge in `stream:events` seit `t0`. Der Audit-Logger kür
 neuesten `KEEP_NEWEST = 2000` Einträge, sobald alle Gruppen gelesen haben (`audit_logger.trim`). Im Bericht steht
 also nur der Rest des Streams.
 
-Belege aus `docs/chaos-report.json` (`6e8d807`):
+Belege aus `docs/chaos-report.json` (`9036fe0`):
 - Summe aller gezählten Ereignisse 2064 (≈ Grenze 2000 plus Zuwachs seit der letzten Kürzung).
 - `case.created` 103, angelegt wurden im Test 143 Fälle.
 - `agent.stale` 4 und `agent.restarted` 4 gehören zu den letzten vier Kills (t = 312,4 / 314,4 / 454,4 / 477,2 s).
@@ -396,10 +396,10 @@ Das betrifft den ganzen Block `betrieb.ereignisse` des Berichts, nicht nur die N
 - Den 10-Minuten-Lauf am Ende auf dem Endstand zu wiederholen ist nötig. Es reicht aber nur, wenn vorher B47-12
   behoben ist, sonst stimmen die Ereigniszahlen wieder nicht. Ohne B47-10 und B47-11 beruht das Bestehen von
   Prüfung 4 weiter auf schwachen Bedingungen.
-- **Auch der Eval-Bericht muss auf dem Endstand neu laufen:** Er steht auf `3606f8c`, seitdem haben sich alle
+- **Auch der Eval-Bericht muss auf dem Endstand neu laufen:** Er steht auf `e240d7e`, seitdem haben sich alle
   drei geänderten Kritiker und der Orchestrator geändert. Die Kritiker-Befundquote gilt also nicht für den
   ausgelieferten Code.
-- Den Sabotage-Bericht (`42bb021`) halte ich für ausreichend: Seitdem hat sich nur `src/` außerhalb des
+- Den Sabotage-Bericht (`2e903ce`) halte ich für ausreichend: Seitdem hat sich nur `src/` außerhalb des
   Chaos-Codes geändert, und mein eigener Sabotage-Kurzlauf auf dem jetzigen Stand erkennt den Verlust weiterhin.
 
 ## Urteil aus Sicht Messung
@@ -419,7 +419,7 @@ Bleiben B47-9, B47-10, B47-11 und B47-13 offen, müssen sie in der README unter 
 
 ---
 
-# Schlussprüfung (2026-12-18, main bei `79dc297`, während des Laufs `c641a85`, nur Dokumente dazwischen)
+# Schlussprüfung (2026-12-18, main bei `05fb4f8`, während des Laufs `6855b8b`, nur Dokumente dazwischen)
 
 Lauf (Befehl in README): **ruff sauber; 11 failed, 35 passed in 101.88s**. Die 11 „failed“ sind die strikten
 xfail-Tests der ersten Runde und der Nachprüfung (B47-2 ×2, B47-3, -4, -5, -6, -7, -10, -11, -12, -13). Alle
@@ -431,7 +431,7 @@ darunter die drei Chaos-Kurzläufe, die Handrechnung und die Test-Kritiker.
 
 | Befund | Urteil | Beleg |
 |---|---|---|
-| B47-1 | behoben | beide Berichte auf `f384b41`, ohne `-dirty`; der Kopf beschreibt die Prüfung jetzt neutral |
+| B47-1 | behoben | beide Berichte auf `d896d8b`, ohne `-dirty`; der Kopf beschreibt die Prüfung jetzt neutral |
 | B47-2, B47-13 | behoben | XPASS; vorgelagerter Abrechnungsprüfer als Stub → „nicht gemessen“ |
 | B47-3 bis B47-8 | behoben | wie in der Nachprüfung, unverändert XPASS |
 | B47-9 | behoben | siehe Ablauf unten |
@@ -441,7 +441,7 @@ darunter die drei Chaos-Kurzläufe, die Handrechnung und die Test-Kritiker.
 
 Ablauf zu B47-9 (Wegwerf-Klon unter dem Scratchpad, danach gelöscht): Die Formel aus dem Makefile wurde über
 eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
-- sauber → `79dc297`
+- sauber → `05fb4f8`
 - neue Datei unter `src/` → `-dirty`
 - geänderte Datei unter `src/` → `-dirty`
 - neue Datei unter `data/knowledge/` → `-dirty`
@@ -470,7 +470,7 @@ eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
 
 ## Die Berichte, kritisch gelesen
 
-**Chaos (`docs/chaos-report.*`, `f384b41`, bestanden)**
+**Chaos (`docs/chaos-report.*`, `d896d8b`, bestanden)**
 - **Kopf.** Commit, Befehl, Seed, Beginn des Laufs und erstes Störereignis stehen getrennt da.
   - Störungen 600,3 s + Beruhigung 60,2 s = 660,5 s Lauf gesamt.
   - Beginn 00:46:06 + 660,5 s ≈ 00:57:07, das entspricht „Erzeugt“.
@@ -492,7 +492,7 @@ eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
     unter `ereignisse`.
   - Wirkung: wenige Einträge zu viel, auf die Neustarts hier ohne Einfluss. Niedrig, siehe Grenzen.
 
-**Eval (`docs/eval-report.*`, `f384b41`)**
+**Eval (`docs/eval-report.*`, `d896d8b`)**
 - Kopf korrekt: Commit, neutraler Text zur Prüfung des Arbeitsbaums, Modus, 50 Fälle je Typ, 3 Läufe.
 - Die Zahlen sind gleich wie in der ersten Runde. Bei deterministischem Mock ist das plausibel; meine
   Stimmigkeitsprüfung (716 Proben, Nenner der Dead Letter 5601) besteht weiter.
@@ -504,9 +504,9 @@ eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
   Grenze dazu („nur der Katalog, je Grundfall genau eine“) steht im Bericht.
 - Live: 10 × „nicht gemessen“. Kosten als Rechenwert ausgewiesen (Test `test_bericht_benennung` besteht).
 
-**Sabotage-Bericht (`42bb021`) – reicht mit Hinweis.**
+**Sabotage-Bericht (`2e903ce`) – reicht mit Hinweis.**
 - Er zeigt den Kern: Der Verlust wird erkannt, Rückgabewert 1. Sein Kopf nennt den Stand ehrlich.
-- Er stammt aber aus dem Chaos-Code vor `f6ec810`: Ereignisse noch aus dem Stream gezählt, noch ohne die
+- Er stammt aber aus dem Chaos-Code vor `a5ffacc`: Ereignisse noch aus dem Stream gezählt, noch ohne die
   Beobachtungs-Mindestzeit.
 - Mein Sabotage-Kurzlauf (Seed 4711, `test_kurzlauf_sabotage_verlust_eigener_seed`) erkennt den Verlust auf
   dem jetzigen Code: Prüfung 2 und 4 nennen genau den sabotierten Fall.
@@ -515,14 +515,14 @@ eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
 
 ## Niedrige Punkte für die README unter „Grenzen“ (keine neuen Befunde)
 
-- Die Ereigniszahlen im Chaos-Bericht zählen nach der Schreibzeit des Audit-Eintrags: Im Lauf auf `f384b41`
+- Die Ereigniszahlen im Chaos-Bericht zählen nach der Schreibzeit des Audit-Eintrags: Im Lauf auf `d896d8b`
   steht `case.created` bei 164, angelegt wurden 161 Fälle. Abhilfe wäre der Zeitstempel aus der Stream-ID
   (`dedup_key`).
 - Ein zugestellter, unbestätigter Auftrag gilt nach 60 s als hängend. Im Live-Betrieb mit langen Modellaufrufen
   kann der Chaos-Test deshalb fälschlich scheitern; gemessen ist nur der Mock.
 - Ein Falltyp gilt als „erreicht“, wenn ein neuer Fall dieses Typs erklärt auf simulierte Zeit wartet. Ob die
   Wartezeit fachlich richtig gesetzt ist, prüft der Chaos-Test nicht.
-- Der Sabotage-Bericht stammt aus dem Chaos-Code vor der dritten Runde (`42bb021`), falls er nicht neu erzeugt wird.
+- Der Sabotage-Bericht stammt aus dem Chaos-Code vor der dritten Runde (`2e903ce`), falls er nicht neu erzeugt wird.
 - Aus der ersten Runde unverändert: Die Kritiker-Befundquote misst nur den Katalog. Die Schwellen des eval-runner
   sind selbst gesetzt. NP16-2: Der Absturz eines Gruppenprozesses ist nur im Chaos-Bericht belegt.
 
@@ -531,6 +531,6 @@ eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
 **Zustimmung zu Phase 4 aus Sicht Messung: ja.**
 - Beide Bedingungen der Nachprüfung sind erfüllt:
   - B47-12 ist behoben.
-  - Eval und 10-Minuten-Chaos-Lauf stehen auf dem eingecheckten Endstand `f384b41`, ohne `-dirty`.
+  - Eval und 10-Minuten-Chaos-Lauf stehen auf dem eingecheckten Endstand `d896d8b`, ohne `-dirty`.
 - Alle Befunde B47-1 bis B47-13 sind behoben.
 - Es bleiben die niedrigen Punkte oben als Vorbehalt. Sie müssen in der README unter „Grenzen“ stehen.

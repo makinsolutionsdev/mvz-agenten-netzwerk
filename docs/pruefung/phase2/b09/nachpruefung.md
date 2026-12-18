@@ -1,8 +1,8 @@
 # Nachprüfung der Nacharbeit zu B09 (Strang Betrieb und Kern)
 
 - Prüfer: NP-Betrieb (unabhängig; kein Produktivcode, keine Tests unter `tests/`, keine Datei von B09 geändert)
-- Stand: Commit `711731f`, Branch `worktree-agent-a8bf656e4d2956da5` · Datum: 2026-12-17
-- Gegenstand: Behebungen zu B09-1 bis B09-18 in `src/core/{llm,limits,runner,bus,agent}.py` (Lead, `d55b471`),
+- Stand: Commit `abd4756`, Branch `worktree-agent-a8bf656e4d2956da5` · Datum: 2026-12-17
+- Gegenstand: Behebungen zu B09-1 bis B09-18 in `src/core/{llm,limits,runner,bus,agent}.py` (Lead, `a676086`),
   `src/agents/betrieb/{kosten_waechter,rate_limiter}.py` (B07), `src/agents/betrieb/{watchdog,audit_logger}.py` (B08)
 - Eigene Tests und Mutationen: `docs/pruefung/phase2/b09/nach/` (laufen in einer Kopie im Container)
 

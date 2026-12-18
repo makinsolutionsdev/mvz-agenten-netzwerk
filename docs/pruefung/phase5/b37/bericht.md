@@ -1,7 +1,7 @@
 # Abgabeprüfung Phase 5 – Bericht B37
 
 Prüfer: B37 (unabhängig; kein Code und keine Doku dieses Repos von mir). Datum: 2026-12-18.
-Geprüfter Stand: `main` = `4ff77d6` („Makefile: Ziel dauerlauf (Wunsch B38)“). Behoben habe ich nichts.
+Geprüfter Stand: `main` = `6dcc68d` („Makefile: Ziel dauerlauf (Wunsch B38)“). Behoben habe ich nichts.
 Befehle und Skripte: [README.md](README.md). Zahlen ohne eigenen Lauf übernehme ich nicht; was ich nicht prüfen
 konnte, steht unter „Nicht geprüft“.
 
@@ -16,7 +16,7 @@ Vor einem Push muss er behoben sein, sonst ist DoD 5 nicht erfüllt.
 | B37-2 | mittel | Dauerlauf besteht, obwohl die Engine 40 % des Fensters stillstand |
 | B37-3 | mittel | Dauerlauf besteht, obwohl die Einspeisung nach 15 % des Fensters versiegte |
 | B37-4 | mittel | Ein Fall, der mitten im Playbook dauerhaft zurückgestellt ist, gilt als „wartet auf simulierte Zeit“; der Dauerlauf besteht |
-| B37-9 | mittel | `make test` und `make test-int` rot: 1 Test scheitert seit `320149d` ohne API-Key in der Umgebung |
+| B37-9 | mittel | `make test` und `make test-int` rot: 1 Test scheitert seit `8400356` ohne API-Key in der Umgebung |
 | B37-5 | niedrig | Fehlende Modell-ID: kein Eintrag in `llm_calls`, Breaker unter Kunstnamen `stufe-<tier>` |
 | B37-6 | niedrig | Gemeinsames Image-Tag `medic-center:dev` für alle Compose-Projekte; mein Klon hat es neu gesetzt |
 | B37-7 | niedrig | Prüferanleitung `docs/pruefung/README.md`: Befehl entfernt `data/knowledge`, Netz-Tests scheitern |
@@ -28,7 +28,7 @@ Isolation (meine, nicht von der README verlangt): `COMPOSE_PROJECT_NAME=b37klon 
 `lauf1h` und Port 8082 nicht berührt (vorher und nachher 12 Container `lauf1h-*` laufend).
 
 ```
-git clone --branch main <Hauptordner> <scratchpad>/b37klon      → 4ff77d6
+git clone --branch main <Hauptordner> <scratchpad>/b37klon      → 6dcc68d
 make setup     → .env aus .env.example, .venv mit ruff, Image gebaut (5,6 s; Schichten bis auf COPY aus dem Cache)
 make mock      → 11 Container gestartet, „Dashboard: http://localhost:8095“ (8,9 s)
 ```
@@ -84,7 +84,7 @@ Git-Identitäten (`git log --all --format='%an|%ae|%cn|%ce'`, gezählt): Platzha
 `python3 docs/pruefung/phase5/b37/identitaeten.py ../../redact.local`:
 ```
 main: Commits 216, davon mit Muster-Identität 157; betroffene Felder {'an ae cn ce'}
-  Zeitraum 2026-12-17 10:13:41 +0100 bis 2026-12-18 08:17:09 +0100; ältester 935fb39, jüngster 58e37e6
+  Zeitraum 2026-12-17 10:13:41 +0100 bis 2026-12-18 08:17:09 +0100; ältester e97bf39, jüngster 5900d90
 --all: Commits 216, davon mit Muster-Identität 157; …
 Domains der betroffenen E-Mails: 1; davon .invalid/.example: 0
 ```
@@ -123,12 +123,12 @@ Weitere Muster in allen versionierten Dateien:
 - Abschnitt 9, Eval: alle 11 Zeilen stimmen mit `docs/eval-report.md` überein (200/200, 50/50, 35/35 und 15
   Rückfragen, 24/24 und „alter“ nicht gemessen, 401/401, 100 %/0 % bei 716 Proben, 5/5, 5/5, 0/95, 200/200,
   0,005544 bis 0,015741 USD, Latenz Termin 0,524/0,594 s und Arztbrief 1,478/1,709 s, 0 und 0/5601),
-  Commit `f384b41`, 600 Fälle.
+  Commit `d896d8b`, 600 Fälle.
 - Abschnitt 9, Chaos: alle 10 Zeilen stimmen mit `docs/chaos-report.md` (bestanden 4/4, 40/40, 164/0,
   1435/0, 10 von 10 in 7,8–9,6 s, 1,6 s, 1 Entscheidung `api-stoerung` 60 s, 0/4, 846/h); Befehl und Seed gleich.
-  Sabotage: `NICHT BESTANDEN`, Prüfungen 2 und 4 rot, `verloren 1`, Commit `2624282` — stimmt.
-- Commit-Kennungen `f384b41`, `2624282`, `c641a85`, `1fc1979`, `79dc297`, `ed98e32`, `320149d` existieren
-  (`git log -1`). Seit `f384b41` geändert: `src/core/llm.py`, `src/core/config.py` (nur Live-Pfad), Kommentar in
+  Sabotage: `NICHT BESTANDEN`, Prüfungen 2 und 4 rot, `verloren 1`, Commit `8fa64be` — stimmt.
+- Commit-Kennungen `d896d8b`, `8fa64be`, `6855b8b`, `14266b1`, `05fb4f8`, `8ea85a4`, `8400356` existieren
+  (`git log -1`). Seit `d896d8b` geändert: `src/core/llm.py`, `src/core/config.py` (nur Live-Pfad), Kommentar in
   `engine.py`, neu `src/dauerlauf`. Die Mock-Berichte sind davon nicht berührt; neu erzeugt sind sie nicht.
 - Abschnitt 8: 59 Sessions (3 Lead) in `INDEX.md` gezählt; 27 Kennungen F01–F26, F-P4-1 im Fehlerprotokoll;
   38 geplante Agenten (`zerlegungsplan.md`); vergebene Kennungen B00–B33, B36–B38, B41–B47 = 44.
@@ -155,7 +155,7 @@ Gelesen: `__main__.py`, `ablauf.py`, `bericht.py`, die vier Testdateien. Die End
 **am Ende** (Prüfungen 1–5) und Summen über das Fenster (6, 7). Die Stichproben im Fenster stehen im Bericht,
 werden aber nicht bewertet; es gibt keine Mindest-Einspeisung und keine Prüfung, dass das Netz durchgehend lief.
 
-Eigene Gegentests (`test_b37_dauerlauf.py`, Befehl im README). Abschließender Lauf auf `4ff77d6`:
+Eigene Gegentests (`test_b37_dauerlauf.py`, Befehl im README). Abschließender Lauf auf `6dcc68d`:
 `4 failed, 3 passed in 209.64s` (rot = Befund: Engine-Stillstand am Ende und in der Mitte, dauerhaft
 zurückgestellter Fall, versiegende Einspeisung). Der Dauerlauf scheitert richtig bei einem hängenden
 Agenten, bei doppeltem Versand (Prüfung 3) und bei einer Freigabe durch `mensch` (Prüfung 7). Er besteht aber in drei Fällen, in denen „alle 4 Playbooks laufen 1 h“ nicht
@@ -197,7 +197,7 @@ dynamische Test von B38 (Stellvertreter) deckt `build_context` und `Store.__init
 Compose die Container vermutlich neu an (Eingriff vor dem Fenster, nicht im Fenster). Eingriffe über `control:`
 oder direkt in Redis/DB sieht der Lauf nicht; das steht offen in seinen Grenzen.
 
-## 7. Kernänderung Live-Modus (`320149d`)
+## 7. Kernänderung Live-Modus (`8400356`)
 
 Gelesen: Diff von `src/core/config.py`, `src/core/llm.py`, `tests/test_llm.py`; `src/core/agent.py`
 (Behandlung von `LLMUnavailable`), `src/agents/fallstrom/basis.py`, `src/agents/betrieb/orchestrator.py`.
@@ -220,7 +220,7 @@ Gelesen: Diff von `src/core/config.py`, `src/core/llm.py`, `tests/test_llm.py`; 
 
 ## 8. Ganze Suite
 
-Image `medic-center:dev` aus dem sauberen Klon von `4ff77d6` (siehe B37-6), Worktree ohne Secret-Datei.
+Image `medic-center:dev` aus dem sauberen Klon von `6dcc68d` (siehe B37-6), Worktree ohne Secret-Datei.
 
 ```
 make test      → All checks passed! · 278 files already formatted ·
@@ -232,22 +232,22 @@ docker compose --profile test run --rm --no-deps test pytest -q <obiger Test> te
 docker compose --profile test down
 ```
 
-### B37-9 (mittel): Suite rot auf `main` durch die Kernänderung `320149d`
-Der Test ruft `LLM(live, …)._get_client()` ohne Key auf. Seit `320149d` wirft `_get_client` dann `KeyMissing`
+### B37-9 (mittel): Suite rot auf `main` durch die Kernänderung `8400356`
+Der Test ruft `LLM(live, …)._get_client()` ohne Key auf. Seit `8400356` wirft `_get_client` dann `KeyMissing`
 (`src/core/llm.py:441`); vorher entstand der Client ohne Fehler. Der Test besteht deshalb nur, wenn in der Umgebung
 des Test-Containers ein API-Key steht (über die Secret-Datei, `env_file` in Compose). Ohne Key — wie im frischen
 Klon und auf jedem Rechner eines Lesers — ist `make test` rot. Gegenprobe mit gesetzter Attrappe nicht ausgeführt:
 Der Sperr-Hook lehnt Befehle mit API-Key ab; die Aussage folgt aus dem Code (Z. 343f. des Tests, Z. 440f. in
-`llm.py`). Der Lead nannte „zwei Tests in `tests/test_llm.py`“, B38 meldete nach `320149d` „3244 passed“ ohne
+`llm.py`). Der Lead nannte „zwei Tests in `tests/test_llm.py`“, B38 meldete nach `8400356` „3244 passed“ ohne
 Fehler (STAND T72); womit dieser Lauf grün war (Key in der Umgebung oder älteres Image unter demselben Tag, B37-6),
-kann ich nicht klären. DoD 2 verlangt „pytest grün“: auf `4ff77d6` ohne Key nicht erfüllt.
+kann ich nicht klären. DoD 2 verlangt „pytest grün“: auf `6dcc68d` ohne Key nicht erfüllt.
 
 ## Weitere Befunde
 
 - **B37-6 (niedrig):** `docker-compose.yml` setzt für alle Dienste `image: medic-center:dev`. Jedes Compose-Projekt
   (auch mit eigenem `COMPOSE_PROJECT_NAME`) baut und nutzt dasselbe Tag. Mein `make setup` im Klon hat das Tag von
   `sha256:b14bb140…` (darauf laufen die Container von `lauf1h`) auf ein neues Image `26e23fad…` aus dem sauberen Klon
-  von `4ff77d6` gesetzt. Laufende Container behalten ihr Image; ein späteres `docker compose run` im Projekt des
+  von `6dcc68d` gesetzt. Laufende Container behalten ihr Image; ein späteres `docker compose run` im Projekt des
   Leads nutzt aber das neue. Gleicher Commit, daher inhaltlich gleich; B38 umging das mit eigenem Tag.
 - **B37-7 (niedrig):** Der Befehl in `docs/pruefung/README.md` schließt `./data` aus und kopiert die Wissensbasis
   nicht zurück; mein erster Lauf damit: `5 failed`, `WissensbasisFehler: meta.json: Datei fehlt in
@@ -267,7 +267,7 @@ kann ich nicht klären. DoD 2 verlangt „pytest grün“: auf `4ff77d6` ohne Ke
 ## Urteil
 
 **Zustimmung mit Auflagen.** Netz, Start aus frischem Klon, README-Zahlen, Agententabelle, Secret-Scan und
-Synthetik sind in Ordnung; die Live-Härtung `320149d` ist im Produktivcode korrekt, hat aber einen bestehenden
+Synthetik sind in Ordnung; die Live-Härtung `8400356` ist im Produktivcode korrekt, hat aber einen bestehenden
 Test rot gemacht (B37-9).
 
 Auflagen:

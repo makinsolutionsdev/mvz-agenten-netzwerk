@@ -1,6 +1,6 @@
 # Nachprüfung der Nacharbeit im Strang Fallstrom (Befunde B13-1 bis B13-12)
 
-- Geprüfter Stand: Commit `711731f`, Branch `worktree-agent-a7dd29ca7123ab197`. Datum: 2026-12-17.
+- Geprüfter Stand: Commit `abd4756`, Branch `worktree-agent-a7dd29ca7123ab197`. Datum: 2026-12-17.
 - Prüfer: unabhängiger Nachprüfer, nicht Autor der geprüften Dateien. Produktivcode, `tests/`, STAND.md und die
   Dateien von B13 wurden nicht verändert. Alles lief im Container; Mock-Modus, kein API-Key, kein echtes Modell.
 - Eigenes Material: `docs/pruefung/phase2/b13/nach/` (Skripte), Rohergebnisse in `nach/ergebnisse/`.
@@ -16,7 +16,7 @@ Vorspann für alle Befehle: `docker compose --profile test run --rm --no-deps -T
 | Kürzel | Befehl |
 |---|---|
 | M-soll, M-icd, M-abrq, M-namen, M-takt | `DC -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 test sh -c "cd /app && timeout 580 python docs/pruefung/phase2/b13/nach/np_messung.py <soll\|icd\|abrq\|namen\|takt>"` |
-| M-alt | wie oben mit `termin_alt <pfad>`; die alte Datei stammt aus `git show a861165:src/agents/fallstrom/gen_termin.py` |
+| M-alt | wie oben mit `termin_alt <pfad>`; die alte Datei stammt aus `git show 388b574:src/agents/fallstrom/gen_termin.py` |
 | T-eigen | `tar -C docs/pruefung/phase2/b13/nach -cf - test_np_basis.py \| DC test sh -c "<Kopie nach /tmp/app, Datei nach tests/_np13> && timeout 400 pytest -q tests/_np13 -p no:cacheprovider -rfs -s"` |
 | T-b13 | Befehl aus dem README von B13, zusätzlich `nach/conftest_b13_kopie.py` als `tests/_b13/conftest.py` in der Kopie (hebt `MAX_RATE`/`MAX_BURST` an) |
 | T-redis | T-b13 und T-eigen ohne `--no-deps`, mit `-e TEST_REDIS_URL=redis://redis:6379/15` |

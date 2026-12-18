@@ -1,6 +1,6 @@
 # B02 Nachprüfung (Ablauf), Phase 1
 
-Unabhängige Nachprüfung der Behebung von B02-1 bis B02-24 (Stand des Codes: Commit 935fb39).
+Unabhängige Nachprüfung der Behebung von B02-1 bis B02-24 (Stand des Codes: Commit e97bf39).
 Die Tests gehören nicht zur Suite und sind von ruff ausgenommen (`docs/pruefung` in `pyproject.toml`).
 
 | Datei | Inhalt | Erwartung |

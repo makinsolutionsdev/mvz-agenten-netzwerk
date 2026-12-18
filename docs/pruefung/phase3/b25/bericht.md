@@ -1,6 +1,6 @@
 # Prüfbericht B25 – Eingang und Datenschutz (T48)
 
-Prüfer: B25 (unabhängig, hat nichts davon gebaut) · Datum: 2026-12-17 · Stand: `a56ecd3` · nur Mock-Modus
+Prüfer: B25 (unabhängig, hat nichts davon gebaut) · Datum: 2026-12-17 · Stand: `3e005b5` · nur Mock-Modus
 Prüfgegenstand: T40 (B17: `src/agents/eingang/`, Prompts `intake-*`, `playbooks/termin_standard.yaml`) und
 T47 (B24: `src/agents/datenschutz/`, Prompt `ds-policy-pruefer`), im Zusammenspiel mit allen echten Agenten.
 

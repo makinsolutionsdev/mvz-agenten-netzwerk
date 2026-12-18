@@ -1,7 +1,7 @@
 # Architektur
 
 Ausführliche Fassung zu Abschnitt 3 der [README](../README.md). Stand: Beginn Phase 5 (Code wie in den
-Berichten auf `f384b41`). Alle Aussagen beziehen sich auf den Mock-Modus; der Live-Modus ist gebaut, aber nie
+Berichten auf `d896d8b`). Alle Aussagen beziehen sich auf den Mock-Modus; der Live-Modus ist gebaut, aber nie
 gegen die echte API gelaufen (A03 in [STAND.md](../STAND.md)).
 
 ## 1. Überblick

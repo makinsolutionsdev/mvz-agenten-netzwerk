@@ -34,4 +34,4 @@ Kann Docker kein Netz anlegen: `B26_DOCKER=run` voranstellen (nimmt `docker run 
 | `test_b26_versand_injection_regeln.py` | 5 bis 7: Versand, eigene Injections, harte Regeln |
 | `b26_hilfen.py` | Hilfen (Uhr, Entscheidungen, `kette` ohne Engine, Ersatz-Modell) |
 
-Erwartetes Ergebnis am Stand `a56ecd3`: 68 rot, 115 grün.
+Erwartetes Ergebnis am Stand `3e005b5`: 68 rot, 115 grün.

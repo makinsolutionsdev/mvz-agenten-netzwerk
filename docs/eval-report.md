@@ -8,7 +8,7 @@
 |---|---|
 | Befehl | `make eval  (python -m src.eval)` |
 | Datum (UTC) | 2026-12-18T00:46:35+00:00 |
-| Commit | f384b41 (Code im Arbeitsbaum entspricht dem Commit; Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE) |
+| Commit | d896d8b (Code im Arbeitsbaum entspricht dem Commit; Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE) |
 | Modus | `LLM_MODE=mock` |
 | Fälle je Falltyp (`EVAL_FAELLE`) | 50 |
 | Läufe (`EVAL_WIEDERHOLUNGEN`) | 3 |
