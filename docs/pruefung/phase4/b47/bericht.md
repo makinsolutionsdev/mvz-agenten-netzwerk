@@ -416,3 +416,121 @@ Bleiben B47-9, B47-10, B47-11 und B47-13 offen, müssen sie in der README unter 
 - Prüfung 4 erkennt einen Stillstand neuer Fälle erst nach 60 s; die Beruhigung endet aber meist früher.
 - Ein zugestellter, nicht bestätigter Auftrag gilt bei tätigem Agenten bis 300 s als Warten.
 - Der Stub eines vorgelagerten Abrechnungsprüfers zählt als 0 %.
+
+---
+
+# Schlussprüfung (2026-12-18, main bei `79dc297`, während des Laufs `c641a85`, nur Dokumente dazwischen)
+
+Lauf (Befehl in README): **ruff sauber; 11 failed, 35 passed in 101.88s**. Die 11 „failed“ sind die strikten
+xfail-Tests der ersten Runde und der Nachprüfung (B47-2 ×2, B47-3, -4, -5, -6, -7, -10, -11, -12, -13). Alle
+melden `XPASS(strict)`, alle Mängel sind in der gebauten Form behoben. Ihre positiven Fassungen bestehen:
+`test_b47_nach_behebungen.py` (7) und neu `test_b47_schluss_behebungen.py` (4). Alle übrigen Tests bestehen,
+darunter die drei Chaos-Kurzläufe, die Handrechnung und die Test-Kritiker.
+
+## Je Befund
+
+| Befund | Urteil | Beleg |
+|---|---|---|
+| B47-1 | behoben | beide Berichte auf `f384b41`, ohne `-dirty`; der Kopf beschreibt die Prüfung jetzt neutral |
+| B47-2, B47-13 | behoben | XPASS; vorgelagerter Abrechnungsprüfer als Stub → „nicht gemessen“ |
+| B47-3 bis B47-8 | behoben | wie in der Nachprüfung, unverändert XPASS |
+| B47-9 | behoben | siehe Ablauf unten |
+| B47-10 | behoben | Prüfung 4 besteht erst nach `stillstand_s` (60 s) Beobachtung; Bericht: Beruhigung 60,2 s, 12 Beobachtungen |
+| B47-11 | behoben | zugestellte Aufträge über `XPENDING`; in Arbeit nur bei eigenem Verbraucher und Leerlauf < 60 s |
+| B47-12 | behoben | Zählung aus `audit`; Kurzlauf mit gekürztem Stream: Bericht 10 = Audit 10 = Watchdog 10 |
+
+Ablauf zu B47-9 (Wegwerf-Klon unter dem Scratchpad, danach gelöscht): Die Formel aus dem Makefile wurde über
+eine zusätzliche Make-Datei außerhalb des Klons ausgegeben. Ergebnisse:
+- sauber → `79dc297`
+- neue Datei unter `src/` → `-dirty`
+- geänderte Datei unter `src/` → `-dirty`
+- neue Datei unter `data/knowledge/` → `-dirty`
+- neue Datei unter `playbooks/` → `-dirty`
+- neue Markdown-Datei im Wurzelordner → `-dirty`; vorsichtig, ausgenommen sind nur STAND, README, CLAUDE
+- neue Datei unter `docs/` → ohne Kennzeichen, gewollt
+
+## Die drei Abweichungen von B45
+
+1. **„Wartet auf simulierte Zeit“ zählt je Typ wie beendet: angemessen.**
+   - Eine Überweisung schließt erst nach 14 simulierten Tagen. Bei Zeitfaktor 168 sind das rund 2 echte Stunden,
+     also weit jenseits jeder Beruhigung.
+   - Dass dieses Warten echt ist, sichert die Überfällig-Prüfung (B47-4): Ein Auftrag, der mehr als 60 echte
+     Sekunden über seiner Fälligkeit liegt, zählt nicht als Warten.
+   - Restrisiko: Ein Typ, dessen neue Fälle alle wegen eines fehlerhaften Defer weit in die Zukunft
+     zurückgestellt werden, gälte als erreicht. Das ist ein fachlicher Fehler und kein Ausfall; der Chaos-Test
+     muss ihn nicht finden.
+2. **Zugestellte Aufträge nach 60 s statt nach der Zurückhol-Schwelle: angemessen.**
+   - Die Abweichung fällt zur strengen Seite aus: Ein Schritt, der länger als 60 s läuft, würde als hängend
+     gemeldet (Fehlalarm), nicht verdeckt.
+   - Im Mock dauert kein Schritt annähernd so lange. Im Live-Betrieb mit langsamen Modellaufrufen könnte der Test
+     fälschlich scheitern. Das gehört in die Grenzen.
+3. **Regel je Typ erst ab einer Beruhigung von mindestens 60 s: angemessen.**
+   - Betrifft nur Kurzläufe in Tests. `make chaos` nutzt höchstens 180 s; im Bericht steht
+     `je_falltyp_ein_beendeter_neuer_fall: true`.
+
+## Die Berichte, kritisch gelesen
+
+**Chaos (`docs/chaos-report.*`, `f384b41`, bestanden)**
+- **Kopf.** Commit, Befehl, Seed, Beginn des Laufs und erstes Störereignis stehen getrennt da.
+  - Störungen 600,3 s + Beruhigung 60,2 s = 660,5 s Lauf gesamt.
+  - Beginn 00:46:06 + 660,5 s ≈ 00:57:07, das entspricht „Erzeugt“.
+- **Neustarts.** 10 Kills, 10 mit beobachtetem Neustart, 10 vom Watchdog angeordnet, 10 `agent.restarted`,
+  0 durch Selbstheilung (der Watchdog wurde diesmal nicht gekillt), 0 Lücken im Audit.
+  - Auch `agent.stale` steht bei 10.
+- **Stimmige Zahlen.**
+  - `step.completed` 1435 = Schritt-Ergebnisse in Prüfung 3.
+  - `step.dispatched` 1454 − 1435 = 19 = zurückgestellte Aufträge in Prüfung 2 und „wartet auf simulierte Zeit“
+    in Prüfung 4.
+  - Bei Ende offen: 16 alte + 3 neue = 19, alle zurückgestellt und nicht überfällig.
+- **Neue Fälle nach den Störungen: 20**, jeder Typ vertreten.
+  - Abrechnung 7/7, Arztbrief 2/3, Termin 6/6, Überweisung 3/4 beendet oder erklärt wartend.
+  - 15 sind regulär beendet. Die übrigen 2 stehen laut Statusübersicht in Rückfrage oder Eskalation, also bei
+    einem Menschen.
+- **Kleine Unstimmigkeit:** `case.created` ist 164, im Test angelegt wurden 161 Fälle (3 bestanden schon vorher).
+  - Ursache: `audit.ts_real` ist die Schreibzeit des Audit-Logger-Eintrags, nicht die Zeit des Ereignisses.
+  - Ereignisse von kurz vor `t0`, die erst danach geschrieben wurden, zählen mit. Gilt sinngemäß für alle Werte
+    unter `ereignisse`.
+  - Wirkung: wenige Einträge zu viel, auf die Neustarts hier ohne Einfluss. Niedrig, siehe Grenzen.
+
+**Eval (`docs/eval-report.*`, `f384b41`)**
+- Kopf korrekt: Commit, neutraler Text zur Prüfung des Arbeitsbaums, Modus, 50 Fälle je Typ, 3 Läufe.
+- Die Zahlen sind gleich wie in der ersten Runde. Bei deterministischem Mock ist das plausibel; meine
+  Stimmigkeitsprüfung (716 Proben, Nenner der Dead Letter 5601) besteht weiter.
+  - Kritiker 50/50, 50/50, 44/44, 50/50, 129/129, 35/35, Fehlalarm je 0.
+  - Abrechnung 24/24.
+  - Belege 401/401.
+  - Dead Letter 0/5601.
+- Auch nach den Änderungen an den Kritikern erkennt jeder Kritiker jede Katalog-Verfälschung ohne Fehlalarm. Die
+  Grenze dazu („nur der Katalog, je Grundfall genau eine“) steht im Bericht.
+- Live: 10 × „nicht gemessen“. Kosten als Rechenwert ausgewiesen (Test `test_bericht_benennung` besteht).
+
+**Sabotage-Bericht (`42bb021`) – reicht mit Hinweis.**
+- Er zeigt den Kern: Der Verlust wird erkannt, Rückgabewert 1. Sein Kopf nennt den Stand ehrlich.
+- Er stammt aber aus dem Chaos-Code vor `f6ec810`: Ereignisse noch aus dem Stream gezählt, noch ohne die
+  Beobachtungs-Mindestzeit.
+- Mein Sabotage-Kurzlauf (Seed 4711, `test_kurzlauf_sabotage_verlust_eigener_seed`) erkennt den Verlust auf
+  dem jetzigen Code: Prüfung 2 und 4 nennen genau den sabotierten Fall.
+- Ein Neulauf mit `CHAOS_MINUTES=1` kostet rund zweieinhalb Minuten. Ich empfehle ihn, setze ihn aber nicht als
+  Bedingung. Bleibt er aus, gehört der Hinweis in die README.
+
+## Niedrige Punkte für die README unter „Grenzen“ (keine neuen Befunde)
+
+- Die Ereigniszahlen im Chaos-Bericht zählen nach der Schreibzeit des Audit-Eintrags: Im Lauf auf `f384b41`
+  steht `case.created` bei 164, angelegt wurden 161 Fälle. Abhilfe wäre der Zeitstempel aus der Stream-ID
+  (`dedup_key`).
+- Ein zugestellter, unbestätigter Auftrag gilt nach 60 s als hängend. Im Live-Betrieb mit langen Modellaufrufen
+  kann der Chaos-Test deshalb fälschlich scheitern; gemessen ist nur der Mock.
+- Ein Falltyp gilt als „erreicht“, wenn ein neuer Fall dieses Typs erklärt auf simulierte Zeit wartet. Ob die
+  Wartezeit fachlich richtig gesetzt ist, prüft der Chaos-Test nicht.
+- Der Sabotage-Bericht stammt aus dem Chaos-Code vor der dritten Runde (`42bb021`), falls er nicht neu erzeugt wird.
+- Aus der ersten Runde unverändert: Die Kritiker-Befundquote misst nur den Katalog. Die Schwellen des eval-runner
+  sind selbst gesetzt. NP16-2: Der Absturz eines Gruppenprozesses ist nur im Chaos-Bericht belegt.
+
+## Urteil
+
+**Zustimmung zu Phase 4 aus Sicht Messung: ja.**
+- Beide Bedingungen der Nachprüfung sind erfüllt:
+  - B47-12 ist behoben.
+  - Eval und 10-Minuten-Chaos-Lauf stehen auf dem eingecheckten Endstand `f384b41`, ohne `-dirty`.
+- Alle Befunde B47-1 bis B47-13 sind behoben.
+- Es bleiben die niedrigen Punkte oben als Vorbehalt. Sie müssen in der README unter „Grenzen“ stehen.

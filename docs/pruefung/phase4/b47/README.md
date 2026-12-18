@@ -32,3 +32,7 @@ Nachprüfung 2026-12-18 auf main (0d3752c, während des Laufs 51570c4): ruff sau
 77.75s`. Die 7 failed sind die strikten xfail-Tests der ersten Runde als `XPASS(strict)` (behoben); ihre positiven
 Fassungen stehen in `test_b47_nach_behebungen.py`. Neu: `test_b47_nach_umgehungen.py` (B47-10, B47-11, B47-13),
 `test_b47_nach_neustarts.py` (B47-12).
+
+Schlussprüfung 2026-12-18 auf main (79dc297, während des Laufs c641a85): ruff sauber, `11 failed, 35 passed in
+101.88s`. Die 11 failed sind die strikten xfail-Tests zu B47-2 bis B47-13 als `XPASS(strict)` (alle behoben); ihre
+positiven Fassungen stehen in `test_b47_nach_behebungen.py` und `test_b47_schluss_behebungen.py` und bestehen.
