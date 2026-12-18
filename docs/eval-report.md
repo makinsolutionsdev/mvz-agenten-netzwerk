@@ -7,24 +7,24 @@
 | Angabe | Wert |
 |---|---|
 | Befehl | `make eval  (python -m src.eval)` |
-| Datum (UTC) | 2026-12-18T00:02:41+00:00 |
-| Commit | 3606f8c (Arbeitsbaum ohne ungesicherte Änderungen laut `git describe --dirty`) |
+| Datum (UTC) | 2026-12-18T00:46:35+00:00 |
+| Commit | f384b41 (Code im Arbeitsbaum entspricht dem Commit; Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE) |
 | Modus | `LLM_MODE=mock` |
 | Fälle je Falltyp (`EVAL_FAELLE`) | 50 |
 | Läufe (`EVAL_WIEDERHOLUNGEN`) | 3 |
 | Fälle je Lauf | 200 |
 | Fälle über alle Läufe | 600 |
 | Kritiker-Proben | 716 |
-| Laufzeit gesamt | 40,2 s |
+| Laufzeit gesamt | 43,9 s |
 | Vollständig (Rückgabewert) | ja (0) |
 
 Läufe:
 
 | Lauf | Fälle | Dauer s | Uhrsprünge (Tage) | Endzustände je Typ |
 |---|---|---|---|---|
-| 1 | 200 | 12,3 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
-| 2 | 200 | 12,2 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
-| 3 | 200 | 12,4 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 1 | 200 | 13,7 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 2 | 200 | 13,3 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
+| 3 | 200 | 13,4 | 11, 4 | abrechnung: wartet_auf_freigabe 50; arztbrief: eskaliert 6, wartet_auf_freigabe 44; termin: abgeschlossen 50; ueberweisung: abgeschlossen 35, wartet_auf_rueckfrage 15 |
 
 ## Aufbau und Abweichungen vom Betrieb
 
@@ -201,46 +201,46 @@ Aufrufe ohne Fall: 0 (Summe 0,000000 USD).
 
 | Playbook | n | p50 s | p95 s | max s |
 |---|---|---|---|---|
-| abrechnung_quartal | 150 | 1,048 | 1,193 | 1,271 |
-| arztbrief_standard | 150 | 1,303 | 1,459 | 1,542 |
-| termin_standard | 150 | 0,484 | 0,548 | 0,615 |
-| ueberweisung_standard | 150 | 1,046 | 1,226 | 1,304 |
+| abrechnung_quartal | 150 | 1,171 | 1,361 | 1,405 |
+| arztbrief_standard | 150 | 1,478 | 1,709 | 1,802 |
+| termin_standard | 150 | 0,524 | 0,594 | 0,655 |
+| ueberweisung_standard | 150 | 1,199 | 1,467 | 1,554 |
 
 Schrittdauer `steps.duration_ms` je Agent:
 
 | Agent | n | p50 ms | p95 ms | max ms |
 |---|---|---|---|---|
-| abr-alters-geschlecht | 150 | 37,0 | 56,0 | 89,0 |
-| abr-ausschluesse | 150 | 38,0 | 61,0 | 94,0 |
-| abr-bericht | 150 | 37,0 | 55,0 | 89,0 |
-| abr-diagnose-pflicht | 150 | 38,0 | 61,0 | 94,0 |
-| abr-doppelabrechnung | 150 | 38,0 | 55,0 | 89,0 |
-| abr-ebm-pruefer | 150 | 38,0 | 60,0 | 90,0 |
-| abr-korrektur-vorschlag | 150 | 37,0 | 60,0 | 94,0 |
-| abr-quartals-aggregator | 150 | 0,0 | 1,0 | 1,0 |
-| brief-diktat-struktur | 150 | 44,0 | 67,0 | 97,0 |
-| brief-entwurf | 150 | 49,0 | 78,0 | 97,0 |
+| abr-alters-geschlecht | 150 | 42,0 | 78,0 | 106,0 |
+| abr-ausschluesse | 150 | 42,0 | 75,0 | 99,0 |
+| abr-bericht | 150 | 41,0 | 76,0 | 109,0 |
+| abr-diagnose-pflicht | 150 | 42,0 | 75,0 | 111,0 |
+| abr-doppelabrechnung | 150 | 42,0 | 77,0 | 101,0 |
+| abr-ebm-pruefer | 150 | 42,0 | 79,0 | 104,0 |
+| abr-korrektur-vorschlag | 150 | 42,0 | 76,0 | 96,0 |
+| abr-quartals-aggregator | 150 | 0,0 | 1,0 | 18,0 |
+| brief-diktat-struktur | 150 | 50,0 | 73,0 | 86,0 |
+| brief-entwurf | 150 | 58,0 | 88,0 | 106,0 |
 | brief-freigabe-queue | 132 | 0,0 | 0,0 | 0,0 |
-| brief-icd-vorschlag | 150 | 47,0 | 74,0 | 95,0 |
-| brief-medikation-abgleich | 150 | 51,0 | 79,0 | 91,0 |
-| brief-plausi | 150 | 44,0 | 68,0 | 98,0 |
-| ds-pii-scanner | 600 | 0,0 | 0,0 | 1,0 |
-| ds-policy-pruefer | 237 | 45,0 | 72,0 | 99,0 |
-| intake-klassifizierer | 600 | 39,0 | 61,0 | 99,0 |
-| intake-router-fachrichtung | 150 | 18,0 | 29,0 | 49,0 |
-| intake-router-standort | 150 | 18,0 | 31,0 | 44,0 |
-| krit-abrechnung | 150 | 36,0 | 60,0 | 94,0 |
-| krit-arztbrief | 132 | 50,0 | 81,0 | 104,0 |
-| krit-belegtreue | 132 | 52,0 | 78,0 | 93,0 |
-| krit-eingang | 150 | 19,0 | 31,0 | 46,0 |
-| krit-konsistenz | 387 | 41,0 | 76,0 | 110,0 |
-| krit-ueberweisung | 105 | 48,0 | 74,0 | 93,0 |
-| ueb-befund-ruecklauf | 84 | 3,0 | 6,0 | 16,0 |
-| ueb-facharzt-matcher | 105 | 44,0 | 69,0 | 97,0 |
+| brief-icd-vorschlag | 150 | 52,0 | 75,0 | 91,0 |
+| brief-medikation-abgleich | 150 | 58,0 | 85,0 | 97,0 |
+| brief-plausi | 150 | 50,0 | 74,0 | 87,0 |
+| ds-pii-scanner | 600 | 0,0 | 0,0 | 6,0 |
+| ds-policy-pruefer | 237 | 53,0 | 79,0 | 99,0 |
+| intake-klassifizierer | 600 | 44,0 | 75,0 | 102,0 |
+| intake-router-fachrichtung | 150 | 20,0 | 31,0 | 53,0 |
+| intake-router-standort | 150 | 20,0 | 32,0 | 53,0 |
+| krit-abrechnung | 150 | 41,0 | 74,0 | 99,0 |
+| krit-arztbrief | 132 | 58,0 | 83,0 | 91,0 |
+| krit-belegtreue | 132 | 58,0 | 89,0 | 100,0 |
+| krit-eingang | 150 | 21,0 | 34,0 | 54,0 |
+| krit-konsistenz | 387 | 48,0 | 79,0 | 101,0 |
+| krit-ueberweisung | 105 | 54,0 | 78,0 | 91,0 |
+| ueb-befund-ruecklauf | 84 | 3,0 | 5,0 | 7,0 |
+| ueb-facharzt-matcher | 105 | 50,0 | 73,0 | 83,0 |
 | ueb-fristen-waechter | 21 | 0,0 | 0,0 | 0,0 |
-| ueb-parser | 150 | 51,0 | 81,0 | 93,0 |
+| ueb-parser | 150 | 59,0 | 85,0 | 99,0 |
 | ueb-versand-kim-mock | 105 | 0,0 | 0,0 | 0,0 |
-| ueb-vollstaendigkeit | 150 | 51,0 | 78,0 | 94,0 |
+| ueb-vollstaendigkeit | 150 | 59,0 | 89,0 | 105,0 |
 
 ### 9. Neustarts (alle Läufe)
 
