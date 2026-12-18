@@ -81,7 +81,8 @@ unter B41–B47 (E22). Vertrag: `docs/vertraege-phase4.md`.
 | ID | Rolle | Aufgabe | Eigene Ordner | Ergebnis | Prüfer |
 |---|---|---|---|---|---|
 | B36 | Doku | README mit Architekturbild, Tabelle der 40 Agenten mit Trennungsbegründung, Entscheidungen, Grenzen, Ausbaupfad, Start in 3 Befehlen, Kennzahlen aus den Berichten | `README.md`, `docs/architektur*` | offen | B37 |
-| B37 | Abgabeprüfer | Frischer Klon: 3 Befehle bis zum Dashboard; Secret-Scan; Synthetik-Prüfung; README-Zahlen gegen Berichte; Session-Logs auf geschwärzte Daten | nur lesend | offen | – |
+| B37 | Abgabeprüfer | Frischer Klon: 3 Befehle bis zum Dashboard; Secret-Scan; Synthetik-Prüfung; README-Zahlen gegen Berichte; Session-Logs auf geschwärzte Daten; Dauerlauf-Messung kann scheitern | nur lesend | offen | – |
+| B38 | Dauerlauf-Messung | `python -m src.dauerlauf`: 1 h ohne Eingriff beobachten, am Ende Verlust/Dubletten/Fortschritt prüfen, `docs/dauerlauf-report.*` (Ergänzung E25) | `src/dauerlauf`, `tests/dauerlauf` | offen | B37 |
 
 ## Auftragsvorlage (für jeden Bau-Agenten gleich)
 

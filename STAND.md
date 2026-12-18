@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **4 – läuft seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
+Aktuelle Phase: **5 – Abgabe, läuft seit 2026-12-18 (T70–T72, Bau B36 und B38, Prüfung B37). Davor: 4 – seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -2955,14 +2955,36 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 
 ## Phase 5 – Abgabe
 
+Gestartet 2026-12-18 auf Anweisung des Auftraggebers („Starte mit Phase 5“), Plan aus `docs/zerlegungsplan.md`.
+Ergänzung des Leads (E25): T72 Dauerlauf-Messung (B38), weil es für DoD 2 („1 h ohne Eingriff“) kein Messwerkzeug gab.
+Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/session-logs/`):
+1. `docker compose up` startet alle 40 Agenten, Dashboard zeigt 40 aktive Agenten.
+2. Alle 4 Playbooks laufen im Mock-Modus 1 h ohne Eingriff; pytest grün.
+3. Live-Modus bereit für Dauerlauf ≥ 12 h mit `DAILY_BUDGET_USD`.
+4. Chaos-Test bestanden, Eval-Bericht liegt vor.
+5. Secret-Scan sauber, nur synthetische Daten.
+
 ### T70 README und Architektur
-- Besitzer: B36 · Ordner: `README.md`, `docs` · Abhängig von: Phase 4 · Status: offen
-- Akzeptanz: alle geforderten Abschnitte; Kennzahlen stammen aus den Berichten; Abschnitt „Grenzen“ enthält mindestens die Liste aus „Abnahme Phase 4“.
+- Besitzer: B36 · Ordner: `README.md`, `docs/architektur*` · Abhängig von: Phase 4 · Status: läuft
+- Akzeptanz: alle im Auftrag für Phase 5 geforderten Abschnitte (Architekturbild der drei Ebenen, Tabelle der 40 Agenten
+  mit Trennungsbegründung, Entscheidungen, Grenzen, Ausbaupfad, wie das System mit Agenten gebaut wurde, Start in
+  3 Befehlen, Kennzahlen); jede Zahl nennt Bericht und Befehl; „Grenzen“ enthält mindestens die Listen aus der Übergabe
+  und aus „Abnahme Phase 4“. Abschnitt zum 1-h-Lauf bleibt Platzhalter, bis T72 einen Bericht liefert (füllt der Lead).
 
 ### T71 1-h-Mock-Lauf, Session-Export, Schlussprüfung
-- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70 · Status: offen
+- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: offen
 - Akzeptanz: Definition of Done 1–5 einzeln belegt; frischer Klon startet in 3 Befehlen.
+- B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
+  README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
 - Befunde: –
+
+### T72 Dauerlauf-Messung
+- Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: läuft
+- Ziel: `python -m src.dauerlauf` beobachtet das laufende Mock-Netz `DAUERLAUF_MINUTES` lang (Standard 60) **ohne
+  Eingriff**, sammelt Stichproben (Agenten, Queues, Fälle je Playbook und Zustand, Dead Letter, Neustarts) und prüft am
+  Ende mit den Prüfungen aus `src/chaos/pruefungen.py` auf Verlust, Dubletten, Fortschritt je Playbook und 40 lebende
+  Agenten. Bericht `docs/dauerlauf-report.md` und `.json` mit Commit-Kennung. Make-Ziel `dauerlauf` setzt der Lead.
+- Akzeptanz: Lauf scheitert nachweisbar bei Verlust oder stillstehendem Playbook (Test); Rückgabewert 0/1; Tests grün.
 
 ---
 
@@ -2994,6 +3016,8 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 | E22 | 2026-12-17 | Kennungen der Phase 4 sind B41–B47 statt B29–B35 | B29–B33 wurden in der Nacharbeit zu Phase 3 vergeben | umgesetzt |
 | E23 | 2026-12-18 | Der Kern nimmt `orchestrator.command` nur vom Absender `orchestrator` an und führt nur `eskalieren` und `wiederholen` aus, `abbrechen` von niemandem. `review.decided` nur vom reservierten Absender `mensch`, der in keiner Registry steht. **Grenze:** Der Absender eines Ereignisses ist eine Selbstangabe des sendenden Prozesses, keine Authentifizierung; jeder Code mit Zugriff auf Redis kann ihn fälschen | B46-6, B46-13, B46-18: Befehle und Entscheidungen kamen von jedem Agenten an. Eine echte Authentifizierung (signierte Ereignisse) ist im Projektrahmen nicht gebaut. Das Dashboard kann Freigaben nur anzeigen, nicht entscheiden | umgesetzt (a30038a, 1e5f734, 7a1f5e0) |
 | E24 | 2026-12-18 | Eine Quelle in `krit-belegtreue` deckt eine Aussage nur innerhalb genau einer Sinneinheit (Satz oder Zeilenglied), in der Reihenfolge der Quelle; zurückgenommene Stellen („nein Korrektur“) decken nichts | B46-3, B46-10, B46-11, B46-17; Vertrag Phase 3, Abschnitt 5 | umgesetzt (42bb021, dritte Runde) |
+
+| E25 | 2026-12-18 | Phase 5 bekommt einen dritten Bau-Agenten B38 für die Dauerlauf-Messung (`src/dauerlauf`, `make dauerlauf`); der 1-h-Lauf läuft in eigenem Compose-Projekt mit frischem Volume | DoD 2 verlangt 1 h ohne Eingriff, es gab dafür nur den Chaos-Test (mit Eingriffen). Eigenes Projekt, damit Altdaten (eskalierte Fälle von Playbook-Wechseln) die Messung nicht verfälschen und kein Volume gelöscht wird | entschieden |
 
 ## Annahmen
 
