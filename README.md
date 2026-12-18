@@ -64,8 +64,8 @@ Dashboard: <http://localhost:8080>. Ist der Port belegt, meldet `make mock` das;
 Ohne API-Key läuft alles im Mock. Der Live-Modus (`LLM_MODE=live`, Key in der lokalen Umgebungsdatei, Vorlage
 [.env.example](.env.example)) ist gebaut, aber **nie gegen die echte API gelaufen** (A03).
 
-Ob ein frischer Klon so in 3 Befehlen bis zum Dashboard mit 40 Agenten kommt, prüft der Abgabeprüfer B37 in
-T71; das Ergebnis steht noch aus.
+Ein frischer Klon kommt so bis zum Dashboard mit 40 aktiven Agenten: geprüft vom Abgabeprüfer B37 in T71, bestanden
+(`make setup`, `make mock` → 11 Dienste healthy, Dashboard 40/40 aktiv, 0 Stubs; [Bericht B37](docs/pruefung/phase5/b37/bericht.md), Abschnitt 11).
 
 ## 3. Architektur: drei Ebenen
 
@@ -332,7 +332,7 @@ Stand je Aufgabe: [STAND.md](STAND.md).
 | 2 | Wissen, Betrieb, Generatoren, Dashboard | 4 Teams parallel | Bau B03–B05, B07, B08, B10–B12, B14, B15; Prüfung B06, B09, B13, B16 |
 | 3 | Eingang, Überweisung, Arztbrief, Abrechnung, Datenschutz, 4 Playbooks | 5 Teams parallel | Bau B17–B24; Prüfung B25–B28; Nacharbeit B29–B33 |
 | 4 | Kritiker, Orchestrator und Runbooks, Eval, Chaos | 3 Teams parallel | Bau B41–B45; Prüfung B46, B47 (E22) |
-| 5 | README, Dauerlauf-Messung, Abgabeprüfung | läuft | Bau B36, B38; Prüfung B37 (E25) |
+| 5 | README, Dauerlauf-Messung, Abgabeprüfung | 2 Bau-Agenten parallel, 1 Prüfer | Bau B36, B38; Prüfung B37 (E25) |
 
 **Zahlen** (gezählt aus `docs/build-agenten.md` und `STAND.md`, Stand Beginn Phase 5, Commit `8ea85a4`):
 
@@ -340,10 +340,9 @@ Stand je Aufgabe: [STAND.md](STAND.md).
 - Vergeben sind **44 Kennungen**: 1 Lead, 30 Bauende (davon 5 nur für Nacharbeit, B29–B33), 13 Prüfer. Die
   Abweichung kommt aus der Nacharbeit zu Phase 3 und dem dritten Bau-Agenten in Phase 5 (E25). B34, B35, B39
   und B40 sind nicht vergeben.
-- Exportierte Sessions nach Phase 4: **59** (3 Lead-Sessions, 56 Subagenten-Sessions), Übersicht in
+- Exportierte Sessions nach Phase 5 (Export vom 2026-12-18): **63** (4 Lead-Sessions, 59 Subagenten-Sessions), Übersicht in
   [docs/session-logs/INDEX.md](docs/session-logs/INDEX.md). Darunter Nachprüfungen, fünf Fortsetzungen nach dem
-  Abbruch aller Bau-Agenten der Phase 4 (F-P4-1) und Hilfsaufträge ohne eigene Kennung. Die Sessions der
-  Phase 5 sind noch nicht exportiert.
+  Abbruch aller Bau-Agenten der Phase 4 (F-P4-1) und Hilfsaufträge ohne eigene Kennung.
 - Fehlerprotokoll: 27 Einträge (F01–F26, F-P4-1) in [docs/fehlerprotokoll.md](docs/fehlerprotokoll.md).
 
 **Arbeitsweise**
@@ -370,7 +369,7 @@ Stand je Aufgabe: [STAND.md](STAND.md).
 - Die **Nacharbeit zu Phase 3** (B29–B33). Die Bau-Agenten kannten die Korpora der Prüfer. Unabhängig ist nur
   ein blind geschriebener PII-Korpus (`tests/datenschutz/korpus_fremd_b31.py`), dessen Zahlen der Lead nicht
   nachgemessen hat. Fünf Injection-Merkmale der Überweisung entstanden in Kenntnis der Prüfersätze.
-- Die **Behebungen nach den Nachprüfungen der Phase 1** (T16, T17: „zweite Nachprüfung der Behebung steht aus“)
+- Die **Behebungen nach den Nachprüfungen der Phase 1** (T16, T17: Behebung der N-Befunde nicht erneut unabhängig geprüft)
   und einzelne Behebungen aus Phase 2 (z. B. NP06-1, NP06-2 in T23).
 - Phase 4 ist nach drei Runden von B46 und B47 abgenommen (Schlussprüfungen `6855b8b`, `8fa64be`).
 
@@ -466,7 +465,7 @@ Maßstab aus dem Auftrag, wiedergegeben in STAND.md unter „Phase 5 – Abgabe�
 | 2 | Alle 4 Playbooks laufen im Mock-Modus 1 h ohne Eingriff; pytest grün | erfüllt (Mock) | [dauerlauf-report.md](docs/dauerlauf-report.md) bestanden, 7/7 Prüfungen (Abschnitt 10); `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, `make test-int` → `3247 passed, 2 skipped, 7 xfailed, 1 xpassed` (2026-12-18, nach der Abgabeprüfung) |
 | 3 | Live-Modus bereit für Dauerlauf ≥ 12 h mit `DAILY_BUDGET_USD` | **teilweise** | Budget (80 % drosseln, 100 % Stopp), Rate-Limiter, Breaker und Live-Pfad gebaut und gegen Attrappen getestet; Start im Live-Modus ohne Key geprüft (Konfigurationsfehler, Breaker, Orchestrator meldet, 0 Dead Letter). **Kein echter API-Aufruf** (A03, A06, A09): Ob ein 12-h-Lauf live trägt, ist nicht belegt |
 | 4 | Chaos-Test bestanden, Eval-Bericht liegt vor | erfüllt (Mock) | [chaos-report.md](docs/chaos-report.md) bestanden, [eval-report.md](docs/eval-report.md), beide auf `d896d8b` ohne „-dirty“ |
-| 5 | Secret-Scan sauber, nur synthetische Daten | erfüllt | B37: Arbeitsbaum und ganze Historie ohne Keys, Secret-Datei nie eingecheckt, Synthetik ohne Befund; Autorenangaben vor der Veröffentlichung auf Platzhalter umgeschrieben (B37-1, [commit-umschreibung.md](docs/commit-umschreibung.md)); Leak-Suche des Leads über 705 Dateien: 0 Namen, 0 Keys |
+| 5 | Secret-Scan sauber, nur synthetische Daten | erfüllt | B37: Arbeitsbaum und ganze Historie ohne Keys, Secret-Datei nie eingecheckt, Synthetik ohne Befund; Autorenangaben vor der Veröffentlichung auf Platzhalter umgeschrieben (B37-1, [commit-umschreibung.md](docs/commit-umschreibung.md)); Leak-Suche des Leads über 706 Dateien: 0 Keys; Namenstreffer nur die öffentliche Repo-Adresse (3) |
 
 ## 12. Befehle, Projektstruktur, harte Regeln
 
