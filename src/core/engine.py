@@ -4,7 +4,8 @@ Die Engine ist kein Agent und ruft kein Modell auf. Sie liest `stream:events`, s
 nächsten Schritt im Playbook nach und legt den Auftrag in den Stream des zuständigen Agenten.
 Der Normalfall braucht deshalb keinen Orchestrator.
 
-Robustheit (jede Regel ist per Test belegt, siehe tests/test_engine.py und tests/test_engine_nachpruefung.py):
+Robustheit (jede Regel ist per Test belegt, siehe tests/test_netzwerk.py, tests/test_haertung.py,
+tests/test_phase4_kern.py und tests/nachpruefung/test_b02_nach_befunde.py):
 - Wirkung vor Zustand: Erst Auftrag senden, Freigabe-Eintrag schreiben und Ereignis melden, zuletzt
   den Zustand ändern. Stirbt die Engine dazwischen, wird das auslösende Ereignis erneut zugestellt
   und die Wirkung wiederholt. Das ist unschädlich: Agenten sind idempotent (case_id + step),
