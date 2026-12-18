@@ -7,6 +7,8 @@ Unabhängige Prüftests gegen Vertrag Phase 4, Abschnitte 2 und 3. Bericht: [ber
   `orchestrator.command`), Normalpfad im Netz.
 - `test_b46_nach_kritiker.py`, `test_b46_nach_orchestrator.py`: Nachprüfung der Behebungen von B46-1 bis
   B46-6 (Umgehungsversuche `test_nach_*`, Gegenproben `test_gegenprobe_*`, Fehlalarm ab Fall 9001).
+- `test_b46_nach2_kritiker.py`, `test_b46_nach2_orchestrator.py`: zweite Nachprüfung (B46-4, B46-7 bis
+  B46-13), neue Befunde B46-14 bis B46-18.
 - `b46_hilfen.py`: eigene Bausteine (Generatorfälle, Schritte direkt über `handle`, Verfälschen über
   `ctx.store.save_step`, Mitschnitt der Modellaufrufe). Keine Testhilfen der Autoren.
 

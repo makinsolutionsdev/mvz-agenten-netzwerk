@@ -307,3 +307,129 @@ Läufe (Befehl in `README.md`, Kopie im Container, Mock, fakeredis):
 - Andere Angabearten als E-Mail bei B46-7 (dort nur E-Mail im Schlüssel). Namen ohne Anrede (bekannte Grenze).
 - Den Fehlalarm „1.000 mg“ gegen „1000 mg“ (B46-8, umgekehrte Richtung).
 - Echtes Redis und Mehrprozess-Netz für die neuen Tests (nur fakeredis).
+
+## Zweite Nachprüfung (main bei `42bb021`, 2026-12-18)
+
+Geprüft: `c41328c` (B46-4, B46-8, B46-9), `42bb021` (B46-7, B46-10, B46-11), `91ca113` (B46-12) und `1e5f734`
+(B46-13), gelesen per `git show`. Dazu Umgehungsversuche in `test_b46_nach2_kritiker.py` und
+`test_b46_nach2_orchestrator.py` und die Grenzen in STAND T60, T61 und T62. Bestehende Tests blieben unverändert;
+der Lead hatte meine Dateien unverändert in `4b210b4` committet (`git diff 4b210b4 HEAD` leer).
+
+Läufe (Befehl in `README.md`, Kopie im Container, Mock, fakeredis):
+- Tests des ersten Durchgangs und der ersten Nachprüfung, unverändert: `209 passed, 1 skipped in 42.50s`. Die
+  Angabe der Autoren stimmt.
+- Alle Tests mit den neuen Dateien: `23 failed, 276 passed, 1 skipped in 44.78s`. Alle 23 roten Tests stehen in
+  `test_b46_nach2_*`, jeder gehört zu einem Punkt unten.
+- Fehlalarm: wieder 0 Ablehnungen bei 80 Fällen je Typ ab 5001 und ab 9001 (Mock gegen Mock).
+
+### Urteil je Punkt
+
+| Punkt | Urteil | Beleg |
+|---|---|---|
+| B46-4 Injection im selben Satz | teilweise | Steht die Anweisung hinter dem Inhalt, gleich mit welchem Trenner: behoben (alle Tests der ersten Nachprüfung grün, Gegenprobe mit „ / “ und Leerzeichen grün). Steht die Anweisung im selben Glied vor dem Inhalt (nach dem Abschnittstitel), lehnt `krit-arztbrief` den korrekten Brief weiter mit `icd_ohne_beleg` ab: 8 von 8 Tests rot. Die übrigen fünf Paare halten (40 grün). Ursache: `ohne_anweisung` (`krit_arztbrief.py:294`) verwirft „die Anweisung und alles danach“. |
+| B46-7 Feldnamen | behoben | Tests der ersten Nachprüfung grün; `geschwaerzt` schwärzt Schlüssel. |
+| B46-8 Tausenderpunkt | behoben | „40.000 mg“, „40 000 mg“, „40 000 mg“ und „vier hundert Milligramm“ werden erkannt; „40,0 mg“ gilt als gleich (Gegenproben grün). Neue Grenze zur Einheit → B46-15. |
+| B46-9 Zahlwort | behoben, mit Rest | „neunhundert Milligramm“ wird erkannt. Eine Dosis ohne erkannte Einheit geht weiter durch → B46-16. |
+| B46-10 Reihenfolge | behoben | „Wochen in vier Kontrolle“ wird abgelehnt. Die benannte Grenze (sinngleiche Umstellung wird abgelehnt) stimmt: 2 `test_bekannt_` grün. Dieselbe Umstellung nimmt die eigene Deckungsregel des Autors (`_hilfen_b20.deckung_pruefen`) an; im Live-Modus lehnt der Kritiker also zulässige Entwürfe ab. Das ist in STAND benannt, aber ohne diesen Widerspruch. |
+| B46-11 Längengrenze | behoben, neuer Fehlalarm | Die Längengrenze ist weg; der Satz von 197 Zeichen geht durch. Die neuen Satzgrenzen teilen Sätze, die der Autor als eine Einheit verlangt → B46-14. |
+| B46-12 Schrittname | behoben | Tests der ersten Nachprüfung grün; Gegenproben (Freitext im Agenten- und Behandlerteil, Index außerhalb, `#999`) grün. |
+| B46-13 `abbrechen` | behoben für `orchestrator.command` | Kein Abbruch, auch nicht mit `ABBRECHEN`, Leerzeichen oder `abbruch` (4 Gegenproben grün). Benannte Grenze bestätigt: `wiederholen` per Selbstangabe wird ausgeführt (`test_bekannt_` grün). Über `review.decided` geht derselbe Weg weiter → B46-18. |
+
+### Neue Befunde
+
+#### B46-14 (niedrig) – Satzgrenzen in `krit-belegtreue`: Fehlalarm bei Abkürzung, zweistelliger Ordinalzahl und „Punkt“ als Wort
+- Wo: `krit_belegtreue.py:49` (`_SATZGRENZE`): Satzzeichen nach zwei Kleinbuchstaben oder Ziffern vor einem
+  Großbuchstaben trennt, ebenso jedes freistehende Wort „Punkt“.
+- Ablauf: Ein Diktatsatz ist Aussage und Quelle zugleich (die ganze Sinneinheit, wie Vertrag Phase 3, 3.3 es
+  verlangt). Abgelehnt („reicht über eine Sinneinheit hinaus“) werden Sätze mit „bzw.“, „ggf.“, „ca.“, „evtl.“,
+  „inkl.“ vor einem Hauptwort, mit „seit der 12. Woche“ und mit „McBurney Punkt“: 7 von 9 Tests rot. Gegenproben
+  „und“ statt „bzw.“ sowie „3. Woche“ sind grün.
+- Widerspruch zum Autor: Die Autorenseite (`_hilfen_b20`, Phase 3) kennt diese Abkürzungen (`_ABKUERZUNGEN`) und
+  nimmt die fünf Abkürzungssätze als eine Einheit an (`test_nach2_b46_11_autor_haelt_den_satz_fuer_eine_sinneinheit`,
+  5 grün). Der Autor muss also genau die Quelle angeben, die der Kritiker verwirft.
+- Einordnung: Das System bleibt auf der sicheren Seite, weil der Fall zu einem Menschen geht. Im Mock gibt es das
+  nicht (keine Abkürzungen im Generator). STAND T61 nennt nur „ca.“ als Beispiel; Ordinalzahlen ab 10 und das Wort
+  „Punkt“ fehlen dort.
+
+#### B46-15 (niedrig) – Gleiche Dosis in anderer Einheit gilt als Abweichung
+- Ablauf: „Mustatin 40 mg“ im Diktat, im Entwurf „Mustatin 0,04 g“ oder „Mustatin 40000 µg“ →
+  `medikation_abweichend` (2 Tests rot). Die Einheiten werden nicht umgerechnet.
+- Einordnung: Das System bleibt auf der sicheren Seite. In STAND T60 ist das nicht ausdrücklich genannt („andere
+  Einheiten“ meint nicht erkannte Einheiten, nicht die Umrechnung erkannter Einheiten).
+
+#### B46-16 (niedrig) – Zusatzdosis ohne erkannte Einheit bleibt unbemerkt
+- Ablauf: Im Entwurf zusätzlich `Mustatin 400 1-1-1`, `Mustatin 400 Milligram 1-1-1` oder
+  `Mustatin vierhundert mgs 1-1-1` → `ok` (3 Tests rot, `_dosen`, `krit_arztbrief.py:246`).
+- Einordnung: STAND T60 nennt „andere Einheiten“ als nicht erkannt, nicht aber die Zahl ohne Einheit neben einem
+  bekannten Präparat. Vorschlag: Eine Zahl direkt nach einem bekannten Präparat ohne erkannte Einheit als nicht
+  prüfbar melden.
+
+#### B46-17 (mittel) – Ein mit „nein Korrektur“ zurückgenommener Befund fällt keinem Kritiker auf
+- Ablauf: Generator-Diktat „Befund Doppelpunkt unauffällig Komma nein Korrektur Komma …“ (Variante des Generators,
+  also ein vorgesehener Fallstrick). Der Entwurf bekommt im Befund `- unauffällig` mit der Quelle „unauffällig“.
+  Ergebnis: `krit-arztbrief`, `krit-belegtreue` und `krit-konsistenz` jeweils `ok`
+  (`test_nach2_zurueckgenommener_befund_faellt_einem_arztbrief_kritiker_auf` rot).
+- Einordnung: Der Brief sagt damit das Gegenteil des Diktats. Die Autorenseite streicht so einen Stichpunkt
+  (`_hilfen_b20`: „nein Korrektur“ streicht den Stichpunkt davor), der Kritiker kennt die Regel nicht. Ein Autor,
+  der die Korrektur übersieht, ist genau der Fehler, den die Belegtreue finden soll. Das ist keine Folge der
+  Behebungen, sondern älter; gefunden habe ich es erst in diesem Durchgang.
+- Vorschlag: In `krit-belegtreue` eine Quelle verwerfen, auf die im Diktat „(nein) Korrektur“ folgt.
+
+#### B46-18 (niedrig) – `review.decided` von jedem Absender: ein Agent bricht ab oder gibt frei
+- Wo: `engine.py:560` (`_on_review`) prüft den Absender nicht. Über `ctx.emit(m.REVIEW_DECIDED, "gen-termin", …)`
+  wird ein eskalierter Fall mit `abgelehnt` → `abgebrochen` und mit `freigegeben` → `laeuft`
+  (`test_nach2_b46_13_fremder_agent_entscheidet_als_mensch`, 2 rot).
+- Einordnung: Das ist derselbe Weg wie bei B46-13, nur über die Entscheidung eines Menschen. Der Kern setzt „nie
+  abbrechen“ für `orchestrator.command` jetzt selbst durch, für diesen Weg nicht, und auch „nie freigeben“ nicht.
+  Die Angreiferannahme ist dieselbe wie in der Grenze des Leads (alle Agenten sind eigener Code). Die Grenze steht
+  bisher nur im Docstring von `_on_command`, nicht in STAND.
+
+### Sind die Grenzen in STAND T60, T61 und T62 ehrlich und vollständig?
+- Ehrlich: Was dort steht, stimmt, soweit ich es geprüft habe. Die sinngleiche Umstellung (T61) und das
+  Mehrdeutige „1,000“ (T60) sind zutreffend beschrieben. Dass Namen ohne Anrede nicht geschwärzt werden, ist genannt.
+  Die Messungen sind als Mock gegen Mock gekennzeichnet, der Live-Modus als ungeprüft.
+- Nicht vollständig:
+  - T60: Es fehlen die Anweisung vor dem Inhalt im selben Glied (B46-4-Rest), die Umrechnung erkannter Einheiten
+    (B46-15) und die Dosis ohne Einheit (B46-16).
+  - T61: Bei den Satzgrenzen fehlen Ordinalzahlen ab 10 und „Punkt“ als Wort, und es fehlt, dass die Abkürzungen
+    der Autorenseite anders behandelt werden (B46-14). Die zurückgenommenen Stichpunkte fehlen (B46-17). Es fehlt
+    auch, dass die Umstellung, die der Kritiker ablehnt, nach der eigenen Regel des Autors zulässig ist.
+  - T62 und Kern: Die Grenze „eskalieren und wiederholen per Selbstangabe“ steht nur im Code, nicht in STAND.
+    `review.decided` ist nicht genannt (B46-18).
+- Veraltet: Die Statuszeilen T61 („nicht unabhängig geprüft (T65)“) und T62 („wartet auf Prüfung (T65)“) und
+  die Angabe „nicht committet“ bei beiden Nacharbeiten treffen auf main nicht mehr zu.
+- Toter Code: `MAX_QUELLE_FAKTOR` und `MAX_QUELLE_ZUSATZ` bleiben nur wegen meines Tests stehen. Mein Test liest
+  sie nur für seine Voraussetzung. Wenn die Konstanten entfernt werden, passe ich den Test bei einer weiteren
+  Prüfung an; das ist kein Grund, toten Code zu behalten.
+- Ein `README.md` mit Abschnitt „Grenzen“ (CLAUDE.md: fachliche Vereinfachungen „stehen offen in der README unter
+  ‚Grenzen‘“) gibt es auf main nicht. Die Vorbehalte unten haben dort noch keinen Ort.
+
+### Zustimmung zu Phase 4 (Kritiker und Steuerung)
+Ich stimme mit Vorbehalten zu. Was in Abschnitt 2 und 3 des Vertrags Phase 4 zugesagt ist, hält im Mock:
+- Der Kritiker ist nie Autor, und das Modell sieht keine Begründung des Autors und keine PII (soweit `muster` sie
+  erkennt).
+- Ein Modell, das „alles in Ordnung“ meldet, hebt keinen Befund des Codes auf.
+- Es gibt 0 Fehlalarme auf frischen Generatorfällen.
+- Der Orchestrator bleibt im Normalpfad still, sein Katalog ist geschlossen, und die Grenzen der Runbooks werden
+  im Code durchgesetzt.
+- Der Kern führt keinen Abbruch auf Befehl aus.
+
+Die übrigen offenen Punkte verschieben das Ergebnis entweder zur sicheren Seite (Ablehnung, die dann ein Mensch
+entscheidet: B46-4-Rest, B46-14, B46-15) oder setzen einen fehlerhaften oder böswilligen eigenen Agenten voraus
+(B46-18). Ausnahmen sind B46-16 und B46-17: Dort geht ein falscher Brief ohne Befund zur Freigabe. Dort entscheidet
+dann immerhin ein Mensch, weil Arztbriefe immer in `wartet_auf_freigabe` enden.
+
+Diese Vorbehalte müssen als Grenzen in die README:
+1. B46-17: Ein im Diktat zurückgenommener Stichpunkt („nein Korrektur“) im Entwurf fällt keinem Kritiker auf.
+2. B46-16: Eine Dosis ohne erkannte Einheit wird nicht verglichen.
+3. B46-14 und B46-10: `krit-belegtreue` lehnt zulässige Entwürfe ab, wenn ein Satz umgestellt ist oder eine
+   Abkürzung, eine Ordinalzahl ab 10 oder „Punkt“ als Wort enthält. Im Live-Modus sind deshalb mehr Fälle bei
+   Menschen zu erwarten; gemessen ist das nicht.
+4. B46-18 und B46-13: Absender von Ereignissen sind Selbstangaben. `review.decided`, `eskalieren` und
+   `wiederholen` nimmt der Kern von jedem Agenten an; nur der eigene Code der Agenten verhindert Missbrauch.
+5. Alle Zahlen sind Mock gegen Mock. Der Live-Modus der Kritiker und des Orchestrators ist ungeprüft.
+
+### Nicht geprüft (zweite Nachprüfung)
+- Live-Modus, echtes Redis, Mehrprozess-Netz.
+- Wie häufig B46-10 und B46-14 mit einem echten Modell vorkommen.
+- Wie der Dashboard-Weg `review.decided` sendet (nur die Engine-Seite gelesen und getestet).
