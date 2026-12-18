@@ -3008,12 +3008,85 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
   - Weiter ungeprüft: jeder echte API-Aufruf (A03, A06, A09).
 
 ### T72 Dauerlauf-Messung
-- Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: läuft
+- Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: in Prüfung
+  (Code 9741f0f)
 - Ziel: `python -m src.dauerlauf` beobachtet das laufende Mock-Netz `DAUERLAUF_MINUTES` lang (Standard 60) **ohne
   Eingriff**, sammelt Stichproben (Agenten, Queues, Fälle je Playbook und Zustand, Dead Letter, Neustarts) und prüft am
   Ende mit den Prüfungen aus `src/chaos/pruefungen.py` auf Verlust, Dubletten, Fortschritt je Playbook und 40 lebende
   Agenten. Bericht `docs/dauerlauf-report.md` und `.json` mit Commit-Kennung. Make-Ziel `dauerlauf` setzt der Lead.
 - Akzeptanz: Lauf scheitert nachweisbar bei Verlust oder stillstehendem Playbook (Test); Rückgabewert 0/1; Tests grün.
+- Dateien: `src/dauerlauf/__main__.py` (Parameter, Vorbedingung, Einstieg), `ablauf.py` (Stichproben, Endprüfung,
+  Prüfungen 5–7), `bericht.py`; Tests `tests/dauerlauf/test_pruefungen.py` (ohne Netz), `test_lauf.py` (Kurzlauf gegen
+  `net`), `test_kein_eingriff.py`, `conftest.py`. Aus `src/chaos` nur importiert: `pruefe_agenten`, `pruefe_verlust`,
+  `pruefe_dubletten`, `pruefe_fortschritt`, `zustandsmarken`, `einspeisepause_bis`, `warte_auf_netz`, `mock_urteil`,
+  `_ereignisse`, `_watchdog_neustarts`, `STRUKTUR`; im Test `sabotiere_verlust`.
+- Parameter: `DAUERLAUF_MINUTES` (60, (0, 1440]), `DAUERLAUF_INTERVALL_S` (60, (0, 3600]), `DAUERLAUF_SETTLE_S`
+  (180, (0, 3600]), `DAUERLAUF_COMMIT`, `DAUERLAUF_REPORT_DIR`. Keine Zahl, NaN/inf oder außerhalb → Abbruch, Rückgabe 1.
+  Abbruch ohne Bericht auch, wenn kein Uhr-Anker in Redis steht (kein Netz) oder `warte_auf_netz` scheitert (nicht Mock,
+  kein Mock-Aufruf, nicht alle 40 Agenten frisch).
+- Prüfungen: 1–4 aus dem Chaos-Test mit dem **Beginn** des Fensters als Bezugspunkt (die Zahlnamen sagen „Störungen“,
+  der Bericht erklärt das), Endprüfung mit Beruhigung wie im Chaos-Test (wiederholt, bis 1, 2, 4, 5 bestehen oder
+  `DAUERLAUF_SETTLE_S` um ist; mindestens zwei Beobachtungen). Neu: 5 „Jedes Playbook erreicht sein Ende“ (jedes der vier
+  Playbooks hat im Lauf angelegte Fälle, mindestens einer erreicht: Termin `abgeschlossen`; Überweisung `abgeschlossen`
+  oder `laeuft` mit gespeichertem Versandergebnis `versendet: true` (danach bleibt nur `ueb-befund-ruecklauf`, 14 d
+  Timeout); Arztbrief und Abrechnung `wartet_auf_freigabe`; Eskalationen gezählt, kein Fehler. Die Zuordnung ist per Test
+  gegen `load_playbooks` (`human_review`, Schrittfolge) und `WAITING`/`DONE` der Engine abgesichert. 6 „Kein Dead Letter
+  im Lauf“. 7 „Nur Mock, kein Eingriff eines Menschen“ (`mock_urteil` über `llm_calls` seit Beginn, keine im Lauf
+  entschiedene Freigabe). Gesamturteil: alle sieben bestanden.
+- **Abweichung von der Vorgabe (Kosten):** „Kosten im Mock 0 erwartet“ stimmt nicht. Der Mock bucht simulierte Kosten
+  (`src/core/llm.py`: „Kosten im Mock sind simuliert“, Preise der Modelle `mock-*` in `config/preise.yaml`); der erste
+  Kurzlauf scheiterte daran (0,078685 USD). Kosten sind deshalb Zahl im Bericht (`simulierte_kosten_usd`), kein Kriterium.
+- Kein Eingriff, belegt durch `tests/dauerlauf/test_kein_eingriff.py`: (a) statisch kein schreibender Redis-/Store-Aufruf
+  und kein schreibendes SQL im Quelltext von `src/dauerlauf/` (mit Gegenprobe der Muster); (b) im Kurzlauf ersetzen
+  Stellvertreter Redis (auch Pipeline) und Store und lassen nur Lesebefehle bzw. `SELECT` durch; kein verbotener Zugriff,
+  auch nicht in den wiederverwendeten Chaos-Prüfungen. Einzige Stelle mit Schreibbefehl: `build_context` setzt den
+  Uhr-Anker per `SET NX`; der Dauerlauf prüft vorher, dass der Anker existiert, dann ändert `SET NX` nichts.
+- **Läuft (gemessen):**
+  - Suite im Mock: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check .
+    && pytest -q"` → ruff sauber, 3244 passed, 4 skipped, 6 xfailed, 1 xpassed (500 s).
+  - Eigene Tests: `docker compose --profile test run --rm --no-deps test pytest -q tests/dauerlauf` → 29 passed (108 s);
+    gegen echtes Redis `docker compose --profile test run --rm -e TEST_REDIS_URL=redis://redis:6379/15 test pytest -q
+    tests/dauerlauf` → 29 passed (102 s). Darunter: gesunder Kurzlauf besteht (10 s, Stichproben alle 2 s); scheitert bei
+    verlorenem Auftrag (Prüfung 2 und 4 nennen den Fall), bei stillstehendem Playbook (`brief-freigabe-queue` stellt jeden
+    Auftrag weit zurück: Prüfung 4 sieht erklärtes Warten, Prüfung 5 scheitert für `arztbrief_standard`), bei Dead Letter
+    im Lauf (Prüfung 6), bei fehlenden Agenten (Gruppe `betrieb` beendet, Prüfung 1); Parameterprüfung; kein Eingriff.
+  - Probelauf im echten Netz, eigenes Compose-Projekt und eigenes Image-Tag (das geteilte `medic-center:dev` blieb
+    unberührt): Image aus 9741f0f gebaut, `COMPOSE_PROJECT_NAME=b38probe DASHBOARD_PORT=8093 LLM_MODE=mock
+    CASES_PER_HOUR=600 docker compose -f docker-compose.yml -f <override mit image: medic-center:b38probe> up -d`, dann
+    `… run --rm --no-deps -T -e DAUERLAUF_COMMIT=9741f0f -e DAUERLAUF_MINUTES=3 -e DAUERLAUF_INTERVALL_S=15
+    -e DAUERLAUF_REPORT_DIR=/probe -v <ignorierter Ordner>:/probe engine python -m src.dauerlauf` → Rückgabe 0,
+    **bestanden** (Bericht nicht committet, danach gelöscht). Zahlen: Fenster 180 s, 13 Stichproben, in allen 40/40
+    Agenten; Endprüfung nach 10,1 s; 30 Fälle im Fenster (600/h gemessen), 33 im Lauf; je Playbook erreicht: Termin 11
+    von 11, Überweisung 2 von 5 (2 nach Versand wartend, 3 `wartet_auf_rueckfrage`), Arztbrief 4 von 6 (2 eskaliert),
+    Abrechnung 11 von 11; 0 verloren, 0 doppelt (620 Schritt-Ergebnisse), 0 stehend, 7 warten auf simulierte Zeit;
+    0 Dead Letter, 2 Eskalationen, 0 Neustarts (Watchdog), keine Einspeisepause, Rückstau höchstens 2; 262
+    Modellaufrufe, alle Mock, simulierte Kosten 0,239368 USD. Ein erster gleicher Lauf bestand ebenfalls, sein Bericht
+    landete aber nicht auf dem Rechner (Bind-Mount ins Scratchpad nicht freigegeben) und zählt nicht.
+  - Abbruch im echten Container: `DAUERLAUF_MINUTES=0` → „ABBRUCH: DAUERLAUF_MINUTES muss in (0, 1440] liegen“, Rückgabe
+    1; `LLM_MODE=live` → „ABBRUCH, kein Bericht geschrieben: LLM_MODE ist 'live' …“, Rückgabe 1.
+  - Aufgeräumt: `b38probe` mit `down -v`, Probe-Image entfernt, `docker compose --profile test down`.
+- **Läuft nicht / Auffälligkeiten:** Die Abbruchmeldung im Live-Modus sagt „der Chaos-Test läuft nur im Mock“ (Text aus
+  `mock_urteil` in `src/chaos/vorbedingung.py`, nicht mein Ordner). Bei der Standardrate `CASES_PER_HOUR=30` entstehen in
+  1 h nur rund 4–5 Überweisungen; im Probelauf landeten 3 von 5 in `wartet_auf_rueckfrage` (Lücken des Generators, Absicht).
+  Prüfung 5 kann daher bei 30/h zufällig an der Überweisung scheitern (nicht gemessen, nur abgeschätzt).
+- **Ungeprüft:** ein echter 60-Minuten-Lauf (macht T71); Stichprobenabstand 60 s über eine Stunde; Netz mit Altdaten
+  über viele Stunden (alte stehende Fälle lassen Prüfung 4 scheitern, das ist gewollt).
+- **Grenzen** (stehen im Bericht unter „Was dieser Lauf nicht zeigt“): Mock gegen Mock; simulierte Zeit nach TIME_FACTOR;
+  Freigabe durch Menschen nicht Teil des Laufs; Eingriffe Dritter über `control:` oder direkt in Redis/DB nicht sichtbar;
+  Stichproben sind Momentaufnahmen; Dashboard (DoD 1) nicht geprüft; Schwellen aus dem Chaos-Test übernommen.
+- **Wünsche an den Lead:**
+  - Make-Ziel (Muster `chaos`, Fallrate 120/h als Vorschlag wegen der Überweisungen, siehe oben):
+    ```
+    dauerlauf: ## Dauerlauf ohne Eingriff gegen das Mock-Netz, Bericht in docs/dauerlauf-report.md
+    	$(COMPOSE) build engine
+    	LLM_MODE=mock CASES_PER_HOUR=$${DAUERLAUF_CASES_PER_HOUR:-120} $(COMPOSE) up -d
+    	$(DASHBOARD_PRUEFEN)
+    	DAUERLAUF_COMMIT=$(COMMIT_KENNUNG) LLM_MODE=mock $(COMPOSE) run --rm --no-deps -T \
+    		-e DAUERLAUF_COMMIT -e DAUERLAUF_MINUTES -e DAUERLAUF_INTERVALL_S -e DAUERLAUF_SETTLE_S \
+    		-v "$(CURDIR)/docs:/app/docs" engine python -m src.dauerlauf
+    ```
+    dazu `dauerlauf` in `.PHONY`. Der Bericht nennt als Befehl `… make dauerlauf`.
+  - Neutraler Text in `mock_urteil` („läuft nur im Mock“ statt „der Chaos-Test …“), Besitzer `src/chaos`.
 
 ---
 
