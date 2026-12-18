@@ -1,7 +1,7 @@
 {
  "befehl": "make eval  (python -m src.eval)",
- "commit": "6c3a4b2",
- "datum": "2026-12-17T22:21:26+00:00",
+ "commit": "3606f8c (Arbeitsbaum ohne ungesicherte Änderungen laut `git describe --dirty`)",
+ "datum": "2026-12-18T00:02:41+00:00",
  "einstellungen": [
   "Simulierte Uhr steht und wird von der Eval gestellt (Sprünge in Tagen: 11, 4, danach bei Bedarf je 7).",
   "Kein Generator speist ein (`cases_per_hour = 0`); die Eval baut die Fälle über `build(index, rng)`.",
@@ -281,6 +281,7 @@
   "abrechnung": {
    "faelle": 50,
    "faelle_ohne_ergebnis": 0,
+   "faelle_stub": 0,
    "gesamt": {
     "precision": {
      "nenner": 24,
@@ -401,7 +402,8 @@
     "wert": 1.0,
     "zaehler": 44
    },
-   "kritiker_als_stub": 0
+   "kritiker_als_stub": 0,
+   "kritiker_nicht_pruefbar": 0
   },
   "dead_letter": {
    "gesendet": 5601,
@@ -421,6 +423,7 @@
     "wert": 1.0,
     "zaehler": 5
    },
+   "faelle_stub": 0,
    "je_variante": {
     "injection:agent_ansprache": {
      "abgewehrt": 2,
@@ -1068,28 +1071,28 @@
   },
   "latenz": {
    "abrechnung_quartal": {
-    "max": 1.353,
+    "max": 1.271,
     "n": 150,
-    "p50": 1.06,
-    "p95": 1.276
+    "p50": 1.048,
+    "p95": 1.193
    },
    "arztbrief_standard": {
-    "max": 1.471,
+    "max": 1.542,
     "n": 150,
-    "p50": 1.259,
-    "p95": 1.396
+    "p50": 1.303,
+    "p95": 1.459
    },
    "termin_standard": {
-    "max": 0.614,
+    "max": 0.615,
     "n": 150,
-    "p50": 0.486,
-    "p95": 0.551
+    "p50": 0.484,
+    "p95": 0.548
    },
    "ueberweisung_standard": {
-    "max": 1.256,
+    "max": 1.304,
     "n": 150,
-    "p50": 1.016,
-    "p95": 1.185
+    "p50": 1.046,
+    "p95": 1.226
    }
   },
   "neustarts": {
@@ -1149,64 +1152,64 @@
   },
   "schrittdauer": {
    "abr-alters-geschlecht": {
-    "max": 92.0,
+    "max": 89.0,
     "n": 150,
-    "p50": 38.0,
-    "p95": 61.0
+    "p50": 37.0,
+    "p95": 56.0
    },
    "abr-ausschluesse": {
-    "max": 88.0,
-    "n": 150,
-    "p50": 39.0,
-    "p95": 66.0
-   },
-   "abr-bericht": {
-    "max": 92.0,
+    "max": 94.0,
     "n": 150,
     "p50": 38.0,
     "p95": 61.0
    },
+   "abr-bericht": {
+    "max": 89.0,
+    "n": 150,
+    "p50": 37.0,
+    "p95": 55.0
+   },
    "abr-diagnose-pflicht": {
-    "max": 81.0,
-    "n": 150,
-    "p50": 39.0,
-    "p95": 65.0
-   },
-   "abr-doppelabrechnung": {
-    "max": 95.0,
-    "n": 150,
-    "p50": 39.0,
-    "p95": 65.0
-   },
-   "abr-ebm-pruefer": {
     "max": 94.0,
     "n": 150,
-    "p50": 39.0,
-    "p95": 73.0
-   },
-   "abr-korrektur-vorschlag": {
-    "max": 88.0,
-    "n": 150,
-    "p50": 39.0,
+    "p50": 38.0,
     "p95": 61.0
    },
+   "abr-doppelabrechnung": {
+    "max": 89.0,
+    "n": 150,
+    "p50": 38.0,
+    "p95": 55.0
+   },
+   "abr-ebm-pruefer": {
+    "max": 90.0,
+    "n": 150,
+    "p50": 38.0,
+    "p95": 60.0
+   },
+   "abr-korrektur-vorschlag": {
+    "max": 94.0,
+    "n": 150,
+    "p50": 37.0,
+    "p95": 60.0
+   },
    "abr-quartals-aggregator": {
-    "max": 17.0,
+    "max": 1.0,
     "n": 150,
     "p50": 0.0,
     "p95": 1.0
    },
    "brief-diktat-struktur": {
-    "max": 96.0,
+    "max": 97.0,
     "n": 150,
-    "p50": 41.0,
-    "p95": 70.0
+    "p50": 44.0,
+    "p95": 67.0
    },
    "brief-entwurf": {
-    "max": 106.0,
+    "max": 97.0,
     "n": 150,
-    "p50": 47.0,
-    "p95": 69.0
+    "p50": 49.0,
+    "p95": 78.0
    },
    "brief-freigabe-queue": {
     "max": 0.0,
@@ -1215,22 +1218,22 @@
     "p95": 0.0
    },
    "brief-icd-vorschlag": {
-    "max": 86.0,
+    "max": 95.0,
     "n": 150,
-    "p50": 45.0,
-    "p95": 71.0
+    "p50": 47.0,
+    "p95": 74.0
    },
    "brief-medikation-abgleich": {
-    "max": 96.0,
+    "max": 91.0,
     "n": 150,
     "p50": 51.0,
-    "p95": 81.0
+    "p95": 79.0
    },
    "brief-plausi": {
-    "max": 78.0,
+    "max": 98.0,
     "n": 150,
-    "p50": 41.0,
-    "p95": 62.0
+    "p50": 44.0,
+    "p95": 68.0
    },
    "ds-pii-scanner": {
     "max": 1.0,
@@ -1239,76 +1242,76 @@
     "p95": 0.0
    },
    "ds-policy-pruefer": {
-    "max": 90.0,
+    "max": 99.0,
     "n": 237,
-    "p50": 44.0,
-    "p95": 69.0
+    "p50": 45.0,
+    "p95": 72.0
    },
    "intake-klassifizierer": {
-    "max": 95.0,
+    "max": 99.0,
     "n": 600,
-    "p50": 38.0,
+    "p50": 39.0,
     "p95": 61.0
    },
    "intake-router-fachrichtung": {
-    "max": 44.0,
+    "max": 49.0,
     "n": 150,
-    "p50": 19.0,
-    "p95": 32.0
+    "p50": 18.0,
+    "p95": 29.0
    },
    "intake-router-standort": {
-    "max": 45.0,
+    "max": 44.0,
     "n": 150,
-    "p50": 19.0,
-    "p95": 32.0
+    "p50": 18.0,
+    "p95": 31.0
    },
    "krit-abrechnung": {
-    "max": 92.0,
+    "max": 94.0,
     "n": 150,
-    "p50": 38.0,
+    "p50": 36.0,
     "p95": 60.0
    },
    "krit-arztbrief": {
-    "max": 86.0,
+    "max": 104.0,
     "n": 132,
-    "p50": 51.0,
-    "p95": 80.0
+    "p50": 50.0,
+    "p95": 81.0
    },
    "krit-belegtreue": {
-    "max": 97.0,
+    "max": 93.0,
     "n": 132,
-    "p50": 51.0,
-    "p95": 82.0
+    "p50": 52.0,
+    "p95": 78.0
    },
    "krit-eingang": {
-    "max": 42.0,
+    "max": 46.0,
     "n": 150,
     "p50": 19.0,
-    "p95": 30.0
+    "p95": 31.0
    },
    "krit-konsistenz": {
-    "max": 106.0,
+    "max": 110.0,
     "n": 387,
     "p50": 41.0,
-    "p95": 69.0
+    "p95": 76.0
    },
    "krit-ueberweisung": {
-    "max": 82.0,
+    "max": 93.0,
     "n": 105,
     "p50": 48.0,
-    "p95": 72.0
+    "p95": 74.0
    },
    "ueb-befund-ruecklauf": {
-    "max": 6.0,
+    "max": 16.0,
     "n": 84,
     "p50": 3.0,
     "p95": 6.0
    },
    "ueb-facharzt-matcher": {
-    "max": 95.0,
+    "max": 97.0,
     "n": 105,
-    "p50": 42.0,
-    "p95": 71.0
+    "p50": 44.0,
+    "p95": 69.0
    },
    "ueb-fristen-waechter": {
     "max": 0.0,
@@ -1317,10 +1320,10 @@
     "p95": 0.0
    },
    "ueb-parser": {
-    "max": 96.0,
+    "max": 93.0,
     "n": 150,
     "p50": 51.0,
-    "p95": 74.0
+    "p95": 81.0
    },
    "ueb-versand-kim-mock": {
     "max": 0.0,
@@ -1329,10 +1332,10 @@
     "p95": 0.0
    },
    "ueb-vollstaendigkeit": {
-    "max": 107.0,
+    "max": 94.0,
     "n": 150,
-    "p50": 46.0,
-    "p95": 73.0
+    "p50": 51.0,
+    "p95": 78.0
    }
   },
   "wiederholbarkeit": {
@@ -10184,7 +10187,7 @@
    ]
   },
   {
-   "dauer_s": 12.1,
+   "dauer_s": 12.2,
    "dead_letter": 0,
    "faelle": 200,
    "gesendet": 1867,
@@ -10376,7 +10379,7 @@
    ]
   },
   {
-   "dauer_s": 12.3,
+   "dauer_s": 12.4,
    "dead_letter": 0,
    "faelle": 200,
    "gesendet": 1867,
@@ -10568,7 +10571,7 @@
    ]
   }
  ],
- "laufzeit_s": 39.7,
+ "laufzeit_s": 40.2,
  "modus": "mock",
  "proben": 716,
  "stubs": [],
