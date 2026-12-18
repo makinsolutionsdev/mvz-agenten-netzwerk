@@ -5,6 +5,8 @@ Unabhängige Prüftests gegen Vertrag Phase 4, Abschnitte 2 und 3. Bericht: [ber
 - `test_b46_kritiker.py`: die sechs Kritiker (nie Autor, Sicht, Injection, Fehlalarm, Täuschungsversuche).
 - `test_b46_orchestrator.py`: Orchestrator, Runbook-Grenzen, Kernstellen (Pause, `MAX_REPEATS`,
   `orchestrator.command`), Normalpfad im Netz.
+- `test_b46_nach_kritiker.py`, `test_b46_nach_orchestrator.py`: Nachprüfung der Behebungen von B46-1 bis
+  B46-6 (Umgehungsversuche `test_nach_*`, Gegenproben `test_gegenprobe_*`, Fehlalarm ab Fall 9001).
 - `b46_hilfen.py`: eigene Bausteine (Generatorfälle, Schritte direkt über `handle`, Verfälschen über
   `ctx.store.save_step`, Mitschnitt der Modellaufrufe). Keine Testhilfen der Autoren.
 
@@ -14,5 +16,5 @@ Die Tests gehören nicht zur Suite und laufen in einer Kopie im Container. Die W
 wird dabei mitkopiert, der Rest von `data/` nicht.
 
 ```bash
-tar --no-xattrs -C docs/pruefung/phase4/b46 -cf - . | docker compose --profile test run --rm --no-deps -T test sh -c "mkdir -p /tmp/app && tar -C /app --exclude='./.[a-zA-Z]*' --exclude=./data -c . | tar -x -C /tmp/app && mkdir -p /tmp/app/data && cp -r /app/data/knowledge /tmp/app/data/ && mkdir -p /tmp/app/tests/_b46 && tar -x -C /tmp/app/tests/_b46 && cd /tmp/app && timeout 900 pytest -q -s tests/_b46 -p no:cacheprovider -rf"
+COPYFILE_DISABLE=1 tar --no-xattrs -C docs/pruefung/phase4/b46 -cf - . | docker compose --profile test run --rm --no-deps -T test sh -c "mkdir -p /tmp/app && tar -C /app --exclude='./.[a-zA-Z]*' --exclude=./data -c . | tar -x -C /tmp/app && mkdir -p /tmp/app/data && cp -r /app/data/knowledge /tmp/app/data/ && mkdir -p /tmp/app/tests/_b46 && tar -x -C /tmp/app/tests/_b46 && cd /tmp/app && timeout 900 pytest -q -s tests/_b46 -p no:cacheprovider -rfs"
 ```
