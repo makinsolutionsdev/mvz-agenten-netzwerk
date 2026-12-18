@@ -6,9 +6,35 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **5 – Abgabe, abgeschlossen 2026-12-18; Repo öffentlich unter https://github.com/makinsolutionsdev/mvz-agenten-netzwerk (E26). Davor: 4 – seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
+Aktuelle Phase: **alle Phasen abgeschlossen (2026-12-18).** Repo öffentlich unter https://github.com/makinsolutionsdev/mvz-agenten-netzwerk (E26).
 
-## Übergabe (Stand 2026-12-17, nach Phase 1)
+## Schlussstand (Lead, 2026-12-18)
+
+Die Statuszeilen aller Blöcke sind am 2026-12-18 nachgezogen: Spätere Prüfungen und Nachprüfungen standen bis dahin nur
+in den Blöcken der Prüfer und in den Abnahmen, weil jeder Agent nur seinen eigenen Block ändert.
+
+| Phase | Aufgaben | Prüfung | Stand |
+|---|---|---|---|
+| 0–1 Grundgerüst | T00–T15 | B01, B02, Nachprüfung (`docs/pruefung/phase1*/`) | fertig; Behebung der N-Befunde nicht erneut geprüft |
+| 2 Breite | T20–T33 | B06, B09, B13, B16, Nachprüfung der Nacharbeit | fertig, Zustimmung mit Auflagen |
+| 3 Fachbereiche | T40–T51 | B25, B26 (Ablehnung), B27, B28 | Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) |
+| 4 Qualität und Steuerung | T60–T66 | B46, B47, Schlussprüfung nach drei Runden | fertig, Zustimmung |
+| 5 Abgabe | T70–T72 | B37 | fertig, Zustimmung mit Auflagen; Auflagen erledigt oder als Grenze |
+
+Definition of Done: 1, 2, 4, 5 erfüllt (im Mock); 3 teilweise, weil es **keinen einzigen echten API-Aufruf** gab
+(README Abschnitt 11).
+
+Bewusst offen:
+- Live-Stichprobe und 12-h-Lauf mit echtem Modell (A03, A06, A09); braucht Key und Budget des Auftraggebers.
+- Unabhängige Nachprüfung der Phase-3-Nacharbeit (E20) und erneute Prüfung der Behebung der N-Befunde aus Phase 1.
+- B02-N6 und alle weiteren Grenzen: README Abschnitt 6 „Grenzen“.
+- Die „Wünsche an den Lead“ in den Blöcken sind nicht einzeln abgehakt. Ein Teil ist in späteren Phasen umgesetzt
+  (z. B. `make dauerlauf`); eine geprüfte Liste „erledigt/offen“ gibt es nicht.
+  Nachweislich noch offen: neutraler Text in `mock_urteil` (`src/chaos/vorbedingung.py` nennt den Chaos-Test, T72).
+
+Die folgenden Abschnitte „Übergabe“ sind historisch: Sie beschreiben den Stand zum jeweiligen Zeitpunkt.
+
+## Übergabe (historisch, Stand 2026-12-17, nach Phase 1)
 
 **Anweisung des Auftraggebers nach dem Bericht zu Phase 2 (2026-12-17), wörtlich:** „Ja und gib mir Bescheid wenn Phase 4 beginnt.“
 Das „Ja“ beantwortet die Frage des Leads, ob vor Phase 3 erst die Nachprüfung der Nacharbeit durch die vier Prüfer laufen soll.
@@ -144,46 +170,46 @@ Live-Stichprobe. Bisher gab es keinen einzigen echten API-Aufruf (A03, A06).
 ## Phase 1 – Grundgerüst (Lead, sequenziell)
 
 ### T10 Gerüst und Werkzeuge
-- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: Wurzel · Abhängig von: T01 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: `pyproject.toml`, Makefile mit allen 7 Zielen, Dockerfile, Compose mit Redis,
   Healthchecks, `restart: unless-stopped`; `make test` läuft im Container.
 - Nachweis: `make test` (ruff + pytest im Container, Python 3.12); `docker compose up -d --build`: 10 Dienste `healthy`. `make chaos` und `make eval` sind bewusst Platzhalter mit Fehlermeldung bis Phase 4.
 
 ### T11 Nachrichten, Bus, Speicher, Uhr
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T10 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: Pydantic-Nachrichten mit Pflichtfeldern; Streams mit Consumer Groups, XACK nach
   Validierung, XAUTOCLAIM; SQLite mit allen 9 Tabellen; Uhr mit `TIME_FACTOR`; Tests dazu.
 - Nachweis: `tests/test_bus_store.py`; Suite zusätzlich gegen echtes Redis: `make test-int` (115 bestanden, Stand nach Nacharbeit).
 
 ### T12 Agenten-Basisklasse
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: Ablauf lesen → Heartbeat → Idempotenz → bearbeiten → validieren → speichern →
   Ereignis → ack; Retry mit Backoff und Jitter (max. 3), danach Dead-Letter mit Grund;
   sauberes Herunterfahren; Tests für Dublette, Absturz vor ack, Dead-Letter.
 - Nachweis: `tests/test_agent.py` (Dublette, Wiederholung, Dead Letter, Absturz vor ack, Absturz nach Speichern, Drosselung, Zurückstellen).
 
 ### T13 llm.call mit Mock
-- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: `src/core` · Abhängig von: T11 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: einziger SDK-Import im Projekt; Kosten- und Rate-Abfrage; Prompt Caching;
   Ausgabe per Tool-Schema, Pydantic-validiert; vollständiges Logging nach `llm_calls`;
   Circuit Breaker pro Modell; `LLM_MODE=mock` deterministisch; kein temperature/top_p/top_k (Test).
 - Nachweis: `tests/test_llm.py`, `tests/test_regeln.py`. Live-Pfad nur gegen eine Attrappe getestet, NICHT gegen die echte API (kein Key vorhanden) – siehe A03.
 
 ### T14 Playbook-Engine und Registry
-- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: `src/core`, `playbooks/schema.json`, `src/agents/registry.yaml` · Abhängig von: T12 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: Schema; Startvalidierung gegen Schema und Registry (Fehler verhindert Start, Test);
   Zustandsmaschine in SQLite; on_fail/on_reject/on_timeout; Registry mit allen 40 Zeilen;
   40 lauffähige Stubs.
 - Nachweis: `tests/test_playbook.py`, `tests/test_netzwerk.py`. 38 von 40 Agenten laufen als Stub (gekennzeichnet); echte Grundformen: watchdog, gen-ueberweisung-diktat.
 
 ### T15 Watchdog-Grundform und Abnahme Phase 1
-- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: nachgeprüft durch B01/B02 (2026-12-17), neue Befunde B01-N/B02-N behoben, siehe T16/T17
+- Besitzer: B00 · Ordner: `src/core`, `src/agents/betrieb` · Abhängig von: T13, T14 · Status: fertig · geprüft von B01/B02 (`docs/pruefung/phase1/`), nachgeprüft (`docs/pruefung/phase1-nach/`); die Behebung der Nachprüfungsbefunde B01-N/B02-N ist nicht erneut unabhängig geprüft, ihre Tests laufen in der Suite (`tests/nachpruefung/`)
 - Akzeptanz: EIN Überweisungsfall läuft im Mock Ende-zu-Ende über sein Playbook; ein beendeter
   Agent wird neu gestartet, seine Nachricht geht nicht verloren (automatisierter Test).
 - Nachweis: `tests/test_netzwerk.py::test_ueberweisung_laeuft_ende_zu_ende` und `::test_getoeteter_agent_wird_neu_gestartet_nachricht_geht_nicht_verloren`. Zusätzlich von Hand im laufenden Compose-Netz: Agent per `kill` beendet → Watchdog-Neustart nach 8,1 s; Prozess per `crash` beendet → Docker-Neustart; danach 54 abgeschlossene Fälle mit je genau 8 Schritten, 0 Dead Letter (`python -m src.core.health status`). Nach der Nacharbeit zweimal wiederholt (2026-12-17, `CASES_PER_HOUR=3600 make mock`), zweiter Lauf: 10 von 10 Diensten gesund, 40 Lebenszeichen; Watchdog nach `kill` zurück nach 16,7 s, `ueb-parser` nach 7,6 s; Prozess `eingang` nach `crash` von Docker neu gestartet (RestartCount 0 → 1 laut `docker inspect`); 31 Fälle abgeschlossen mit je genau 8 Schritten, 0 doppelte Schritte, 0 Fälle ohne Zustand, 0 Dead Letter, kein Traceback in den Logs.
 
 ### T16 Prüfung Kern
-- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: Nachprüfung erledigt (2026-12-17); neue Befunde behoben, zweite Nachprüfung der Behebung steht aus
+- Besitzer: B01 · Ordner: nur lesend · Abhängig von: T12 · Status: fertig · Prüfung und Nachprüfung erledigt (`docs/pruefung/phase1/b01/`, `phase1-nach/b01/`); Behebung der N-Befunde nicht erneut unabhängig geprüft
 - Akzeptanz: Befundliste zu Bus, Basisklasse, Idempotenz, DLQ; Versuch, Verlust oder Dublette zu erzeugen.
 - Ergebnis: 14 Befunde, 2 zugesagte Garantien per Test widerlegt (B01-1 Nachrichtenverlust, B01-5 grundloser Dead Letter). Gehalten haben: Idempotenz je (Fall, Schritt), Absturz vor ack, Absturz nach Speichern, Dead Letter nach 3 Versuchen, Live-Lauf mit 141 Fällen ohne Verlust.
 - Regressionstests: `tests/test_haertung.py` (Testname trägt die Befundnummer).
@@ -220,7 +246,7 @@ behoben; die 28 Prüfertests laufen seitdem als Regressionstests in der Suite (`
 | B01-N6 | niedrig | Gescheiterter Neustart wurde als `agent.restarted` gemeldet | behoben: stattdessen `ops.alert` „neustart-gescheitert“ |
 
 ### T17 Prüfung Ablauf
-- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: Nachprüfung erledigt (2026-12-17); neue Befunde behoben bis auf B02-N6, zweite Nachprüfung der Behebung steht aus
+- Besitzer: B02 · Ordner: nur lesend · Abhängig von: T13, T14 · Status: fertig · Prüfung und Nachprüfung erledigt (`docs/pruefung/phase1/b02/`, `phase1-nach/b02/`); Behebung der N-Befunde nicht erneut unabhängig geprüft; **B02-N6 offen** (README „Grenzen“)
 - Akzeptanz: Befundliste zu Schema, Engine, `llm.call`.
 - Ergebnis: 24 Befunde. Gegenprobe mit den 24 Originaltests des Prüfers nach der Behebung: 14 bestehen, 9 schlagen fehl, 1 hängt (Zahl von B02 korrigiert, siehe unten). Durchsicht der 10 durch B00 (nicht unabhängig, daher Nachprüfung nötig): In allen 10 Fällen prüft der Test die alte Form, nicht die Eigenschaft – z. B. erwartet er ein Tag `</fall_daten>`, das es wegen der Zufallskennung nicht mehr gibt, oder dass ein ungültiges Playbook geladen wird, das jetzt beim Start abgelehnt wird. Der hängende Test ruft die Fristenprüfung innerhalb der neuen Sperre auf (im Betrieb läuft sie in einer eigenen Task und wartet).
 
@@ -277,7 +303,7 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
 ## Phase 2 – Breite (parallel)
 
 ### T20 Wissensbasis: Datenmodell und Beispielauszüge
-- Besitzer: B03 · Ordner: `src/knowledge/schema*`, `data/knowledge` · Abhängig von: T15 · Status: in Prüfung
+- Besitzer: B03 · Ordner: `src/knowledge/schema*`, `data/knowledge` · Abhängig von: T15 · Status: fertig · geprüft von B06 (T23), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: Tabellen für EBM, ICD, Fachrichtungen, Standorte, Überweisungsregeln; alle Inhalte selbst formuliert und als Beispiel gekennzeichnet.
 - Dateien: `src/knowledge/schema.py`, `data/knowledge/<tabelle>.json` (9 Dateien), `tests/knowledge/test_schema.py`.
 - Nachweis: `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
@@ -333,7 +359,7 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
   - Der Testlauf hat im Docker-Projekt des Worktrees ein Netz und ein leeres Redis-Volume angelegt (`agent-…_default`, `agent-…_redis`); nicht entfernt.
 
 ### T21 Wissensbasis: Lookup-Tools
-- Besitzer: B04 · Ordner: `src/knowledge/tools`, `tests/knowledge` · Abhängig von: T15 (Schnittstelle mit T20 im Auftrag festgelegt) · Status: in Prüfung (gebaut von B04; geprüft von B06 in T23, Urteil „Zustimmung mit Auflagen“; Nacharbeit zu B06-1, B06-3, B06-10 durch B04 am 2026-12-17 erledigt, Nachprüfung offen)
+- Besitzer: B04 · Ordner: `src/knowledge/tools`, `tests/knowledge` · Abhängig von: T15 (Schnittstelle mit T20 im Auftrag festgelegt) · Status: fertig · geprüft von B06 (T23), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: exakte Lookups als Tool-Definitionen; unbekannter Code liefert „nicht gefunden“, nie eine Schätzung.
 - Dateien: `src/knowledge/tools/lookups.py` (acht Funktionen), `src/knowledge/tools/__init__.py` (`TOOLS`, `tools_for`), `tests/knowledge/conftest.py` (Test-Datenbank mit der DDL aus Vertrag 1.1 und erfundenen Testzeilen), `tests/knowledge/test_tools.py`, `tests/knowledge/test_tools_definitionen.py`.
 - Nachweis (nach der Nacharbeit, Worktree von B04 nach `git merge main`): `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"` → `All checks passed!`, `90 files already formatted`, `670 passed in 19.56s` (Stand main vorher laut Lead: 631). Darin enthalten und grün: `tests/knowledge/test_wissen_gesamt.py` (Lead, gegen die echten Beispieldaten).
@@ -361,7 +387,7 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
 - Wunsch W3 (Test gegen die echten Beispieldaten): erfüllt durch `tests/knowledge/test_wissen_gesamt.py`.
 
 ### T22 Wissensbasis: Regelwissen
-- Besitzer: B05 · Ordner: `src/knowledge/regeln` · Abhängig von: T15 · Status: in Prüfung
+- Besitzer: B05 · Ordner: `src/knowledge/regeln` · Abhängig von: T15 · Status: fertig · geprüft von B06 (T23), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: je Fachbereich ein kurzes Markdown, über `llm.call` cachebar.
 - Geliefert: `src/knowledge/regeln/{eingang,ueberweisung,arztbrief,abrechnung,datenschutz}.md`,
   `src/knowledge/regeln/__init__.py` (`BEREICHE`, `load(bereich)`), `tests/knowledge/test_regelwissen.py`.
@@ -444,7 +470,7 @@ Nicht behoben, von B02 angemerkt: `wiederholen` des Orchestrators hat keine Ober
     nicht von mir aufgeräumt.
 
 ### T23 Prüfung Wissen
-- Besitzer: B06 · Abhängig von: T20–T22 · Status: Prüfung erledigt (Zustimmung mit Auflagen), Nacharbeit durch B03/B04/B05 zusammengeführt; Nachprüfung der Nacharbeit durch einen Prüfer steht aus
+- Besitzer: B06 · Abhängig von: T20–T22 · Status: fertig · Prüfung erledigt, Nacharbeit nachgeprüft: Zustimmung mit Auflagen (`docs/pruefung/phase2/b06/nachpruefung.md`)
 - Bericht und Tests: `docs/pruefung/phase2/b06/` (177 Tests, Mutationsprobe `mutationen.sh`).
 - Am Prüftag: `14 failed, 163 passed`; Mutationsprobe 25 Mutationen, 16 bemerkt, 9 nicht bemerkt.
 - Nach der Nacharbeit (Lead, 2026-12-17, Befehl aus dem README des Prüfers): `3 failed, 174 passed`. Die drei roten:
@@ -477,7 +503,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
 - **Ungeprüft:** Die Behebungen zu NP06-1 und NP06-2 hat kein Prüfer nachgeprüft.
 
 ### T24 Kosten-Wächter und Rate-Limiter
-- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: Nacharbeit nach B09 erledigt (2026-12-17), Nachprüfung offen
+- Besitzer: B07 · Ordner: `src/agents/betrieb` (kosten, rate) · Abhängig von: T15 · Status: fertig · geprüft von B09 (T26), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: 80 % → Drosselung, 100 % → LLM-Stopp, beides per Test an der Grenze; Token-Bucket; Backoff bei 429/529.
 - Dateien: `src/agents/betrieb/kosten_waechter.py`, `src/agents/betrieb/rate_limiter.py`, `tests/betrieb/test_kosten_waechter.py`, `tests/betrieb/test_rate_limiter.py`, `tests/betrieb/test_breaker_konfigfehler.py` (zusammen 81 Tests, kein erwarteter Fehlschlag mehr). Kern, Registry, `conftest.py` und die Prüfer-Dateien unverändert.
 - Nachweis (aus dem Worktree nach `git merge main`, 2026-12-17). Die Zahlen des ersten Stands („170 passed, 1 xfailed“, „55 passed“) gelten nicht mehr: Die Suite ist seit dem Zusammenführen größer, und der frühere `xfail` zu B07-K1 ist entfallen, weil der Lead den Kern behoben hat.
@@ -516,7 +542,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
   - Weiter offen aus dem ersten Stand: eigener `art`-Wert für eine Zählerkorrektur (`budget-abgleich`)? Gemeinsame API-Attrappe in `tests/conftest.py`?
 
 ### T25 Watchdog-Ausbau, Audit-Logger, Backpressure
-- Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: in Prüfung (2026-12-17)
+- Besitzer: B08 · Ordner: `src/agents/betrieb` (watchdog, audit) · Abhängig von: T15 · Status: fertig · geprüft von B09 (T26), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: Hänger erkannt, Neustarts gezählt, Status sichtbar; Audit-Trail lückenlos je Fall; Fallstrom drosselt bei Stream-Länge über Schwelle.
 - Dateien: `src/agents/betrieb/watchdog.py` (ausgebaut), `src/agents/betrieb/audit_logger.py` (neu),
   `tests/betrieb/test_watchdog.py`, `test_watchdog_e2e.py`, `test_audit.py`, `test_backpressure.py` (24 neue Tests).
@@ -654,7 +680,7 @@ Offen aus der Nacharbeit: Bezeichnungstexte in den Generatoren weichen von `icd.
     Lebenszeichen seltener als alle `stale_after_s / 2` schreibt.
 
 ### T26 Prüfung Betrieb
-- Besitzer: B09 · Abhängig von: T24, T25 · Status: Prüfung erledigt (Zustimmung mit Auflagen); Nacharbeit durch Lead, B07 und B08 zusammengeführt; **Nachprüfung der Nacharbeit steht aus**
+- Besitzer: B09 · Abhängig von: T24, T25 · Status: fertig · Prüfung erledigt, Nacharbeit nachgeprüft: Zustimmung mit Auflagen (`docs/pruefung/phase2/b09/nachpruefung.md`)
 - Bericht, Tests, Mutationsprobe: `docs/pruefung/phase2/b09/` (`sh docs/pruefung/phase2/b09/lauf.sh fake|real|mutationen`). Am Prüftag: `112 passed, 32 xfailed` in beiden Redis-Varianten; 25 Mutationen, 19 von der Suite bemerkt, 6 nicht (M01, M02, M05, M07, M10, M16).
 - Stand nach aller Nacharbeit (Lead, 2026-12-17): `sh docs/pruefung/phase2/b09/lauf.sh fake --runxfail` → `11 failed, 133 passed`. Die 11 roten:
   - 2 zu B09-2 (verwaiste Reservierung): **offen**.
@@ -696,7 +722,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
 - **Offen:** NP09-2 (Redis-Fehler in `settle` lässt Reservierung stehen; sichere Seite), NP09-3, NP09-4 (Logzeile nach Abbruch falsch oder fehlend), NP09-6 (zwei gedrosselte Aufrufe je Schritt können im Dead Letter enden), NP09-8 (gestoppte Instanz arbeitet ihren Stapel ab), NP09-9 (Unbestätigtes eines fremden Consumers in `g:engine` hält die Bremse an), NP09-11 (niedrig–mittel: Stopp des Kerns durch Waisen wird nicht gemeldet), NP09-12, NP09-13 (Bezeichner-Muster im Audit lässt Datum, Nummer, `vorname.nachname` durch), NP09-14, Kosmetik `BURST_KERN_MAX`.
 
 ### T27 Generator Termin
-- Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: in Prüfung
+- Besitzer: B10 · Ordner: `src/agents/fallstrom` (termin) · Abhängig von: T15 · Status: fertig · geprüft von B13 (T30), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: Fälle mit Soll in `data/gold.jsonl`; deterministisch im Mock.
 - Dateien: `src/agents/fallstrom/gen_termin.py`, `src/agents/prompts/gen-termin.v1.md`, `tests/fallstrom/test_gen_termin.py`.
 - Nachweis (2026-12-17, im Worktree): `docker compose --profile test run --rm --no-deps test sh -c "ruff check . && ruff format --check . && pytest -q"`
@@ -759,7 +785,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
   - Ungeprüft bleibt wie oben: Live-Modus, Lauf im Netz, `make test-int`.
 
 ### T28 Generator Überweisung/Diktat
-- Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: in Prüfung (B13)
+- Besitzer: B11 · Ordner: `src/agents/fallstrom` (ueb) · Abhängig von: T15 · Status: fertig · geprüft von B13 (T30), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: eingebaute Lücken und einzelne Prompt-Injection-Versuche, im Gold markiert.
 - Dateien: `src/agents/fallstrom/gen_ueberweisung_diktat.py`, `src/agents/prompts/gen-ueberweisung-diktat.v1.md`,
   `tests/fallstrom/test_gen_ueberweisung_diktat.py` (17 Tests).
@@ -896,7 +922,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
     an (100000 Aufrufe/s), weil sie 600 Fälle am Stück bauen.
 
 ### T29 Generator Abrechnung, Fallrate
-- Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: in Prüfung
+- Besitzer: B12 · Ordner: `src/agents/fallstrom` (abr, rate) · Abhängig von: T15 · Status: fertig · geprüft von B13 (T30), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
   (2026-12-17, dritte Nacharbeit nach Prüfung B13: B13-3, B13-7, B13-12, `soll.pii`)
 - Akzeptanz: jede Fehlerart im Gold markiert; `CASES_PER_HOUR` wirkt; Drosselung bei Backpressure.
 - Dateien: `src/agents/fallstrom/gen_abrechnung.py`, `src/agents/prompts/gen-abrechnung.v1.md` (unverändert),
@@ -1028,7 +1054,7 @@ Kleinigkeit offen: `BURST_KERN_MAX = 100` im Rate-Limiter passt nicht mehr zur O
     `icd` ein Feld mit Stichwörtern je Code (selbst formuliert). Ohne das bleibt die oben genannte Grenze.
 
 ### T30 Prüfung Fallstrom
-- Besitzer: B13 · Abhängig von: T27–T29 · Status: Prüfung erledigt (Zustimmung mit Auflagen); Nacharbeit durch Lead (Basis) und B10/B11/B12 zusammengeführt; Nachprüfung der Nacharbeit steht aus
+- Besitzer: B13 · Abhängig von: T27–T29 · Status: fertig · Prüfung erledigt, Nacharbeit nachgeprüft: Zustimmung mit Auflagen (`docs/pruefung/phase2/b13/nachpruefung.md`)
 - Bericht, Tests und Mutationsprobe: `docs/pruefung/phase2/b13/`. Am Prüftag: `14 failed, 60 passed, 1 skipped` (Mock), gegen echtes Redis dieselben 14; Mutationsprobe 29 von 32 bemerkt.
 - Gehalten hat: Soll gegen Wissensbasis über die Lookup-Tools nachgerechnet (Termin 5000, Überweisung 3000, Diktat 3000, Abrechnung 5000 Fälle) ohne Abweichung; Vertragsform; PII wörtlich im Freitext; Determinismus über vier Neustarts; Takt von 30 bis 10800/h auf 1 % genau; kein Nachhol-Schwall; drei Prozesse hängen gleichzeitig ans Gold an; Prompt-Regeln.
 - Fälle ohne Playbook (bis Phase 3: Termin, Abrechnung, Diktat, rund fünf von sechs Fällen) enden sichtbar als `ohne_playbook` und werden später nicht wieder aufgenommen.
@@ -1064,7 +1090,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 - **Für Phase 3 (NP13-8):** Abrechnungsagenten rechnen das Alter aus dem Jahr in `quartal`, nicht aus dem Eingangsjahr; sonst kippt die Altersprüfung in 9 von 5000 Fällen.
 
 ### T31 Dashboard API
-- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: in Prüfung (2026-12-17, Nacharbeit zu B16 erledigt, wartet auf Nachprüfung)
+- Besitzer: B14 · Ordner: `src/dashboard/api` · Abhängig von: T15 · Status: fertig · geprüft von B16 (T33), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: alle Ansichten als lesende Endpunkte plus SSE; kein schreibender Endpunkt.
 - Dateien: `src/dashboard/api/app.py` (`create_app`, Routen, SSE), `daten.py` (SQLite nur lesend), `lesen.py`
   (Redis nur lesend), `__main__.py` (uvicorn `0.0.0.0:8080`); Tests `tests/dashboard/conftest.py`, `test_api.py`.
@@ -1172,7 +1198,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     können sich dann unterscheiden; gegen echtes Redis 7 trat der Fall im Versuch nicht auf.
 
 ### T32 Dashboard Oberfläche
-- Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: in Prüfung
+- Besitzer: B15 · Ordner: `src/dashboard/static` · Abhängig von: T15 (API-Vertrag im Auftrag festgelegt) · Status: fertig · geprüft von B16 (T33), Nacharbeit unabhängig nachgeprüft: Zustimmung mit Auflagen; offene Auflagen stehen in README „Grenzen“
 - Akzeptanz: 40 Agenten mit Status, Fälle, Fallspur, Queues, Kosten, DLQ, Freigaben, Orchestrator-Entscheidungen.
 - Gebaut: `index.html`, `app.js`, `style.css` (kein Framework, kein Build, keine Netz-Ressourcen, CSP
   `default-src 'none'` mit `'self'` für Skript, Stil und Verbindung). Zehn Ansichten: Übersicht, Agenten,
@@ -1272,7 +1298,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     Verschwinden der Störungszeilen. Zeitfenster der Meldungen rechnet mit der Browser-Uhr.
 
 ### T33 Prüfung Dashboard
-- Besitzer: B16 · Abhängig von: T31, T32 · Status: Prüfung erledigt (Zustimmung mit Auflagen für API, Oberfläche und Compose-Dienst); Nacharbeit durch B14 und B15 zusammengeführt (`60e6a89`, `c333ead`); die Tabelle unten zeigt noch den Stand der Aufträge, die Nachprüfung trägt den tatsächlichen Stand ein
+- Besitzer: B16 · Abhängig von: T31, T32 · Status: fertig · Prüfung erledigt, Nacharbeit nachgeprüft: Zustimmung mit Auflagen (`docs/pruefung/phase2/b16/nachpruefung.md`); die Tabelle unten zeigt den Stand der Aufträge, den tatsächlichen Stand trägt die Nachprüfung
 - Bericht, Skripte und 27 Bildschirmfotos: `docs/pruefung/phase2/b16/`. Geprüft gegen das laufende Netz (Mock, `CASES_PER_HOUR=3600`), Stand `ea1b942`.
 - Gehalten hat: Oberfläche gegen echte API ohne Feldabweichung, ohne JS-Ausnahme; 14 Zahlenvergleiche Anzeige ↔ API ↔ Quelle (SQLite/Redis) ohne Abweichung; kein schreibender Endpunkt (alle Schreibmethoden 405; 6468 Anfragen in 60 s ließen Redis und SQLite unverändert); Injektions- und XSS-Proben ohne Wirkung; API übersteht Redis-Ausfall (503 statt Absturz) und erholt sich.
 - **Ungeprüft** (laut B16): andere Browser, Bildschirmleser, große Datenmengen (gemessen bis rund 700 Fälle), Dead Letter und Freigaben mit Daten aus dem echten Netz, mehr als ein Replikat.
@@ -1301,7 +1327,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
 ## Phase 3 – Fachbereiche (parallel)
 
 ### T40 Eingang + Playbook termin_standard
-- Besitzer: B17 · Ordner: `src/agents/eingang`, `playbooks/termin_standard.yaml` · Abhängig von: T21, T27 · Status: gebaut, im Mock getestet, noch nicht unabhängig geprüft (2026-12-17)
+- Besitzer: B17 · Ordner: `src/agents/eingang`, `playbooks/termin_standard.yaml` · Abhängig von: T21, T27 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B25 und B28 (T48, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: Termin-Fall läuft im Mock durch; Routing stimmt mit Gold überein.
 - Gebaut:
   - `src/agents/eingang/intake_klassifizierer.py`, `intake_router_fachrichtung.py`, `intake_router_standort.py`,
@@ -1403,7 +1429,7 @@ Hinweise ohne Befundnummer: Dauerfehler in `build` wird alle 5 s ohne `ops.alert
     der Liste enthält (Ergebnis dann „nicht gefunden“).
 
 ### T41 Überweisung A (Parser, Vollständigkeit, Matcher)
-- Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: gebaut, im Mock getestet, ungeprüft (Prüfung B26 steht aus); Live-Pfad nicht gelaufen
+- Besitzer: B18 · Ordner: `src/agents/ueberweisung` · Abhängig von: T21, T28 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B26 (Ablehnung) und B28 (T49, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: unvollständige Überweisung löst Rückfrage aus; Matcher nutzt nur Lookup-Tools.
 - Dateien: `src/agents/ueberweisung/ueb_parser.py`, `ueb_vollstaendigkeit.py`, `ueb_facharzt_matcher.py`,
   `_hilfen_b18.py`; Prompts `src/agents/prompts/ueb-parser.v1.md`, `ueb-vollstaendigkeit.v1.md`,
@@ -1557,7 +1583,7 @@ Live-Modus ungeprüft)
   nicht; die Merkmale B33-a bis -e gehörten in die gemeinsame Liste, wenn sie dort gewünscht sind.
 
 ### T42 Überweisung B (Rücklauf, Fristen, KIM-Mock) + Playbook
-- Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: gebaut, ungeprüft (Prüfung steht aus)
+- Besitzer: B19 · Ordner: `src/agents/ueberweisung`, `playbooks/ueberweisung_standard.yaml` · Abhängig von: T15 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B26 (Ablehnung) und B28 (T49, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: Timeout 14 d greift auf simulierter Uhr; Versand ist nachweislich ein Mock.
 - Dateien: `src/agents/ueberweisung/ueb_versand_kim_mock.py`, `ueb_befund_ruecklauf.py`, `ueb_fristen_waechter.py`,
   `_hilfen_b19.py`, `src/agents/prompts/ueb-befund-ruecklauf.v1.md`, `playbooks/ueberweisung_standard.yaml`
@@ -1694,7 +1720,7 @@ Live-Modus ungeprüft)
   versendeter Überweisung in den Vertrag aufnehmen.
 
 ### T43 Arztbrief A (Struktur, Entwurf, ICD)
-- Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: in Prüfung (gebaut 2026-12-17, ungeprüft durch B26)
+- Besitzer: B20 · Ordner: `src/agents/arztbrief` · Abhängig von: T21, T28 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B26 (Ablehnung) und B28 (T49, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: ICD-Vorschläge nur aus dem Lookup; Entwurf enthält keine Aussage ohne Quelle im Diktat.
 - **Gebaut:** `brief_diktat_struktur.py`, `brief_icd_vorschlag.py`, `brief_entwurf.py`, gemeinsame Hilfen `_hilfen_b20.py`, Prompts
   `brief-diktat-struktur.v1.md`, `brief-icd-vorschlag.v1.md`, `brief-entwurf.v1.md`, Tests `tests/arztbrief/test_brief_diktat_struktur.py`,
@@ -1752,7 +1778,7 @@ Live-Modus ungeprüft)
   Schwärzung ersetzt das nicht. (4) Testhilfen der vier Dateien liegen in `test_b20_soll.py`, weil ich keine weitere Datei anlegen durfte.
 
 ### T44 Arztbrief B (Medikation, Plausi, Freigabe) + Playbook
-- Besitzer: B21 · Ordner: `src/agents/arztbrief`, `playbooks/arztbrief_standard.yaml` · Abhängig von: T15 · Status: gebaut, ungeprüft (Prüfung B26 steht aus)
+- Besitzer: B21 · Ordner: `src/agents/arztbrief`, `playbooks/arztbrief_standard.yaml` · Abhängig von: T15 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B26 (Ablehnung) und B28 (T49, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: jeder Brief landet in `human_review`; ohne Freigabe kein Abschluss.
 - Dateien: `src/agents/arztbrief/brief_medikation_abgleich.py`, `brief_plausi.py`, `brief_freigabe_queue.py`, `_hilfen_b21.py`;
   Prompts `brief-medikation-abgleich.v1.md`, `brief-plausi.v1.md`; `playbooks/arztbrief_standard.yaml`; Tests
@@ -1854,7 +1880,7 @@ Live-Modus ungeprüft)
   der anderen Bereiche (Eingang, Überweisung, Datenschutz) anders urteilen; die beiden Arztbrief-Listen sind jetzt eine.
 
 ### T45 Abrechnung A (EBM, Diagnose, Doppel, Ausschlüsse)
-- Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: in Prüfung (2026-12-17)
+- Besitzer: B22 · Ordner: `src/agents/abrechnung` · Abhängig von: T21, T29 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B27 und B28 (T50, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: je Fehlerart mindestens ein Gold-Fall erkannt; feste Regeln als Tool.
 - Dateien: `src/agents/abrechnung/abr_ebm_pruefer.py`, `abr_diagnose_pflicht.py`, `abr_doppelabrechnung.py`,
   `abr_ausschluesse.py`, `_hilfen_b22.py` (Fall lesen, Ausgabemodelle, Abgleich, Basisklasse, Mock);
@@ -1933,7 +1959,7 @@ Live-Modus ungeprüft)
     3.4 aufgenommen werden; `abr-bericht` könnte `nicht_pruefbar` als dritte Gruppe „nicht prüfbar“ nutzen.
 
 ### T46 Abrechnung B (Alter/Geschlecht, Korrektur, Bericht, Aggregator) + Playbook
-- Besitzer: B23 · Ordner: `src/agents/abrechnung`, `playbooks/abrechnung_quartal.yaml` · Abhängig von: T21, T29 · Status: in Prüfung
+- Besitzer: B23 · Ordner: `src/agents/abrechnung`, `playbooks/abrechnung_quartal.yaml` · Abhängig von: T21, T29 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B27 und B28 (T50, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
   (2026-12-17, gebaut und im Mock getestet; ungeprüft durch Dritte, Lauf mit den echten Agenten von B22 steht aus)
 - Akzeptanz: Quartalsabschluss auf simulierter Uhr; Korrekturen sind Vorschläge mit Freigabe.
 - Dateien: `src/agents/abrechnung/abr_alters_geschlecht.py`, `abr_korrektur_vorschlag.py`, `abr_bericht.py`,
@@ -2077,7 +2103,7 @@ Live-Modus ungeprüft)
     `test_b27_zusammenfuehrung.py` importieren die entfallene `_hilfen_b23.py`.
 
 ### T47 Datenschutz
-- Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: gebaut 2026-12-17, ungeprüft (Prüfung T48)
+- Besitzer: B24 · Ordner: `src/agents/datenschutz` · Abhängig von: T15 · Status: Nacharbeit erledigt, **nicht unabhängig nachgeprüft** (E20) · geprüft von B25 und B28 (T48, T51), Nacharbeit durch B29–B33 auf `main`, Einzelheiten in den Absätzen „Nacharbeit …“
 - Akzeptanz: Scanner schwärzt Namen, Geburtsdaten, Nummern, Kontaktdaten (Tests mit Gegenbeispielen); Policy-Prüfer meldet überflüssige Daten.
 - Gebaut:
   - `src/agents/datenschutz/muster.py`: gemeinsame Muster (fünf Arten wie `soll.pii`), `finde`, `schwaerze`, `finde_in_daten`
@@ -2226,8 +2252,7 @@ Live-Modus ungeprüft)
   - Ungeprüft: Live-Modus. Zusatzfelder über den Vertrag hinaus: `felder_geschwaerzt`, Art `email`, `nicht_pruefbar`.
 
 ### T48 Prüfung Eingang/Datenschutz
-- Besitzer: B25 · Abhängig von: T40, T47 · Status: geprüft 2026-12-17 (nur Mock), **Zustimmung mit Auflagen**;
-  Behebung der Befunde offen
+- Besitzer: B25 · Abhängig von: T40, T47 · Status: Prüfung erledigt, **Zustimmung mit Auflagen**; Nacharbeit durch B31/B33 erledigt, nicht unabhängig nachgeprüft (E20)
 - Bericht, Tests und Befehle: `docs/pruefung/phase3/b25/` (`bericht.md`, `README.md`). Kein Produktivcode und kein
   bestehender Test geändert.
 - Befunde (Einzelheiten, Datei und Zeile, Nachstellung im Bericht):
@@ -2261,7 +2286,7 @@ Live-Modus ungeprüft)
   mit ungeschwärztem Freitext als `case_data` weiter.
 
 ### T49 Prüfung Überweisung/Arztbrief
-- Besitzer: B26 · Abhängig von: T41–T44 · Status: geprüft, Urteil **Ablehnung in der jetzigen Form**
+- Besitzer: B26 · Abhängig von: T41–T44 · Status: Prüfung erledigt, Urteil **Ablehnung in der jetzigen Form**; Nacharbeit durch B29/B30 erledigt, nicht unabhängig nachgeprüft (E20); Prüfertests danach `1 failed, 182 passed` (Übergabe)
   (Bericht `docs/pruefung/phase3/b26/bericht.md`, Tests und Befehl in `docs/pruefung/phase3/b26/README.md`)
 - Gemessen (Mock): `sh docs/pruefung/phase3/b26/run.sh 580 -q -s tests/_b26` → 68 rot, 115 grün.
   Ende-zu-Ende je 400 Generator-Fälle (`B26_N=400 … tests/_b26/test_b26_e2e.py`): 0 Abweichungen gegen das Gold.
@@ -2277,7 +2302,7 @@ Live-Modus ungeprüft)
 - Ungeprüft: Live-Modus, `make mock`, echtes Redis, Kritiker-Stubs.
 
 ### T50 Prüfung Abrechnung
-- Besitzer: B27 · Abhängig von: T45, T46 · Status: Prüfung erledigt, Urteil **Zustimmung mit Auflagen**; Behebung und Nachprüfung stehen aus
+- Besitzer: B27 · Abhängig von: T45, T46 · Status: Prüfung erledigt, **Zustimmung mit Auflagen**; Nacharbeit durch B31/B32 erledigt, nicht unabhängig nachgeprüft (E20)
 - Bericht, Tests und Befehl: `docs/pruefung/phase3/b27/` (`bericht.md`, `README.md`). Nur Mock und fakeredis, Stand des Codes `3e005b5`.
 - Läufe am Prüftag (Befehl aus dem README): alles außer Netz-Massentest `86 failed, 167 passed, 2 deselected in 21.12s`; Netz-Massentest mit `-e B27_N=300`: `1 failed, 1 passed in 614.42s`. Jeder rote Test ist im Bericht einem Befund zugeordnet.
 - Gehalten hat: 300 von 300 Generator-Fällen im ganzen Netz in `wartet_auf_freigabe`, 0 Abweichungen vom Gold (`fehler`, `korrekt_abrechenbar`, `kennzahlen`), Abrechnung unverändert, 0 Dead Letter, 3300 Modellaufrufe `ok`, Quartalssummen = Gold; nur „freigegeben“ schließt ab, alles andere bricht ab; genau ein Quartalsabschluss bei 12 Instanzen, Neustart, doppelter Zustellung und Redis-Fehler um `EXEC`; ein Modell, das Funde erfindet oder verschweigt, ändert `fehler`, `korrekt_abrechenbar` und `kennzahlen` nie; Freitext erreicht kein Modell (7 eigene Formulierungen); 1400 Modellaufrufe über 200 Fälle ohne Pseudonym, Freitext, Geburtsjahr; harte Regeln eingehalten.
@@ -2299,7 +2324,7 @@ Live-Modus ungeprüft)
 - **Ungeprüft:** Live-Modus; echtes Redis (`make test-int`); mehrere Prozesse und echter Neustart; Compose-Netz und Dashboard; `krit-abrechnung` (Stub); `make test` der Suite und eine Mutationsprobe habe ich nicht ausgeführt.
 
 ### T51 Regel-Audit über alle Agenten und Prompts
-- Besitzer: B28 · Abhängig von: T40–T47 · Status: geprüft, **Zustimmung mit Auflagen** (2026-12-17)
+- Besitzer: B28 · Abhängig von: T40–T47 · Status: Prüfung erledigt, **Zustimmung mit Auflagen** (2026-12-17); Nacharbeit zu B28-1/-2/-3/-7/-8 erledigt (Übergabe), nicht unabhängig nachgeprüft (E20); B28-4/-5/-6 waren als offen für Phase 4 vermerkt
 - Bericht, Tests und Befehl: `docs/pruefung/phase3/b28/` (`bericht.md`, `README.md`). Kein Produktivcode und kein
   bestehender Test geändert. Nur Mock; Live-Verhalten ungeprüft.
 - Tabelle Agent × Regel (40 Agenten × 13 Regeln, `python -m tests._b28.tabelle`): 520 Zellen, 385 erfüllt,
@@ -2338,7 +2363,7 @@ Vertrag: `docs/vertraege-phase4.md`. Kennungen B41–B47 (B29–B33 sind seit de
 Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
 
 ### T60 Kritiker A (Eingang, Überweisung, Arztbrief)
-- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, geprüft durch B46, Nacharbeit B46 dritte Runde erledigt (nicht nachgeprüft)
+- Besitzer: B41 · Ordner: `src/agents/kritiker` (`krit_eingang`, `krit_ueberweisung`, `krit_arztbrief`), `tests/kritiker` · Abhängig von: Phase 3 · Status: fertig · Schlussprüfung B46 nach der dritten Runde: Zustimmung (`6855b8b`), Grenzen in README „Grenzen“
 - Akzeptanz: eingebaute Fehler werden abgelehnt; Kritiker sieht nie die Begründung des Autors; kein Fehlalarm auf 200 Generator-Fällen je Typ.
 - Dateien: `src/agents/kritiker/krit_eingang.py`, `krit_ueberweisung.py`, `krit_arztbrief.py`, gemeinsame Hilfen
   `_hilfen_b41.py`; Prompts `src/agents/prompts/krit-{eingang,ueberweisung,arztbrief}.v1.md`; Tests
@@ -2455,7 +2480,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   - Nicht unabhängig nachgeprüft.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
-- Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: gebaut, geprüft durch B46 (Prüfung und zwei Nachprüfungen), dritte Nacharbeit auf main nicht committet
+- Besitzer: B42 · Ordner: `src/agents/kritiker` (`krit_abrechnung`, `krit_konsistenz`, `krit_belegtreue`), `tests/kritiker` · Abhängig von: Phase 3 · Status: fertig · Schlussprüfung B46 nach der dritten Runde: Zustimmung (`6855b8b`), Grenzen in README „Grenzen“
 - Akzeptanz: unbelegte Aussage wird mit Fundstelle gemeldet; Widerspruch zwischen Bereichen erkannt.
 - Dateien: `src/agents/kritiker/krit_abrechnung.py`, `krit_konsistenz.py`, `krit_belegtreue.py`, gemeinsamer
   Modellteil `_b42_hilfen.py`; Prompts `krit-abrechnung.v1.md`, `krit-konsistenz.v1.md`, `krit-belegtreue.v1.md`;
@@ -2591,7 +2616,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   (2) `unsauberes_feld_genutzt` als fünfte Art von `krit-konsistenz` in die Liste des Vertrags aufnehmen.
 
 ### T62 Orchestrator + Runbooks
-- Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: fertig, wartet auf Prüfung (T65)
+- Besitzer: B43 · Ordner: `src/agents/betrieb` (orchestrator), `runbooks` · Abhängig von: T24, T25, Phase 3 · Status: fertig · Schlussprüfung B46 nach der dritten Runde: Zustimmung (`6855b8b`), Grenzen in README „Grenzen“
 - Akzeptanz: 7 Runbooks; jede Ausnahmeart löst eine begründete Entscheidung aus; im Normalfall kein Orchestrator-Aufruf (Test).
 - Dateien: `src/agents/betrieb/orchestrator.py`, `orchestrator_runbooks.py` (Laden/Prüfen, Katalog `Massnahme`, Auslöser-Tabelle),
   `src/agents/prompts/orchestrator.v1.md`, `runbooks/*.md` (7), `tests/betrieb/test_orchestrator.py` (30 Tests, 34 mit
@@ -2700,7 +2725,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     `test_b46_orchestrator.py`) → `28 passed`. `make lint` → Exit 0.
 
 ### T63 Eval
-- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 · Status: auf main zusammengeführt, Nacharbeit nach dem Zusammenführen erledigt (siehe unten), zur Prüfung (T66)
+- Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 · Status: fertig · Schlussprüfung B47 nach der dritten Runde: Zustimmung (`8fa64be`), Grenzen in README „Grenzen“
 - Akzeptanz: `make eval` erzeugt `docs/eval-report.md` mit allen geforderten Kennzahlen, Mock- und Live-Werte getrennt.
 - Fortsetzung: Ein Vorgänger (B44, abgebrochen) hinterließ `akten.py`, `kennzahlen.py`, `kritiker_messung.py`, `netz.py`,
   `verfaelschung.py` unversioniert. Gelesen und übernommen (nichts Verdächtiges: kein Netzzugriff außer dem optionalen
@@ -2808,7 +2833,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     `tests/eval` sind sauber.
 
 ### T64 Chaos-Test
-- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: dritte Runde nach der Nachprüfung
+- Besitzer: B45 · Ordner: `src/chaos`, `scripts` · Abhängig von: T25, Phase 3 · Status: fertig · Schlussprüfung B47 nach der dritten Runde: Zustimmung (`8fa64be`), Grenzen in README „Grenzen“
   durch B47 (Code und Tests); der 10-Minuten-Lauf wird auf Anweisung neu gemacht, die Berichte stammen noch vom Code davor
 - Akzeptanz: `make chaos` nach Vorgabe; Bericht mit Nachweis zu Verlust, Dubletten, Fortschritt; der Test kann scheitern (`CHAOS_SABOTAGE`).
 - Dateien: `src/chaos/__main__.py` (Einstieg, Umgebungsvariablen), `vorbedingung.py` (Mock-Prüfung), `ablauf.py` (Plan aus
@@ -2965,7 +2990,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 5. Secret-Scan sauber, nur synthetische Daten.
 
 ### T70 README und Architektur
-- Besitzer: B36 · Ordner: `README.md`, `docs/architektur*` · Abhängig von: Phase 4 · Status: in Prüfung (2026-12-18, Prüfer B37)
+- Besitzer: B36 · Ordner: `README.md`, `docs/architektur*` · Abhängig von: Phase 4 · Status: fertig · geprüft von B37 (Zustimmung mit Auflagen); Auflagen B37-7/-8 vom Lead behoben (`36ffc41`), nicht erneut geprüft; Platzhalter (Abschnitt 10, DoD, Repo-Adresse) vom Lead gefüllt
 - Akzeptanz: alle im Auftrag für Phase 5 geforderten Abschnitte (Architekturbild der drei Ebenen, Tabelle der 40 Agenten
   mit Trennungsbegründung, Entscheidungen, Grenzen, Ausbaupfad, wie das System mit Agenten gebaut wurde, Start in
   3 Befehlen, Kennzahlen); jede Zahl nennt Bericht und Befehl; „Grenzen“ enthält mindestens die Listen aus der Übergabe
@@ -2993,7 +3018,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
   `<repo-url>` ersetzen.
 
 ### T71 1-h-Mock-Lauf, Session-Export, Schlussprüfung
-- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: Lauf bestanden, Auflagen B37 bearbeitet (siehe „Abnahme Phase 5“)
+- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: fertig · 1-h-Lauf bestanden, B37 Zustimmung mit Auflagen, Auflagen erledigt oder als Grenze (siehe „Abnahme Phase 5“)
 - Akzeptanz: Definition of Done 1–5 einzeln belegt; frischer Klon startet in 3 Befehlen.
 - B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
   README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
@@ -3143,18 +3168,17 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 | E12 | 2026-12-17 | Die Engine ist ein eigener Dienst und keiner der 40 Agenten | sie ruft kein Modell auf und trifft keine Entscheidungen; der Normalfall braucht keinen Orchestrator | umgesetzt |
 | E13 | 2026-12-17 | Implementierung eines Agenten per Konvention `src/agents/<gruppe>/<name>.py` mit `AGENT = Klasse`; fehlt das Modul, läuft ein gekennzeichneter Stub | Build-Agenten ergänzen Agenten, ohne die Registry (Lead-Besitz) zu ändern | umgesetzt |
 | E14 | 2026-12-17 | Unbekannte Modell-IDs werden mit dem teuersten Preissatz gerechnet; `CASES_PER_HOUR` zählt echte Stunden | Budget darf nie unterschätzt werden; Fallrate steuert echte Kosten | umgesetzt |
-| E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, Prüfung durch B13 |
-| E17 | 2026-12-17 | Das Soll für ICD-Codes bleibt, obwohl sie im Fall teils nur als Bezeichnung stehen; in Phase 3 kommt ein neuntes Lookup-Tool `icd_suchen(text)` | Befund B13-1: Ohne Suche nach Bezeichnung kann ein Agent nur raten. Das Soll zu kürzen hieße, die eigentliche Aufgabe (Kodieren aus dem Diktat) aus der Messung zu nehmen | entschieden, Umsetzung in T43 |
+| E16 | 2026-12-17 | Vor dem Start der Phase 2 legt der Lead die Schnittstellen zwischen den Build-Agenten in `docs/vertraege-phase2.md` fest und stellt die Generator-Basis `src/agents/fallstrom/basis.py` (Takt, Backpressure, Zähler, Gold) selbst bereit. B12 baut deshalb kein eigenes `rate.py`, sondern testet Takt und Drosselung der Basis | drei Generatoren brauchen dieselbe Mechanik; parallel gebaut gäbe es sie dreimal. Behebt B01-14 an einer Stelle | umgesetzt, geprüft durch B13 (T30) |
+| E17 | 2026-12-17 | Das Soll für ICD-Codes bleibt, obwohl sie im Fall teils nur als Bezeichnung stehen; in Phase 3 kommt ein neuntes Lookup-Tool `icd_suchen(text)` | Befund B13-1: Ohne Suche nach Bezeichnung kann ein Agent nur raten. Das Soll zu kürzen hieße, die eigentliche Aufgabe (Kodieren aus dem Diktat) aus der Messung zu nehmen | umgesetzt (`icd_suchen`, T43) |
 | E15 | 2026-12-17 | Session-Logs werden nach jeder Phase exportiert und committet (`make sessions`), nicht erst zur Abgabe; Commits behalten den Platzhalter-Autor „Lead (B00)“ | Anweisung des Auftraggebers nach dem Bericht zu Phase 1; die Logs sind Teil der Arbeitsprobe | umgesetzt: erster Export mit 3 Sessions (Lead, B01, B02), siehe `docs/session-logs/INDEX.md` |
-| E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | Nachprüfung abgeschlossen 2026-12-17, Phase 3 läuft |
-| E19 | 2026-12-17 | Arztbrief und Abrechnung enden in der Freigabe (`human_review: true`); der PII-Scanner läuft als zweiter Schritt in allen Playbooks, Fachagenten lesen den geschwärzten Freitext | Akzeptanz T44 und T46 verlangen Freigabe; Datensparsamkeit gegenüber dem Modell. Folge: Im Mock ohne Mensch bleiben diese Fälle in `wartet_auf_freigabe` | entschieden, Umsetzung in Phase 3 |
+| E18 | 2026-12-17 | Nach dem Bericht zu Phase 2: erst Nachprüfung der Nacharbeit, dann Phase 3 ohne erneute Planvorlage; Meldung an den Auftraggeber, sobald Phase 4 beginnt | Anweisung des Auftraggebers („Ja und gib mir Bescheid wenn Phase 4 beginnt“). Dass damit Phase 3 freigegeben ist, ist die Lesart des Leads | erledigt |
+| E19 | 2026-12-17 | Arztbrief und Abrechnung enden in der Freigabe (`human_review: true`); der PII-Scanner läuft als zweiter Schritt in allen Playbooks, Fachagenten lesen den geschwärzten Freitext | Akzeptanz T44 und T46 verlangen Freigabe; Datensparsamkeit gegenüber dem Modell. Folge: Im Mock ohne Mensch bleiben diese Fälle in `wartet_auf_freigabe` | umgesetzt |
 | E20 | 2026-12-17 | Phase 4 ist freigegeben; unabhängige Nachprüfung der Phase-3-Nacharbeit und Live-Stichprobe nur auf ausdrücklichen Wunsch | Antwort des Auftraggebers vor dem Leeren des Verlaufs, danach wörtlich „Starte Phase 4“ | freigegeben 2026-12-17 |
-| E21 | 2026-12-17 | `krit-konsistenz` läuft in Überweisung, Arztbrief und Abrechnung, `krit-belegtreue` im Arztbrief (Playbook-Versionen 3, 2, 3). Der Orchestrator bekommt einen geschlossenen Maßnahmenkatalog ohne Abbruch und ohne Neustart; die Engine wiederholt einen Schritt auf Anordnung höchstens zweimal; eine angeordnete Pause der Einspeisung wirkt höchstens 600 s | Beide Querkritiker standen in keinem Playbook und wären nie aufgerufen worden. Neustarts ordnet allein der Watchdog an (E10). Grenzen im Kern, damit kein Modellvorschlag sie lockern kann (B02: Wiederholen ohne Obergrenze) | umgesetzt im Kern, Bau in T60–T62 |
+| E21 | 2026-12-17 | `krit-konsistenz` läuft in Überweisung, Arztbrief und Abrechnung, `krit-belegtreue` im Arztbrief (Playbook-Versionen 3, 2, 3). Der Orchestrator bekommt einen geschlossenen Maßnahmenkatalog ohne Abbruch und ohne Neustart; die Engine wiederholt einen Schritt auf Anordnung höchstens zweimal; eine angeordnete Pause der Einspeisung wirkt höchstens 600 s | Beide Querkritiker standen in keinem Playbook und wären nie aufgerufen worden. Neustarts ordnet allein der Watchdog an (E10). Grenzen im Kern, damit kein Modellvorschlag sie lockern kann (B02: Wiederholen ohne Obergrenze) | umgesetzt |
 | E22 | 2026-12-17 | Kennungen der Phase 4 sind B41–B47 statt B29–B35 | B29–B33 wurden in der Nacharbeit zu Phase 3 vergeben | umgesetzt |
 | E23 | 2026-12-18 | Der Kern nimmt `orchestrator.command` nur vom Absender `orchestrator` an und führt nur `eskalieren` und `wiederholen` aus, `abbrechen` von niemandem. `review.decided` nur vom reservierten Absender `mensch`, der in keiner Registry steht. **Grenze:** Der Absender eines Ereignisses ist eine Selbstangabe des sendenden Prozesses, keine Authentifizierung; jeder Code mit Zugriff auf Redis kann ihn fälschen | B46-6, B46-13, B46-18: Befehle und Entscheidungen kamen von jedem Agenten an. Eine echte Authentifizierung (signierte Ereignisse) ist im Projektrahmen nicht gebaut. Das Dashboard kann Freigaben nur anzeigen, nicht entscheiden | umgesetzt (9bcaadc, 301526d, 710bf2a) |
 | E24 | 2026-12-18 | Eine Quelle in `krit-belegtreue` deckt eine Aussage nur innerhalb genau einer Sinneinheit (Satz oder Zeilenglied), in der Reihenfolge der Quelle; zurückgenommene Stellen („nein Korrektur“) decken nichts | B46-3, B46-10, B46-11, B46-17; Vertrag Phase 3, Abschnitt 5 | umgesetzt (2e903ce, dritte Runde) |
-
-| E25 | 2026-12-18 | Phase 5 bekommt einen dritten Bau-Agenten B38 für die Dauerlauf-Messung (`src/dauerlauf`, `make dauerlauf`); der 1-h-Lauf läuft in eigenem Compose-Projekt mit frischem Volume | DoD 2 verlangt 1 h ohne Eingriff, es gab dafür nur den Chaos-Test (mit Eingriffen). Eigenes Projekt, damit Altdaten (eskalierte Fälle von Playbook-Wechseln) die Messung nicht verfälschen und kein Volume gelöscht wird | entschieden |
+| E25 | 2026-12-18 | Phase 5 bekommt einen dritten Bau-Agenten B38 für die Dauerlauf-Messung (`src/dauerlauf`, `make dauerlauf`); der 1-h-Lauf läuft in eigenem Compose-Projekt mit frischem Volume | DoD 2 verlangt 1 h ohne Eingriff, es gab dafür nur den Chaos-Test (mit Eingriffen). Eigenes Projekt, damit Altdaten (eskalierte Fälle von Playbook-Wechseln) die Messung nicht verfälschen und kein Volume gelöscht wird | umgesetzt |
 | E26 | 2026-12-18 | Autor- und Committer-Angaben aller Commits ohne Platzhalter auf `Lead (B00)` umgeschrieben (216 Kennungen neu, Inhalt je Commit gleich, Zuordnung `docs/commit-umschreibung.md`); Repo öffentlich unter dem Konto `makinsolutionsdev` als `mvz-agenten-netzwerk` | B37-1; Anweisung des Auftraggebers „Ja mach mal. Kannst du von hier aus ein repo erstellen? Und mach es öffentlich“, Konto per Rückfrage gewählt | umgesetzt |
 
 ## Annahmen
