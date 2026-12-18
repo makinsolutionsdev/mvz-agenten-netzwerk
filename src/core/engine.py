@@ -629,11 +629,19 @@ class Engine:
             await self._advance(case, playbook, state["step_index"] + 1)
 
     async def _on_command(self, event: Event) -> None:
-        """Eingriff des Orchestrators: data.command = abbrechen | eskalieren | wiederholen."""
+        """Eingriff des Orchestrators: data.command = eskalieren | wiederholen.
+
+        Grenze: Der Absender ist die Angabe des sendenden Agenten (alle Agenten sind eigener Code im selben
+        Netz). Deshalb führt der Kern nur Befehle aus, die in die sichere Richtung gehen: eskalieren (ein
+        Mensch entscheidet) und wiederholen (höchstens MAX_REPEATS-mal je Schritt)."""
         if event.agent != ORCHESTRATOR_AGENT:
             # B46-6: Steuerbefehle für Fälle nimmt die Engine nur vom Orchestrator an. Andere Absender
             # werden protokolliert und verworfen, nicht ausgeführt.
             log.warning("orchestrator.command von %r verworfen (Fall %s)", event.agent, event.case_id)
+            return
+        if event.data.get("command") == "abbrechen":
+            # B46-13, Vertrag Phase 4 Abschnitt 3: Fälle abbrechen wird nie ausgeführt, von keinem Absender.
+            log.warning("orchestrator.command abbrechen verworfen (Fall %s)", event.case_id)
             return
         store = self.ctx.store
         state = store.get_case_state(event.case_id)
@@ -642,18 +650,7 @@ class Engine:
             return
         command = event.data.get("command")
         grund = str(event.data.get("grund", "Orchestrator"))[:300]
-        if command == "abbrechen":
-            # Geht immer, auch ohne Playbook.
-            await self._emit(m.CASE_ABORTED, case, state["playbook"], state["step_id"], {"grund": grund})
-            store.set_case_state(
-                case["case_id"],
-                now_sim=self.ctx.clock.now(),
-                status="abgebrochen",
-                deadline_sim=None,
-                handler="",
-                detail=grund,
-            )
-        elif command == "eskalieren":
+        if command == "eskalieren":
             await self._escalate_raw(case["case_id"], grund)
         elif command == "wiederholen":
             loaded = await self._load(event.case_id, ("laeuft", "eskaliert", "wartet_auf_rueckfrage"))

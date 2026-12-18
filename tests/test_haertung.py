@@ -113,7 +113,9 @@ async def test_b02_4_5_fehlendes_oder_geaendertes_playbook_eskaliert(settings, r
     assert "geändert" in ctx.store.get_case_state(geaendert)["detail"]
 
 
-async def test_b02_5_abbrechen_geht_auch_ohne_playbook(settings, redis):
+async def test_b02_5_abbrechen_wird_auch_ohne_playbook_nicht_ausgefuehrt(settings, redis):
+    """Bis Phase 3 brach dieser Befehl den Fall ab. Seit B46-13 führt der Kern `abbrechen` nie aus
+    (Vertrag Phase 4, Abschnitt 3); der Fall bleibt ohne Playbook und wartet auf einen Menschen."""
     ctx, engine, _ = _engine(settings, redis)
     case_id = await ctx.new_case("unbekannt", {"synthetisch": True}, "test")
     await engine.process_event((await _events(ctx, case_id))[0])
@@ -127,7 +129,7 @@ async def test_b02_5_abbrechen_geht_auch_ohne_playbook(settings, redis):
         outcome=None,
         data={"command": "abbrechen", "grund": "Runbook fall-ohne-playbook"},
     )
-    assert _status(ctx, case_id) == "abgebrochen"
+    assert _status(ctx, case_id) == "ohne_playbook"
 
 
 async def test_b02_9_frist_und_rechtzeitiges_ergebnis_ueberholen_sich_nicht(settings, redis):
@@ -573,9 +575,8 @@ async def test_b02_10_zurueckgestellter_auftrag_eines_beendeten_falls_wird_verwo
         agent="ueb-befund-ruecklauf",
     )
     await ctx.bus.schedule(task, ctx.clock.now() + 86400)
-    await _feed(
-        ctx, engine, case_id, "", type_=m.ORCHESTRATOR_COMMAND, outcome=None, data={"command": "abbrechen"}
-    )
+    # Seit B46-13 bricht kein Befehl mehr einen Fall ab; der beendete Zustand wird hier direkt gesetzt.
+    ctx.store.set_case_state(case_id, now_sim=ctx.clock.now(), status="abgebrochen", deadline_sim=None)
     before = await redis.xlen("stream:agent:ueb-befund-ruecklauf")
     clock_fn.t += 2 * 86400
     await engine.tick()

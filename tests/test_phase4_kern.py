@@ -69,10 +69,16 @@ async def test_befehle_nimmt_die_engine_nur_vom_orchestrator_an(settings, redis)
             )
             state = ctx.store.get_case_state(case_id)
             assert (state["status"], state["step_id"]) == (vorher["status"], vorher["step_id"])
+    # Abbrechen führt der Kern von keinem Absender aus, auch nicht vom Orchestrator (B46-13).
     await _feed(
         ctx, engine, case_id, "", type_=m.ORCHESTRATOR_COMMAND, outcome=None, data={"command": "abbrechen"}
     )
-    assert ctx.store.get_case_state(case_id)["status"] == "abgebrochen"
+    assert ctx.store.get_case_state(case_id)["status"] == vorher["status"]
+    # Gegenprobe: Eskalieren vom Orchestrator wirkt.
+    await _feed(
+        ctx, engine, case_id, "", type_=m.ORCHESTRATOR_COMMAND, outcome=None, data={"command": "eskalieren"}
+    )
+    assert ctx.store.get_case_state(case_id)["status"] == "eskaliert"
 
 
 def test_kritiker_sicht_entfernt_die_begruendung_des_autors():
