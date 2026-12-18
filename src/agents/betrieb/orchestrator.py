@@ -127,7 +127,20 @@ BEENDET = ("abgeschlossen", "abgebrochen")
 WIEDERHOLBAR = ("laeuft", "eskaliert", "wartet_auf_rueckfrage")  # wie Engine._on_command
 
 _KENNUNG = re.compile(r"[a-z0-9_.:-]{1,64}")
-_SCHRITT = re.compile(r"\d{1,3}:[a-z0-9-]{1,48}(~[a-z0-9-]{1,48})?(#\d{1,3})?")
+_SCHRITT_TEILE = re.compile(
+    r"(?P<index>\d{1,3}):(?P<agent>[a-z0-9-]{1,48})(?:~(?P<behandler>[a-z0-9-]{1,48}))?(?:#\d{1,3})?"
+)
+# Zustände, die der Kern in `case_state.status` schreibt (src/core/engine.py).
+FALL_STATUS = {
+    "angelegt",
+    "laeuft",
+    "ohne_playbook",
+    "eskaliert",
+    "wartet_auf_freigabe",
+    "wartet_auf_rueckfrage",
+    "abgeschlossen",
+    "abgebrochen",
+}
 _TRIGGER_TYP = re.compile(r"""case\.type\s*==\s*["']([a-z0-9_-]{1,64})["']""")
 
 ANWEISUNG = (
@@ -480,8 +493,29 @@ class Orchestrator(Agent):
         return None
 
     def _schritt_daten(self, event: Event) -> dict[str, Any]:
-        schritt = event.step if _SCHRITT.fullmatch(event.step or "") else UNGUELTIG
-        return {"schritt": schritt, "playbook": _kennung(event.playbook, set(self.playbooks))}
+        return {"schritt": self._schritt(event), "playbook": _kennung(event.playbook, set(self.playbooks))}
+
+    def _schritt(self, event: Event) -> str:
+        """Schritt-Kennung nur, wenn sie zum Playbook passt (B46-12): Form `<index>:<agent>[~<behandler>][#n]`,
+        Agent und Behandler in der Registry; mit bekanntem Playbook muss der Index dort auf genau diesen
+        Agenten zeigen und der Behandler einer seiner Handler sein. Sonst `UNBEKANNT`."""
+        treffer = _SCHRITT_TEILE.fullmatch(event.step or "")
+        if treffer is None:
+            return UNBEKANNT
+        index, agent, behandler = int(treffer["index"]), treffer["agent"], treffer["behandler"]
+        if agent not in self.agenten or (behandler is not None and behandler not in self.agenten):
+            return UNBEKANNT
+        playbook = self.playbooks.get(event.playbook)
+        if playbook is not None:
+            if index >= len(playbook.steps) or playbook.steps[index].agent != agent:
+                return UNBEKANNT
+            if behandler is not None:
+                handler_agenten = {
+                    h.get("agent") for h in playbook.steps[index].handlers.values() if isinstance(h, dict)
+                }
+                if behandler not in handler_agenten:
+                    return UNBEKANNT
+        return event.step
 
     async def _breaker(self) -> None:
         """Offene Circuit Breaker sind kein Ereignis; sie werden hier aus Redis gelesen."""
@@ -620,7 +654,7 @@ class Orchestrator(Agent):
             return {"fall_vorhanden": False}
         return {
             "fall_vorhanden": True,
-            "fall_status": _kennung(state["status"]),
+            "fall_status": _bekannt(state["status"], FALL_STATUS),
             "schritt_index": int(state["step_index"]),
             "bereits_wiederholt": bool(
                 await self.ctx.redis.exists(f"orch:wiederholt:{a.case_id}:{state['step_index']}")

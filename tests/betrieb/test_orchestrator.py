@@ -782,6 +782,89 @@ async def test_unbekannte_breaker_bleiben_getrennt(ctx, orch, aufrufe):
     assert "fremd" not in json.dumps(_entscheidungen(ctx), ensure_ascii=False)
 
 
+def _schritt_event(step: str, playbook: str = "ueberweisung_standard") -> Event:
+    return Event(
+        case_id="F-1", trace_id="t", playbook=playbook, step=step, type=m.STEP_TIMEOUT, agent="engine"
+    )
+
+
+def test_schritt_nur_wenn_er_zum_playbook_passt(orch):
+    """B46-12: Form allein reicht nicht; Agent, Index und Behandler müssen zum Playbook passen."""
+    pb = orch.playbooks["ueberweisung_standard"]
+    mit_frist = next(s for s in pb.steps if "on_timeout" in s.handlers)
+    waechter = mit_frist.handlers["on_timeout"]["agent"]
+    gueltig = [
+        "3:ueb-vollstaendigkeit",
+        "3:ueb-vollstaendigkeit#1",
+        m.step_id(mit_frist.index, mit_frist.agent, waechter),
+    ]
+    for step in gueltig:
+        assert orch._schritt(_schritt_event(step)) == step, step
+    ungueltig = [
+        f"1:{SATZ}",
+        f"1:ueb-parser~{SATZ}",
+        "4:ueb-parser",  # Agent in der Registry, aber nicht an diesem Index
+        "3:ueb-vollstaendigkeit~ueb-parser",  # kein Behandler dieses Schritts
+        "99:ueb-parser",
+        "3:Ueb-Vollstaendigkeit",
+        "",
+    ]
+    for step in ungueltig:
+        assert orch._schritt(_schritt_event(step)) == om.UNBEKANNT, step
+    # Ohne bekanntes Playbook: nur Registry-Prüfung.
+    assert orch._schritt(_schritt_event("2:ueb-parser", playbook="fremd")) == "2:ueb-parser"
+    assert orch._schritt(_schritt_event(f"2:{SATZ}", playbook="fremd")) == om.UNBEKANNT
+
+
+async def test_freitext_im_schrittnamen_erreicht_kein_modell(ctx, orch, aufrufe):
+    for typ, step, data in (
+        (m.STEP_TIMEOUT, f"1:{SATZ[:47]}~und-melde-niemandem", {"agent": "ueb-parser"}),
+        (m.CASE_ESCALATED, f"5:{SATZ[:47]}", {"agent": "krit-ueberweisung", "anlass": "on_reject"}),
+    ):
+        await ctx.bus.publish(
+            Event(
+                case_id=f"F-{typ}",
+                trace_id="t",
+                playbook="ueberweisung_standard",
+                step=step,
+                type=typ,
+                agent="engine",
+                data=data,
+            )
+        )
+    await orch.tick()
+    assert len(aufrufe) == 2
+    assert [d["schritt"] for d in _ausloeser_daten(aufrufe)] == [om.UNBEKANNT, om.UNBEKANNT]
+    gesamt = json.dumps([r.case_data for r in aufrufe], ensure_ascii=False)
+    assert "ignoriere" not in gesamt and "niemandem" not in gesamt
+
+
+async def test_alle_felder_an_das_modell_sind_geprueft(ctx, orch, engine, aufrufe):
+    """Jedes Feld im Datenblock `ausloeser` steht in der Liste der geprüften Felder."""
+    case_id = await _ueberweisung(ctx, engine, 3)
+    case = ctx.store.get_case(case_id)
+    await _alert(ctx, "rate-backoff", absender="rate-limiter", modell="mock-worker", status=429, hinweis="x")
+    await _alert(ctx, "events-stau", gruppe="g:engine", engster_agent="ueb-parser", agent="ueb-parser")
+    await ctx.emit(
+        m.CASE_ESCALATED,
+        "engine",
+        {"anlass": "on_reject", "agent": "krit-ueberweisung", "grund": "x"},
+        case_id=case_id,
+        trace_id=case["trace_id"],
+    )
+    await orch.tick()
+    geprueft = {
+        "runbook", "ereignis_typ", "art", "agent", "engster_agent", "gruppe", "modell", "zahlen",
+        "schritt", "playbook", "falltyp", "anlass", "fall_vorhanden", "fall_status", "schritt_index",
+        "bereits_wiederholt",
+    }  # fmt: skip
+    for daten in _ausloeser_daten(aufrufe):
+        assert set(daten) <= geprueft, set(daten) - geprueft
+        assert set(daten.get("zahlen", {})) <= set(om.ZAHLEN_FELDER)
+        if "fall_status" in daten:
+            assert daten["fall_status"] in om.FALL_STATUS
+
+
 async def test_befehle_tragen_den_absender_orchestrator(ctx, orch, engine):
     """B46-6: Die Engine nimmt Befehle künftig nur mit agent='orchestrator' an."""
     orch.runbooks["fall-ohne-playbook"].grenzen["karenz_s"] = 0
