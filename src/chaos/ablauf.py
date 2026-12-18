@@ -37,7 +37,7 @@ from src.core import messages as m
 from src.core.agent import INTAKE_PAUSE_MAX_S, hb_key
 from src.core.bus import EVENTS, agent_stream, group_name
 from src.core.registry import GROUPS
-from src.core.runner import control_key, proc_key
+from src.core.runner import SELF_HEALING, control_key, proc_key
 
 CHAOS_429_KEY = "chaos:llm429_until"
 ANZAHL_KILLS = 10
@@ -60,6 +60,10 @@ def _iso(ts: float) -> str:
 
 def _rund(value: float | None) -> float | None:
     return round(value, 1) if value is not None else None
+
+
+def _s(value: Any) -> Any:
+    return value.decode() if isinstance(value, bytes) else value
 
 
 def _json(raw: Any) -> Any:
@@ -155,22 +159,49 @@ async def _proc_alter(redis, gruppe: str) -> float | None:
     return time.time() - float(proc["ts"]) if isinstance(proc, dict) and "ts" in proc else None
 
 
-async def _ereignisse(redis, seit: float) -> dict[str, int]:
-    """Zählt Ereignisse auf `stream:events` seit `seit` nach Typ; Meldungen zusätzlich nach Art."""
-    zahl: dict[str, int] = {}
-    start = f"{int(seit * 1000)}-0"
+AUDIT_GRUPPE = group_name("audit-logger")
+
+
+async def _audit_eingeholt(redis, max_s: float = 15.0) -> bool:
+    """Wartet, bis der Audit-Logger `stream:events` vollständig gelesen und bestätigt hat (höchstens `max_s`)."""
+    ende = time.time() + max_s
     while True:
-        rows = await redis.xrange(EVENTS, min=start, max="+", count=2000)
-        for msg_id, fields in rows:
-            event = _json((fields or {}).get("data")) or {}
-            typ = str(event.get("type", "?"))
-            zahl[typ] = zahl.get(typ, 0) + 1
+        try:
+            gruppen = {_s(g.get("name")): g for g in await redis.xinfo_groups(EVENTS)}
+        except Exception:
+            return False
+        g = gruppen.get(AUDIT_GRUPPE)
+        if g is not None and int(g.get("pending") or 0) == 0 and int(g.get("lag") or 0) == 0:
+            return True
+        if time.time() >= ende:
+            return False
+        await asyncio.sleep(0.5)
+
+
+async def _ereignisse(ctx, seit: float) -> dict[str, Any]:
+    """Zählt Ereignisse seit `seit` aus der Tabelle `audit` (vollständig), nicht aus `stream:events`: Den Stream
+    kürzt der Audit-Logger auf die neuesten Einträge (B47-12). Meldungen zusätzlich nach Art. Neustarts getrennt:
+    die Selbstheilung des Watchdogs durch den Supervisor (ohne Anordnung des Watchdogs) und alle übrigen."""
+    eingeholt = await _audit_eingeholt(ctx.redis)
+    zahl: dict[str, int] = {}
+    selbstheilung = 0
+    for r in ctx.store.query("SELECT action, detail FROM audit WHERE ts_real>=?", (seit,)):
+        typ = str(r["action"])
+        zahl[typ] = zahl.get(typ, 0) + 1
+        if typ in (m.OPS_ALERT, m.AGENT_RESTARTED):
+            detail = _json(r["detail"]) or {}
             if typ == m.OPS_ALERT:
-                art = f"{typ}:{(event.get('data') or {}).get('art', '?')}"
+                art = f"{typ}:{detail.get('art', '?')}"
                 zahl[art] = zahl.get(art, 0) + 1
-            start = f"({msg_id}"
-        if len(rows) < 2000:
-            return zahl
+            elif detail.get("betrifft") == SELF_HEALING:
+                selbstheilung += 1
+    return {
+        "je_typ": dict(sorted(zahl.items())),
+        "agent_restarted_gesamt": zahl.get(m.AGENT_RESTARTED, 0),
+        "agent_restarted_selbstheilung_watchdog": selbstheilung,
+        "audit_eingeholt": eingeholt,
+        "luecken_im_audit": zahl.get("audit.luecke", 0) + zahl.get("ereignis.verloren", 0),
+    }
 
 
 async def sabotiere_verlust(ctx, stoerer: Stoerer, lauf: Lauf, max_s: float = 90.0) -> dict[str, Any]:
@@ -273,6 +304,8 @@ async def fuehre_aus(
     # einen, weil das gedrosselte Netz in 20 s oft nicht mehr schafft. Der Wert steht im Bericht.
     if mindest_neu_beendet is None:
         mindest_neu_beendet = MINDEST_NEU_BEENDET if settle_max_s >= 60 else 1
+    # Je Falltyp ein beendeter (oder erklärt wartender) neuer Fall; in Kurzläufen unter einer Minute nicht.
+    je_typ = settle_max_s >= 60
     # Ein zurückgestellter Auftrag, der seit mehr als einer Minute echter Zeit fällig ist, gilt als überfällig.
     ueberfaellig_ab_s = UEBERFAELLIG_ECHT_S * ctx.clock.factor
     stale = ctx.settings.stale_after_s
@@ -402,6 +435,7 @@ async def fuehre_aus(
             ueberfaellig_ab_s=ueberfaellig_ab_s,
             stillstand_s=stillstand_s,
             mindest_neu_beendet=mindest_neu_beendet,
+            je_typ=je_typ,
         )
         frueher_verlust, frueher_stehend = p2.merkmale, set(p4.merkmale)
         runden += 1
@@ -421,6 +455,8 @@ async def fuehre_aus(
         "stillstand_ab_s": stillstand_s,
         "ueberfaellig_ab_simulierte_s": ueberfaellig_ab_s,
         "mindestens_neu_regulaer_beendet": mindest_neu_beendet,
+        "je_falltyp_ein_beendeter_neuer_fall": je_typ,
+        "beobachtung_nach_dem_ende_mindestens_s": stillstand_s,
     }
     for kill in kills:
         nach = kill["neustart_nach_s"]
@@ -555,7 +591,7 @@ async def _watchdog_neustarts(redis) -> int:
 
 async def _betriebszahlen(ctx, t0: float, ende: float, basis: dict, kills: list[dict]) -> dict[str, Any]:
     store, redis = ctx.store, ctx.redis
-    ereignisse = await _ereignisse(redis, t0)
+    ereignisse = await _ereignisse(ctx, t0)
     aufrufe = store.query(
         "SELECT status, COUNT(*) AS n FROM llm_calls WHERE ts_real>=? GROUP BY status ORDER BY status", (t0,)
     )
@@ -567,7 +603,13 @@ async def _betriebszahlen(ctx, t0: float, ende: float, basis: dict, kills: list[
             "SELECT COUNT(*) AS n FROM human_review WHERE created_real>=? AND reason LIKE 'Eskalation%'",
             (t0,),
         )["n"],
-        "neustarts_ereignis_agent_restarted": ereignisse.get(m.AGENT_RESTARTED, 0),
+        # Aus dem Audit-Trail (vollständig); `stream:events` ist gekürzt (B47-12).
+        "neustarts_ereignis_agent_restarted": ereignisse["agent_restarted_gesamt"],
+        "davon_selbstheilung_des_watchdogs_durch_den_supervisor": ereignisse[
+            "agent_restarted_selbstheilung_watchdog"
+        ],
+        "davon_ohne_selbstheilung": ereignisse["agent_restarted_gesamt"]
+        - ereignisse["agent_restarted_selbstheilung_watchdog"],
         "neustarts_vom_watchdog_angeordnet": await _watchdog_neustarts(redis) - basis["watchdog_neustarts"],
         "kills_gesendet": len(kills),
         "kills_mit_beobachtetem_neustart": len(neustart_zeiten),
@@ -576,7 +618,10 @@ async def _betriebszahlen(ctx, t0: float, ende: float, basis: dict, kills: list[
         "treffer_429_in_rl_hits": sum(1 for h in treffer if t0 <= float(h.get("ts") or 0) <= ende),
         "rl_hits_ist_auf_200_begrenzt": True,
         "modellaufrufe_nach_status": {r["status"]: r["n"] for r in aufrufe},
-        "ereignisse": dict(sorted(ereignisse.items())),
+        "ereignisse": ereignisse["je_typ"],
+        "ereignisse_quelle": "Tabelle audit (ts_real ab Beginn des Laufs)",
+        "audit_bei_zaehlung_eingeholt": ereignisse["audit_eingeholt"],
+        "luecken_im_audit": ereignisse["luecken_im_audit"],
     }
 
 

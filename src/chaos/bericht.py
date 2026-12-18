@@ -34,12 +34,17 @@ GRENZEN = [
     "Prüfung 3: Ein doppeltes Schritt-Ergebnis und eine zweite offene Freigabe verhindert SQLite durch "
     "eindeutige Schlüssel; diese Teilprüfungen können nur scheitern, wenn der Schlüssel fehlt. Der "
     "(Mock-)Versand ist nur als Schritt-Ergebnis sichtbar, es gibt keine Gegenstelle, die mitzählt.",
+    "Ereigniszahlen (`betrieb.ereignisse`, Neustarts) stammen aus der Tabelle `audit`, nicht aus `stream:events`, den "
+    "der Audit-Logger auf die neuesten Einträge kürzt. Vor dem Zählen wird bis 15 s gewartet, bis der Audit-Logger "
+    "den Stream eingeholt hat (`audit_bei_zaehlung_eingeholt`). Die Selbstheilung des Watchdogs durch den Supervisor "
+    "steht getrennt; sie hat keine Anordnung des Watchdogs.",
     "Festlegungen ohne Messgrundlage: Ein offener Fall gilt nach 60 s ohne Zustandswechsel als stehend (kürzere "
     "Läufe: ein Drittel der Beruhigungszeit), ein zurückgestellter Auftrag nach 60 s echter Zeit über seiner "
     "Fälligkeit als überfällig, ein Anstehen bei einem tätigen Agenten zählt höchstens fünf Stillstandszeiten, "
-    "und mindestens 3 neue Fälle müssen regulär enden. Je Falltyp wird kein beendeter "
-    "Fall verlangt (Überweisungen warten simulierte Tage auf den Befund); ein Stillstand eines Typs fällt über die "
-    "Einzelprüfung der offenen Fälle auf.",
+    "mindestens 3 neue Fälle müssen regulär enden, je Falltyp einer (Kurzläufe unter 60 s Beruhigung: 1 Fall, "
+    "ohne Regel je Typ). Je Falltyp zählt auch ein neuer Fall, der erklärt auf simulierte Zeit wartet, weil eine "
+    "Überweisung erst nach simulierten Tagen (im Netz Stunden) mit dem Befund abschließt. Ein zugestellter Auftrag "
+    "gilt nach 60 s ohne Bestätigung als hängend, früher als die Zurückhol-Schwelle der Agenten.",
     "Die Beruhigungszeit endet, sobald die Prüfungen 1, 2 und 4 bestehen. Was danach geschieht, sieht der "
     "Test nicht.",
     "Eine Einspeisepause des Orchestrators wird beobachtet, nicht geprüft: Ob sie angemessen war, beurteilt der "
@@ -62,7 +67,8 @@ def _iso(ts: float) -> str:
 
 
 def commit_hinweis(commit: str) -> str:
-    """Herkunft des Codes, aus `CHAOS_COMMIT` (`git describe --always --dirty`, gesetzt von `make chaos`)."""
+    """Herkunft des Codes, aus `CHAOS_COMMIT` (gesetzt von `make chaos`).
+    -dirty: Code im Arbeitsbaum weicht vom Commit ab (Prüfung über make, ohne docs/ und STAND/README/CLAUDE; auch neue, unversionierte Dateien)."""
     if not commit:
         return "unbekannt: CHAOS_COMMIT nicht gesetzt (nicht über `make chaos` gestartet)"
     if commit.endswith("-dirty"):
@@ -248,11 +254,15 @@ def als_markdown(d: dict[str, Any]) -> str:
         "4. Ein Fall von vor dem Ende der Störungen, der damals offen war, muss sich seitdem bewegt haben. Jeder "
         "offene Fall, alt oder nach den Störungen angelegt, darf nicht länger als `stillstand_ab_s` unverändert "
         "in `angelegt` oder `laeuft` stehen. Ausgenommen sind das Warten mit einem zurückgestellten, nicht "
-        "überfälligen Auftrag (Befundrücklauf) und das Anstehen bei einem tätigen Agenten (Ergebnis in der "
+        "überfälligen Auftrag (Befundrücklauf) und das Anstehen eines noch nicht zugestellten Auftrags bei einem tätigen Agenten (Ergebnis in der "
         "Stillstandszeit oder Lebenszeichen arbeitet/gedrosselt/wiederholt), dies höchstens "
         "`warteschlange_hoechstens_s`. Dazu müssen mindestens `mindestens_regulaer_beendet` nach den "
         "Störungen angelegte Fälle `abgeschlossen` oder `wartet_auf_freigabe` erreicht haben; die Beruhigungszeit "
-        "endet nicht vorher (höchstens bis zu ihrer Obergrenze). Wirkte eine Einspeisepause des Orchestrators über "
+        "endet nicht vorher (höchstens bis zu ihrer Obergrenze) und nicht, bevor seit dem Ende der Störungen bzw. der "
+        "Einspeisepause `beobachtung_mindestens_s` vergangen sind. Je Falltyp mit neuen Fällen muss mindestens einer "
+        "regulär beendet sein oder erklärt auf simulierte Zeit warten (`davon_beendet_oder_wartend_je_typ`; Typen "
+        "ohne neuen Fall stehen in `typen_ohne_neuen_fall`). Ein zugestellter, unbestätigter Auftrag zählt nur als in "
+        "Arbeit, wenn er bei einem Verbraucher des Agenten liegt und seit weniger als `stillstand_ab_s` zugestellt ist. Wirkte eine Einspeisepause des Orchestrators über "
         "das Ende der Störungen hinaus, zählen nur Fälle, die nach dem Ende der Pause angelegt wurden.",
         "",
         "## Grenzen",

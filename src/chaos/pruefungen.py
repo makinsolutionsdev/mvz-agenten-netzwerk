@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.core.agent import INTAKE_PAUSE_KEY, INTAKE_PAUSE_MAX_S, hb_key
-from src.core.bus import DELAYED, agent_stream
+from src.core.bus import DELAYED, agent_stream, group_name
 from src.core.clock import ANCHOR_KEY, SIM_START
 
 AGGREGATOR_INDEX = "abr:quartale"
@@ -144,6 +144,34 @@ async def taetige_agenten(store, redis, registry, now: float, fenster_s: float) 
             ):
                 taetig.add(spec.name)
     return taetig
+
+
+async def zugestellte_auftraege(
+    redis, agenten: Iterable[str]
+) -> dict[tuple[str, str], tuple[str, str, float]]:
+    """(Fall, Schritt) aller zugestellten, unbestätigten Aufträge (Pending-Liste der Gruppe des Agenten) →
+    (Agent, Verbraucher, Leerlauf in s seit der letzten Zustellung). Eine neue Zustellung oder Übernahme
+    (XCLAIM) setzt den Leerlauf zurück."""
+    zugestellt: dict[tuple[str, str], tuple[str, str, float]] = {}
+    for name in agenten:
+        stream = agent_stream(name)
+        try:
+            pending = await redis.xpending_range(stream, group_name(name), min="-", max="+", count=10000)
+        except Exception:
+            continue  # Gruppe (noch) nicht vorhanden
+        for eintrag in pending or []:
+            msg_id = _s(eintrag.get("message_id"))
+            rows = await redis.xrange(stream, min=msg_id, max=msg_id)
+            if not rows:
+                continue
+            task = _json({_s(k): _s(v) for k, v in (rows[0][1] or {}).items()}.get("data"))
+            if isinstance(task, dict):
+                zugestellt[(str(task.get("case_id")), str(task.get("step")))] = (
+                    name,
+                    str(_s(eintrag.get("consumer"))),
+                    float(eintrag.get("time_since_delivered") or 0) / 1000,
+                )
+    return zugestellt
 
 
 async def _warten_erklaert(redis, zurueckgestellt, now_sim, ueberfaellig_ab_s):
@@ -424,6 +452,8 @@ async def pruefe_fortschritt(
     stillstand_s: float = STILLSTAND_S,
     mindest_neu_beendet: int = MINDEST_NEU_BEENDET,
     warteschlange_max_s: float | None = None,
+    beobachtung_ab_s: float | None = None,
+    je_typ: bool = True,
 ) -> Pruefung:
     """Jeder offene Fall bewegt sich oder wartet erklärt; nach den Störungen enden neue Fälle regulär.
 
@@ -434,9 +464,15 @@ async def pruefe_fortschritt(
       `stillstand_s` echten Sekunden unverändert steht.
     Ausgenommen ist ein Fall in `laeuft`, dessen Auftrag zurückgestellt ist und nicht überfällig
     (Fälligkeit nicht mehr als `ueberfaellig_ab_s` simulierte Sekunden vor `now_sim`, B47-4).
-    Ein unveränderter Fall in `laeuft`, dessen Auftrag im Stream liegt und dessen Agent gerade tätig ist (`taetige_agenten`), steht in der
-    Warteschlange (Drosselung, Rückstau) und gilt erst nach `warteschlange_max_s` (Standard: fünf
-    Stillstandszeiten) als stehend.
+    Ein unveränderter Fall in `laeuft`, dessen Auftrag im Stream liegt und noch niemandem zugestellt ist und
+    dessen Agent gerade tätig ist (`taetige_agenten`), steht in der Warteschlange (Drosselung, Rückstau) und
+    gilt erst nach `warteschlange_max_s` (Standard: fünf Stillstandszeiten) als stehend. Ein zugestellter,
+    unbestätigter Auftrag gilt nur als in Arbeit, wenn er bei einem Verbraucher dieses Agenten liegt und seit
+    weniger als `stillstand_s` zugestellt ist; sonst hängt die Zustellung (B47-11).
+    Die Prüfung besteht erst, wenn seit dem Ende der Störungen (bzw. der Einspeisepause) `beobachtung_ab_s`
+    (Standard `stillstand_s`) vergangen sind: Vorher kann kein neuer Fall als stehend gelten (B47-10).
+    `je_typ`: Jeder Falltyp mit neuen Fällen braucht mindestens einen, der regulär beendet ist oder erklärt auf
+    simulierte Zeit wartet (Überweisungen warten simulierte Tage auf den Befund).
     `frueher`: stehende Fälle der vorigen Beobachtung; ist sie gegeben, zählt nur, wer in beiden steht.
     Dazu müssen mindestens `mindest_neu_beendet` nach den Störungen angelegte Fälle regulär beendet sein.
     `pause_ende`: Ende einer Einspeisepause des Orchestrators, die über das Ende der Störungen hinaus
@@ -444,11 +480,15 @@ async def pruefe_fortschritt(
     angelegt und regulär beendet wurden."""
     now = time.time() if now is None else now
     faelle = store.query(
-        "SELECT c.case_id, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
+        "SELECT c.case_id, c.type, c.created_real, s.status, s.step_id, s.agent, s.updated_real FROM cases c"
         " LEFT JOIN case_state s ON s.case_id=c.case_id"
     )
-    im_stream, zurueckgestellt = await offene_auftraege(redis, [a.name for a in registry.agents])
+    agenten = [a.name for a in registry.agents]
+    im_stream, zurueckgestellt = await offene_auftraege(redis, agenten)
+    zugestellt = await zugestellte_auftraege(redis, agenten)
+    verbraucher = {f"{a.name}-{r}" for a in registry.agents for r in range(a.replicas)}
     warten = await _warten_erklaert(redis, zurueckgestellt, now_sim, ueberfaellig_ab_s)
+    beobachtung_ab_s = stillstand_s if beobachtung_ab_s is None else beobachtung_ab_s
     if warteschlange_max_s is None:
         warteschlange_max_s = WARTESCHLANGE_FAKTOR * stillstand_s
     taetig = await taetige_agenten(store, redis, registry, now, stillstand_s)
@@ -458,6 +498,8 @@ async def pruefe_fortschritt(
         "seitdem_bewegt": 0,
         "wartet_auf_simulierte_zeit": 0,
         "in_warteschlange_eines_taetigen_agenten": 0,
+        "in_arbeit_zugestellt": 0,
+        "zustellung_haengt": 0,
         "zurueckgestellt_ueberfaellig": 0,
         "neue_faelle_nach_den_stoerungen": 0,
         "davon_offen": 0,
@@ -468,12 +510,19 @@ async def pruefe_fortschritt(
         "mindestens_regulaer_beendet": mindest_neu_beendet,
         "stillstand_ab_s": stillstand_s,
         "warteschlange_hoechstens_s": warteschlange_max_s,
+        "beobachtet_seit_ende_s": 0.0,
+        "beobachtung_mindestens_s": beobachtung_ab_s,
     }
     nach_pause = pause_ende is not None and pause_ende > t_ende
     if nach_pause:
         zahlen["einspeisepause_bis"] = round(pause_ende, 1)
         zahlen["neue_faelle_nach_ende_der_pause"] = 0
         zahlen["davon_regulaer_beendet_nach_ende_der_pause"] = 0
+    basis = pause_ende if nach_pause else t_ende
+    zahlen["beobachtet_seit_ende_s"] = round(max(0.0, now - basis), 1)
+    alle_typen: set[str] = set()
+    typ_neu: dict[str, int] = {}
+    typ_erreicht: dict[str, int] = {}  # regulär beendet oder erklärt auf simulierte Zeit wartend
     stehend: dict[str, str] = {}
     neu_ids: set[str] = set()
     for fall in faelle:
@@ -481,6 +530,13 @@ async def pruefe_fortschritt(
         marke: Marke = (fall["status"] or "", fall["step_id"] or "", float(fall["updated_real"] or 0.0))
         neu = float(fall["created_real"]) >= t_ende
         offen = marke[0] in ("angelegt", "laeuft")
+        typ = str(fall["type"])
+        alle_typen.add(typ)
+        zaehlt_je_typ = float(fall["created_real"]) >= basis
+        if zaehlt_je_typ:
+            typ_neu[typ] = typ_neu.get(typ, 0) + 1
+            if marke[0] in REGULAERES_ENDE:
+                typ_erreicht[typ] = typ_erreicht.get(typ, 0) + 1
         if neu:
             neu_ids.add(case_id)
             zahlen["neue_faelle_nach_den_stoerungen"] += 1
@@ -513,20 +569,28 @@ async def pruefe_fortschritt(
         zurueck, ueberfaellig = warten((case_id, marke[1]))
         if zurueck and not ueberfaellig:
             zahlen["wartet_auf_simulierte_zeit"] += 1
+            if zaehlt_je_typ:
+                typ_erreicht[typ] = typ_erreicht.get(typ, 0) + 1
             continue
         if not unveraendert:
             if not neu:
                 zahlen["seitdem_bewegt"] += 1
             continue
-        if (
-            (case_id, marke[1]) in im_stream
-            and fall["agent"] in taetig
-            and now - marke[2] < warteschlange_max_s
-        ):
+        key = (case_id, marke[1])
+        zustellung = zugestellt.get(key)
+        if zustellung is not None:
+            _agent, wer, leerlauf = zustellung
+            if wer in verbraucher and wer.startswith(f"{_agent}-") and leerlauf < stillstand_s:
+                zahlen["in_arbeit_zugestellt"] += 1
+                continue
+        elif key in im_stream and fall["agent"] in taetig and now - marke[2] < warteschlange_max_s:
             zahlen["in_warteschlange_eines_taetigen_agenten"] += 1
             continue
         zahlen["zurueckgestellt_ueberfaellig"] += 1 if zurueck else 0
         zusatz = ", zurückgestellter Auftrag überfällig" if zurueck else ""
+        if zustellung is not None:
+            zahlen["zustellung_haengt"] += 1
+            zusatz += f", zugestellt an {zustellung[1]} vor {zustellung[2]:.0f} s und nicht bestätigt"
         stehend[case_id] = (
             f"{case_id}: ohne Fortschritt in laeuft auf Schritt {marke[1]} (Agent {fall['agent']}) "
             f"seit {now - marke[2]:.0f} s{zusatz}" + (" [nach den Störungen angelegt]" if neu else "")
@@ -536,6 +600,20 @@ async def pruefe_fortschritt(
     zahlen["stehend"] = len(bestaetigt)
     zahlen["davon_neue_faelle"] = sum(1 for c in bestaetigt if c in neu_ids)
     befunde = [stehend[c] for c in bestaetigt]
+    if now - basis < beobachtung_ab_s:
+        befunde.append(
+            f"Seit dem Ende der {'Einspeisepause' if nach_pause else 'Störungen'} erst {now - basis:.0f} s "
+            f"beobachtet (mindestens {beobachtung_ab_s:.0f} s, sonst kann kein neuer Fall als stehend gelten)"
+        )
+    zahlen["neue_faelle_je_typ"] = dict(sorted(typ_neu.items()))
+    zahlen["davon_beendet_oder_wartend_je_typ"] = {t: typ_erreicht.get(t, 0) for t in sorted(typ_neu)}
+    zahlen["typen_ohne_neuen_fall"] = sorted(alle_typen - set(typ_neu))
+    if je_typ:
+        for t in sorted(typ_neu):
+            if typ_erreicht.get(t, 0) == 0:
+                befunde.append(
+                    f"Falltyp {t}: {typ_neu[t]} neue Fälle, keiner regulär beendet oder erklärt wartend"
+                )
     if nach_pause:
         if zahlen["davon_regulaer_beendet_nach_ende_der_pause"] < mindest_neu_beendet:
             befunde.append(

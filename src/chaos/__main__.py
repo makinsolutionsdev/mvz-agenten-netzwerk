@@ -6,7 +6,8 @@ Umgebungsvariablen:
   CHAOS_SETTLE_S   Beruhigungszeit höchstens, in Sekunden (Standard 180)
   CHAOS_SABOTAGE   `verlust`: löscht am Ende der Störungen einen Auftrag; der Lauf muss dann scheitern
   CHAOS_REPORT_DIR Zielordner des Berichts (Standard `docs/`)
-  CHAOS_COMMIT     Stand des Codes (`make chaos` setzt `git describe --always --dirty`); steht im Bericht
+  CHAOS_COMMIT     Stand des Codes, gesetzt von `make chaos`; steht im Bericht.
+                   -dirty: Code im Arbeitsbaum weicht vom Commit ab (Prüfung über make, ohne docs/ und STAND/README/CLAUDE; auch neue, unversionierte Dateien)
 
 Rückgabewert 0 = bestanden, 1 = nicht bestanden oder abgebrochen (Netz nicht im Mock, nicht bereit).
 Der Bericht landet in `docs/chaos-report.md` und `.json`; ein Sabotage-Lauf schreibt

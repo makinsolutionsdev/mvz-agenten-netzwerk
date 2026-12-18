@@ -16,6 +16,7 @@ from src.chaos.pruefungen import (
     zustandsmarken,
 )
 from src.core.agent import INTAKE_PAUSE_KEY, INTAKE_PAUSE_MAX_S, hb_key
+from src.core.bus import agent_stream, group_name
 from src.core.messages import Task
 
 INTAKE = "intake-klassifizierer"
@@ -256,7 +257,8 @@ async def test_pruefung_3_erkennt_doppelt_gezaehlten_fall_in_der_quartalssumme(c
 
 # -- 4. Jeder Fall läuft im Playbook weiter ------------------------------------------------------
 # Die meisten Tests prüfen eine Regel mit einem einzigen neuen Fall; die Mindestzahl hat eigene Tests.
-EINER = {"mindest_neu_beendet": 1}
+EINER = {"mindest_neu_beendet": 1, "beobachtung_ab_s": 0.0, "je_typ": False}
+SOFORT = {"beobachtung_ab_s": 0.0}  # Mindestbeobachtung nach dem Störungsende hat eigene Tests
 
 
 async def _nach_den_stoerungen(ctx) -> tuple[dict, float]:
@@ -288,6 +290,7 @@ async def test_pruefung_4_besteht_wenn_alles_sich_bewegt_oder_auf_simulierte_zei
     )
     p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
     assert p.bestanden and p.befunde == []
+    assert p.zahlen.pop("beobachtet_seit_ende_s") < 5
     assert p.zahlen == {
         "faelle_vor_ende_der_stoerungen": 5,
         "davon_bei_ende_offen": 4,
@@ -304,6 +307,12 @@ async def test_pruefung_4_besteht_wenn_alles_sich_bewegt_oder_auf_simulierte_zei
         "stillstand_ab_s": 60.0,
         "in_warteschlange_eines_taetigen_agenten": 0,
         "warteschlange_hoechstens_s": 300.0,
+        "in_arbeit_zugestellt": 0,
+        "zustellung_haengt": 0,
+        "beobachtung_mindestens_s": 0.0,
+        "neue_faelle_je_typ": {"termin": 1},
+        "davon_beendet_oder_wartend_je_typ": {"termin": 1},
+        "typen_ohne_neuen_fall": [],
     }
 
 
@@ -405,16 +414,95 @@ async def test_pruefung_4_anstehen_bei_taetigem_agenten_ist_warteschlange_mit_ob
     assert not p.bestanden and p.zahlen["stehend"] == 1
 
 
+async def test_pruefung_4_besteht_erst_nach_der_mindestbeobachtung(ctx):
+    """B47-10: Vor Ablauf der Stillstandsgrenze nach dem Störungsende kann kein neuer Fall als stehend gelten."""
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time() - 10
+    for i in range(3):
+        fall(ctx, f"N-{i}", status="abgeschlossen")
+    kw = {"stillstand_s": 60.0}
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert not p.bestanden and p.zahlen["beobachtung_mindestens_s"] == 60.0
+    assert p.befunde[0].startswith("Seit dem Ende der Störungen erst 10 s beobachtet (mindestens 60 s")
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende - 55, **kw)
+    assert p.bestanden and p.zahlen["beobachtet_seit_ende_s"] >= 60
+    # Nach einer Einspeisepause zählt deren Ende.
+    p = await pruefe_fortschritt(
+        ctx.store, ctx.redis, ctx.registry, vorher, t_ende - 55, pause_ende=time.time() - 5, **kw
+    )
+    assert any(b.startswith("Seit dem Ende der Einspeisepause erst 5 s") for b in p.befunde)
+
+
+async def test_pruefung_4_je_falltyp_ein_beendeter_oder_wartender_neuer_fall(ctx):
+    fall(ctx, "ALT-arztbrief", status="abgeschlossen", typ="arztbrief")  # vor dem Ende: Typ ohne neuen Fall
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time()
+    for i in range(3):
+        fall(ctx, f"T-{i}", status="abgeschlossen")
+    fall(ctx, "U-offen", typ="ueberweisung")
+    await ctx.bus.send_task(auftrag("U-offen"))
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **SOFORT)
+    assert not p.bestanden and p.zahlen["neue_faelle_je_typ"] == {"termin": 3, "ueberweisung": 1}
+    assert p.zahlen["davon_beendet_oder_wartend_je_typ"] == {"termin": 3, "ueberweisung": 0}
+    assert p.zahlen["typen_ohne_neuen_fall"] == ["arztbrief"]
+    assert p.befunde == ["Falltyp ueberweisung: 1 neue Fälle, keiner regulär beendet oder erklärt wartend"]
+    # Wartet die Überweisung auf den Befundrücklauf (simulierte Tage), zählt das für ihren Typ.
+    schritt = "9:ueb-befund-ruecklauf"
+    fall(ctx, "U-wartet", step=schritt, agent="ueb-befund-ruecklauf", typ="ueberweisung")
+    await ctx.bus.schedule(auftrag("U-wartet", schritt, "ueb-befund-ruecklauf"), 1e12)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **SOFORT)
+    assert p.bestanden and p.zahlen["davon_beendet_oder_wartend_je_typ"]["ueberweisung"] == 1
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, je_typ=False, **SOFORT)
+    assert p.bestanden
+
+
+async def _zugestellt(ctx, case_id: str, verbraucher: str) -> None:
+    await ctx.bus.ensure_group(agent_stream(INTAKE), group_name(INTAKE))
+    await ctx.bus.send_task(auftrag(case_id))
+    await ctx.redis.xreadgroup(group_name(INTAKE), verbraucher, {agent_stream(INTAKE): ">"}, count=1)
+
+
+async def test_pruefung_4_zugestellter_auftrag_haengt_bei_fremdem_verbraucher(ctx):
+    """B47-11: Ein zugestellter, unbestätigter Auftrag ist keine Warteschlange, auch wenn der Agent tätig ist."""
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time() - 120
+    fall(ctx, "N-fertig", status="abgeschlossen")
+    fall(ctx, "P-tot")
+    await _zugestellt(ctx, "P-tot", "verschwunden-0")
+    _alt(ctx, "P-tot", 90)
+    await ctx.redis.set(hb_key(INTAKE), json.dumps({"ts": time.time(), "status": "arbeitet"}))
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **EINER)
+    assert not p.bestanden and p.zahlen["zustellung_haengt"] == 1
+    assert p.zahlen["in_warteschlange_eines_taetigen_agenten"] == 0
+    assert "zugestellt an verschwunden-0" in p.befunde[0]
+
+
+async def test_pruefung_4_zugestellter_auftrag_beim_eigenen_verbraucher(ctx):
+    vorher = zustandsmarken(ctx.store)
+    t_ende = time.time() - 120
+    fall(ctx, "N-fertig", status="abgeschlossen")
+    fall(ctx, "P-arbeit")
+    await _zugestellt(ctx, "P-arbeit", f"{INTAKE}-0")
+    _alt(ctx, "P-arbeit", 90)
+    kw = {**EINER, "stillstand_s": 60.0}
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert p.bestanden and p.zahlen["in_arbeit_zugestellt"] == 1  # eben zugestellt: in Arbeit
+    kw["stillstand_s"] = 0.0  # Leerlauf seit der Zustellung über der Grenze: hängt
+    kw["warteschlange_max_s"] = 300.0
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
+    assert not p.bestanden and p.zahlen["zustellung_haengt"] == 1
+
+
 async def test_pruefung_4_verlangt_mindestens_drei_neue_beendete_faelle(ctx):
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     for i in range(2):
         fall(ctx, f"N-{i}", status="wartet_auf_freigabe")
-    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)
+    p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **SOFORT)
     assert not p.bestanden and p.zahlen["mindestens_regulaer_beendet"] == 3
     assert p.befunde == ["Nach den Störungen wurden 2 neu angelegte Fälle regulär beendet (mindestens 3)"]
     fall(ctx, "N-2", status="abgeschlossen")
-    assert (await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende)).bestanden
+    assert (await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **SOFORT)).bestanden
 
 
 async def test_pruefung_4_scheitert_wenn_kein_neuer_fall_beendet_wird(ctx):
@@ -450,7 +538,7 @@ async def test_pruefung_4_bei_pause_zaehlt_nur_ein_fall_nach_ende_der_pause(ctx)
     vorher = zustandsmarken(ctx.store)
     t_ende = time.time()
     pause_ende = t_ende + 30.0
-    kw = {"pause_ende": pause_ende, **EINER}
+    kw = {"pause_ende": pause_ende, "now": pause_ende + 5, **EINER}  # beobachtet nach dem Ende der Pause
     _neu(ctx, "VOR-PAUSE", t_ende + 1.0)  # zwischen Störungsende und Pausenende angelegt und beendet
     p = await pruefe_fortschritt(ctx.store, ctx.redis, ctx.registry, vorher, t_ende, **kw)
     assert not p.bestanden and p.zahlen["davon_regulaer_beendet"] == 1
