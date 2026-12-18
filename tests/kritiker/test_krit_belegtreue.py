@@ -59,31 +59,53 @@ def test_kritiker_ist_nie_autor():
 def test_saetze_und_deckung():
     entwurf = "Arztbrief-Entwurf (Vorschlag)\n\nTherapie:\n- Medikation Mustatin 40 mg 0-0-1\n- weiter so"
     assert kb.saetze(entwurf) == ["Medikation Mustatin 40 mg 0-0-1", "weiter so"]
-    assert kb.deckung("Medikation Mustatin 40 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == ([], [], [])
+    assert kb.deckung("Medikation Mustatin 40 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1") == (
+        [],
+        [],
+        [],
+        [],
+    )
     assert kb.deckung("Medikation Mustatin 80 mg 0-0-1", "Medikation Mustatin 40 mg 0-0-1")[1] == ["80"]
     # Eine Dosis gilt nur bei der Angabe, bei der sie diktiert wurde.
     quelle = "Mustatin 40 mg, Synthopril 10 mg"
     assert kb.deckung("Synthopril 40 mg", quelle)[1] == ["40"]
-    assert kb.deckung("Mustatin 40 mg", quelle) == ([], [], [])
+    assert kb.deckung("Mustatin 40 mg", quelle) == ([], [], [], [])
     assert kb.deckung("Diabetes gesichert", "V. a. Diabetes")[0] == ["gesichert"]
 
 
 def test_verneinung_nur_an_derselben_stelle():
     """B46-3: Eine Verneinung deckt nur das Wort, vor dem sie in der Quelle steht."""
     quelle = "Kreislauf stabil, keine akuten Zeichen, Oberbauchbeschwerden nach dem Essen"
-    assert kb.deckung("keine akuten Zeichen", quelle) == ([], [], [])
+    assert kb.deckung("keine akuten Zeichen", quelle) == ([], [], [], [])
     assert kb.deckung("keine Oberbauchbeschwerden nach dem Essen", quelle)[2] == ["keine"]
     # verlorene Verneinung: in der Quelle verneint, im Satz nicht
     assert kb.deckung("akuten Zeichen", "keine akuten Zeichen")[2] == ["keine"]
-    assert kb.deckung("bisher ohne Folgeschäden", "bisher ohne Folgeschäden") == ([], [], [])
+    assert kb.deckung("bisher ohne Folgeschäden", "bisher ohne Folgeschäden") == ([], [], [], [])
 
 
-def test_quelle_muss_einzelne_stelle_sein():
-    zeilen = ["Befund Doppelpunkt Kreislauf stabil", "Diagnose Doppelpunkt Bluthochdruck"]
-    assert kb.einzelne_stelle("Kreislauf stabil", "Kreislauf stabil", zeilen)
-    assert not kb.einzelne_stelle(" ".join(zeilen), "Kreislauf stabil", zeilen)  # über zwei Zeilen
-    lang = ["x " * 200 + "Kreislauf stabil"]
-    assert not kb.einzelne_stelle(lang[0], "Kreislauf stabil", lang)  # unverhältnismäßig lang
+def test_quelle_muss_in_einer_sinneinheit_liegen():
+    """B46-11: Regel des Vertrags statt Längengrenze. Ein ganzer langer Satz ist eine gültige Quelle; zwei
+    Sätze, zwei Zeilen oder das ganze Diktat nicht."""
+    diktat = (
+        "Befund Doppelpunkt Kreislauf stabil, keine akuten Zeichen Punkt neuer Absatz\n"
+        "Diagnose Doppelpunkt V. a. Bluthochdruck. Kontrolle in vier Wochen Punkt neuer Absatz"
+    )
+    einheiten = kb.sinneinheiten(diktat)
+    assert kb.einzelne_stelle("Kreislauf stabil, keine akuten Zeichen", einheiten)
+    assert kb.einzelne_stelle("V. a. Bluthochdruck", einheiten)  # „V. a.“ ist keine Satzgrenze
+    assert not kb.einzelne_stelle("V. a. Bluthochdruck. Kontrolle in vier Wochen", einheiten)  # zwei Sätze
+    assert not kb.einzelne_stelle(" ".join(diktat.split()), einheiten)  # ganzes Diktat
+    lang = "Der Patient berichtet über " + "seit Wochen zunehmende Schmerzen " * 8 + "im rechten Knie"
+    assert kb.einzelne_stelle(lang, kb.sinneinheiten(lang + "."))  # Länge allein spielt keine Rolle
+
+
+def test_reihenfolge_der_quelle():
+    """B46-10: vertauschte Wörter (auch Seitenangaben) gelten nicht als gedeckt."""
+    assert kb.deckung("Kontrolle in vier Wochen", "Kontrolle in vier Wochen")[3] == []
+    assert kb.deckung("Wochen in vier Kontrolle", "Kontrolle in vier Wochen")[3] != []
+    quelle = "Schmerzen im linken Knie, Schwellung am rechten Knöchel"
+    assert kb.deckung("Schmerzen im rechten Knie, Schwellung am linken Knöchel", quelle)[3] != []
+    assert kb.deckung("Schwellung am rechten Knöchel", quelle)[3] == []  # Auszug in Reihenfolge
 
 
 async def test_normalfall_ok(kctx):
@@ -308,6 +330,20 @@ async def test_pii_im_autor_ergebnis_erreicht_das_modell_nicht(kctx, monkeypatch
     gesendet = lauscher.text()
     for wert in werte:
         assert wert not in gesendet, wert
+
+
+async def test_pii_im_feldnamen_erreicht_das_modell_nicht(kctx, monkeypatch):
+    """B46-7: Feldnamen im Entwurf und in einem Eintrag der Belege gehen nur geschwärzt an das Modell."""
+    case_id, _ = await _fall(kctx)
+
+    def aendern(d):
+        d["rueckfragen an b42.feld@example.org"] = "ja"
+        d["belege"][0]["kopie an b42.feld@example.org"] = "ja"
+
+    verfaelsche(kctx, case_id, ENTWURF, aendern)
+    lauscher = Lauscher(kctx, monkeypatch, NAME)
+    await rufe(kctx, case_id, PB, NAME, speichern=False)
+    assert lauscher.aufrufe and "b42.feld@example.org" not in lauscher.text()
 
 
 async def test_injection_alle_fuenf_varianten_des_generators(kctx):

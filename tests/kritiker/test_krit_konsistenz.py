@@ -261,6 +261,17 @@ async def test_pii_im_autor_ergebnis_erreicht_das_modell_nicht(kctx, monkeypatch
     assert any("Personenangabe" in v["grund"] for v in r.data["verworfen"]), r.data
 
 
+@pytest.mark.parametrize("typ", ["ueberweisung", "arztbrief"])
+async def test_pii_im_feldnamen_erreicht_das_modell_nicht(kctx, monkeypatch, typ):
+    """B46-7: Auch Feldnamen eines Autor-Ergebnisses gehen nur geschwärzt an das Modell."""
+    case_id, _ = await _fall(kctx, typ, _ohne_injection)
+    autor = "ueb-parser" if typ == "ueberweisung" else "brief-entwurf"
+    verfaelsche(kctx, case_id, autor, lambda d: d.update({"rueckfragen an b42.feld@example.org": "ja"}))
+    lauscher = Lauscher(kctx, monkeypatch, NAME)
+    await rufe(kctx, case_id, PLAYBOOK[typ], NAME, speichern=False)
+    assert lauscher.aufrufe and "b42.feld@example.org" not in lauscher.text()
+
+
 async def test_modell_vorschlaege_nur_mit_beleg(kctx, monkeypatch):
     case_id, entwurf = await _fall(kctx, "ueberweisung", _ohne_injection)
     fach = entwurf.soll["fachrichtung_code"]

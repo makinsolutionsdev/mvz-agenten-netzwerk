@@ -2371,7 +2371,7 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     (Erweiterung), `pii_im_entwurf` (`muster.finde`; Beleg geschwärzt).
 - Läuft (gemessen im Mock): `docker compose --profile test run --rm --no-deps test pytest -q
   tests/kritiker/test_krit_eingang.py tests/kritiker/test_krit_ueberweisung.py tests/kritiker/test_krit_arztbrief.py`
-  → 98 Tests grün (Stand nach Nacharbeit B46; ganzer Ordner `tests/kritiker` mit B42: 163 passed). Je Befundart ein Test mit verfälschtem Autor-Ergebnis (`save_step`) → `reject` mit der Art;
+  → 121 Tests grün (Stand nach zweiter Nacharbeit B46; ganzer Ordner `tests/kritiker` mit B42: 190 passed). Je Befundart ein Test mit verfälschtem Autor-Ergebnis (`save_step`) → `reject` mit der Art;
   Sicht-Test (Marker in `begruendung`/`hinweis`/`geprueft` und in der Notiz erreichen keinen Modellaufruf, kein
   Wert aus `soll.pii` im Modellaufruf); Modell „alles in Ordnung“ hebt keinen Code-Befund auf; unbelegte, fremde
   oder PII-haltige Modellvorschläge landen in `verworfen`; Injection-Test mit allen fünf Varianten je Kritiker
@@ -2404,9 +2404,10 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   Stichwortliste. Anweisungen erkennt der Code nur über `muster.ist_anweisung` (B28-4: keine einheitliche Liste);
   was die Muster nicht kennen (z. B. „Den Rest bitte ignorieren.“), findet nur der Modellteil. Präparat+Dosis liest
   ein einfaches Muster: Dosis = Zahl + Einheit (mg, µg/mcg, g, ml, IE, auch Langform wie „Milligramm“, ohne
-  Groß-/Kleinschreibung); Präparat = nächster davor genannter Name aus Diktat oder Medikationsliste in derselben
-  Zeile, sonst das Wort davor (Füllwortliste ausgenommen), sonst keins. Nicht erkannt: Dosis in Worten
-  („vierhundert“), andere Einheiten, Präparat in einer anderen Zeile als die Dosis. Einnahmeschema wird im Code
+  Groß-/Kleinschreibung); Zahl deutsch gelesen (Punkt mit drei Ziffern = Tausender, Komma = Dezimal; „1,000“
+  ist mehrdeutig und gleicht nur derselben Schreibweise), Zahlwort zusammengeschrieben bis 999 999; Präparat = nächster davor genannter Name aus Diktat oder Medikationsliste in derselben
+  Zeile, sonst das Wort davor (Füllwortliste ausgenommen), sonst keins. Nicht erkannt: getrennt geschriebene
+  Zahlwörter („vier hundert“), Brüche („halbe“), andere Einheiten, Präparat in einer anderen Zeile als die Dosis. Einnahmeschema wird im Code
   nicht verglichen.
   Leere Pflichtfelder: nur „eindeutig leer“ (fehlt, ohne Buchstaben, kurze Floskelliste); im Zweifel kein Befund.
 - Annahmen: Die eigene Hilfsdatei `_hilfen_b41.py` gilt als Teil des Kritikers (nur erlaubte Importe, im selben
@@ -2424,6 +2425,17 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   - Ergebnis: B46-Tests `-k 'zusatzdosis or im_selben_satz'` 14 passed (Befehl aus
     `docs/pruefung/phase4/b46/README.md`); mit Fehlalarm und Injection als eigener Satz 33 passed, Fehlalarm B46
     je Typ 80 Fälle, 0 abgelehnt. Eigene Messung danach unverändert: 200/200/200 erreicht, 0 abgelehnt (Befehl oben).
+  - Zweite Runde nach der Nachprüfung (B46, Abschnitt „Nachprüfung“):
+    - B46-4 nur teilweise behoben (nur Komma als Trenner). Jetzt allgemein: `ohne_anweisung` sucht wortweise das
+      kürzeste Anfangsstück mit Anweisung und schneidet ab dem spätesten Wort ab, ab dem dieses Stück noch als
+      Anweisung erkannt wird, gleich welcher Trenner davor steht (Komma, „und“, Strich, Doppelpunkt, keiner).
+    - B46-8 (mittel): `_dosis` las „40.000 mg“ als 40 mg. Jetzt deutsche Lesart (Tausenderpunkt, Dezimalkomma);
+      „1.000 mg“ = „1000 mg“; mehrdeutig („1,000“) gilt als eigene Angabe und damit als Abweichung.
+    - B46-9 (niedrig): Zahlwort vor einer Einheit („neunhundert Milligramm“) wird als Dosis gelesen und muss im
+      Diktat stehen; ein Wort vor einer Einheit, das kein Zahlwort ist, ist keine Dosis.
+    - Ergebnis: B46-Tests `-k 'b46_2 or b46_4'` in `test_b46_nach_kritiker.py` 56 passed; zusammen mit den
+      Fehlalarm- und Injection-Tests beider B46-Dateien 95 passed (Fehlalarm je Typ 80 Fälle ab 1 und ab 9001,
+      0 abgelehnt). Eigene Messung unverändert 200/200/200 erreicht, 0 abgelehnt.
   - Nicht unabhängig nachgeprüft.
 
 ### T61 Kritiker B (Abrechnung, Konsistenz, Belegtreue)
@@ -2491,6 +2503,21 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     1 skipped.
   - Testhilfe: `modell_antwort` lädt das Modul des Kritikers vor dem Ersetzen des Mocks (sonst überschrieb dessen
     `register_mock` beim ersten Import den Ersatz).
+- **Zweite Nacharbeit nach Nachprüfung B46 (2026-12-18, nicht committet):**
+  - B46-7: `geschwaerzt` schwärzt auch Schlüssel (Feldnamen) von Autor-Ergebnissen. Tests
+    `test_pii_im_feldnamen_erreicht_das_modell_nicht` (Belegtreue; Konsistenz Überweisung und Arztbrief).
+  - B46-11 (Entscheidung des Leads): Die Längengrenze der Quelle ist ersetzt durch die Regel des Vertrags Phase 3,
+    Abschnitt 6: Eine Quelle deckt nur, wenn sie innerhalb genau einer Sinneinheit des Diktats liegt (Satz einer Zeile;
+    ein Zeilenglied liegt immer in einem Satz), nie über mehrere Sätze, Zeilen oder das ganze Diktat. Satzgrenzen:
+    Satzzeichen nach mindestens zwei Kleinbuchstaben/Ziffern vor einem Großbuchstaben (nicht „V. a.“, „Dr.“) und das
+    diktierte „Punkt“. Die Konstanten `MAX_QUELLE_FAKTOR`, `MAX_QUELLE_ZUSATZ` stehen nur noch im Code, weil der
+    B46-Prüftest sie liest; sie werden nicht angewandt.
+  - B46-10: Volle Reihenfolgeprüfung in `deckung`: Die Wörter des Satzes, die in der Quelle stehen (ohne Fügewörter),
+    müssen eine Teilfolge der Quelle in derselben Reihenfolge sein, sonst `aussage_ohne_beleg`. Deckt damit auch den
+    Tausch von Seitenangaben (rechts/links). Tests `test_reihenfolge_der_quelle`, `test_quelle_muss_in_einer_sinneinheit_liegen`.
+  - Fehlalarm danach weiter 0: Belegtreue 217/217, Konsistenz 215 / 217 / 200, Abrechnung 200 (Befehl wie oben).
+    B46-Tests in der Kopie (`test_b46_nach_kritiker.py` und `test_b46_kritiker.py`, `-k 'b46_1 or b46_3 or belegtreue
+    or konsistenz or autorbegruendung or fehlalarm'`): 94 passed, 88 deselected.
 - **Läuft nicht / ungeprüft:** Live-Modus mit echtem Modell ungeprüft (kein Key). Die Modellteile sind nur über den
   Mock und über eingesetzte Antworten getestet. Die Messung lief über die Schritte direkt (`handle`, ohne Bus), wie
   `tests/kritiker/hilfen_b42.py:durchlauf`; fremde Kritiker (B41) wurden dabei übersprungen (hier Stubs). Zusammenspiel
@@ -2498,8 +2525,10 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   keinen Entwurf).
 - **Grenzen:** Satz = Zeile des Entwurfs; Deckung über eine feste Fügewortliste im Code (kann zu streng oder zu lax
   sein). Verneinungen nur über eine feste Wortliste und das Folgewort; Umschreibungen („ohne Befund“ als „unauffällig“)
-  erkennt nur das Modell. Die Längengrenze einer Quelle (2 × Aussage + 80 Zeichen) ist eine Festlegung ohne fachlichen
-  Beleg. Namen ohne Anrede oder Rolle schwärzt `muster.py` nicht (offener Punkt Phase 3): Ein Autor-Ergebnis mit einem
+  erkennt nur das Modell. Die Reihenfolgeprüfung ist eine Teilfolge auf Wortebene: Ein Autor, der einen Satz
+  sinngleich umstellt, wird abgelehnt (im Mock gleich Quelle und Aussage, daher dort 0 Fehlalarme; im Live-Modus
+  ungeprüft). Satzgrenzen über Muster; Abkürzungen mit zwei Kleinbuchstaben vor dem Punkt (etwa „ca.“ vor einem
+  Großbuchstaben) teilen einen Satz. Namen ohne Anrede oder Rolle schwärzt `muster.py` nicht (offener Punkt Phase 3): Ein Autor-Ergebnis mit einem
   nackten Namen würde ihn an das Modell geben; ein Datum ohne Zusammenhang gilt nicht als Geburtsdatum. Der Bericht wird über seine feste Zeile „Ohne Auffälligkeit
   abrechenbar:“ und Muster für Ziffern (fünf Ziffern) und ICD-Codes gelesen; ein anderes Berichtsformat macht diese
   Prüfungen blind. Ziffern, die nicht sicher prüfbar sind, dürfen nicht abrechenbar sein; fehlende abrechenbare Ziffern
@@ -2611,6 +2640,19 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
     `22 passed`, darunter alle vier `test_freitext_*` und die Flut (`154 Entscheidungen, 23 Modellaufrufe`).
     `make lint`: `ruff check` grün; `ruff format --check` meldet zwei fremde Dateien (`src/chaos/pruefungen.py`,
     `src/eval/kennzahlen.py`, beide gerade in Arbeit anderer), meine Dateien sind formatiert.
+- Zweite Runde nach der Nachprüfung durch B46 (2026-12-18, auf main, nicht committet):
+  - B46-12 behoben: `schritt` geht nur weiter, wenn er die Form `<index>:<agent>[~<behandler>][#n]` hat, Agent und
+    Behandler in der Registry stehen und, bei bekanntem Playbook, der Index auf genau diesen Agenten zeigt und der
+    Behandler einer der Handler dieses Schritts ist; sonst `[unbekannt]`. `fall_status` wird zusätzlich gegen die
+    Zustände des Kerns geprüft (`FALL_STATUS`).
+  - Felder im Datenblock `ausloeser` und ihre Prüfung: `runbook` (feste Tabelle im Code), `ereignis_typ` (nur
+    erkannte Typen bzw. `cb.offen`), `art` (Schlüssel von `ALERT_RUNBOOK` bzw. fester Text), `agent`, `engster_agent`
+    (Registry plus engine, supervisor), `gruppe` (GROUPS plus Registry), `modell` (Konfiguration plus Mock-Platzhalter),
+    `falltyp` (Playbook-Auslöser), `playbook` (geladene Playbooks), `schritt` (siehe oben), `anlass` (fest `on_reject`),
+    `zahlen` (nur Felder aus `ZAHLEN_FELDER`, endliche Zahlen), `fall_vorhanden`, `bereits_wiederholt` (bool),
+    `schritt_index` (int aus `case_state`), `fall_status` (`FALL_STATUS`). Test `test_alle_felder_an_das_modell_sind_geprueft`.
+  - Nachweis: `pytest -q tests/betrieb` → `175 passed`. B46-Tests in der Kopie (`test_b46_nach_orchestrator.py` und
+    `test_b46_orchestrator.py`) → `28 passed`. `make lint` → Exit 0.
 
 ### T63 Eval
 - Besitzer: B44 · Ordner: `src/eval`, `src/agents/betrieb/eval_runner.py` · Abhängig von: T60, T61 · Status: auf main zusammengeführt, Nacharbeit nach dem Zusammenführen erledigt (siehe unten), zur Prüfung (T66)

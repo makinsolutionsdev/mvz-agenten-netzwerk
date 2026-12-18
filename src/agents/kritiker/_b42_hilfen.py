@@ -82,7 +82,8 @@ def geschwaerzt(wert: Any) -> Any:
     if isinstance(wert, str):
         return muster.schwaerze(wert)
     if isinstance(wert, dict):
-        return {k: geschwaerzt(v) for k, v in wert.items()}
+        # auch die Schlüssel: Ein Autor könnte (fehlerhaft) eine Angabe in einen Feldnamen schreiben (B46-7)
+        return {(muster.schwaerze(k) if isinstance(k, str) else k): geschwaerzt(v) for k, v in wert.items()}
     if isinstance(wert, list | tuple):
         return [geschwaerzt(v) for v in wert]
     return wert

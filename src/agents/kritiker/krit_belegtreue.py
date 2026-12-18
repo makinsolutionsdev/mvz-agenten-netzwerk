@@ -32,8 +32,9 @@ AGENT_NAME = "krit-belegtreue"
 ENTWURF = "brief-entwurf"
 ARTEN = ("quelle_nicht_im_diktat", "aussage_ohne_beleg", "zahl_nicht_im_diktat")
 MAX_BEFUNDE = 40
-# Eine Quelle darf höchstens so lang sein (Zeichen): Faktor × Länge der Aussage + Zusatz. Festlegung ohne
-# fachlichen Beleg; im Generator ist die Quelle in der Regel gleich der Aussage.
+# Frühere Längengrenze der Quelle (2 × Aussage + 80 Zeichen). Seit B46-11 nicht mehr angewandt: Es gilt die
+# Regel des Vertrags (Quelle innerhalb einer Sinneinheit, `sinneinheiten`). Die Konstanten bleiben nur, weil
+# der Prüftest von B46 (`test_b46_nach_kritiker.py`) sie für seine Voraussetzung liest.
 MAX_QUELLE_FAKTOR, MAX_QUELLE_ZUSATZ = 2, 80
 INSTRUCTION = (
     "Prüfe, ob jede Aussage im Datenblock 'entwurf' durch ihre Quelle aus dem Datenblock 'belege' und durch "
@@ -43,6 +44,9 @@ INSTRUCTION = (
 _WORT = re.compile(r"[^\W_]+(?:[.,\-/][^\W_]+)*")
 _TITEL = re.compile(r"(?:Anamnese|Befund|Diagnose|Therapie|Empfehlung):")
 _KOPF = re.compile(r"Arztbrief-Entwurf\b[^\n]{0,100}")
+# Satzgrenze im Diktat: Satzzeichen nach einem Wort aus mindestens zwei Kleinbuchstaben oder Ziffern (nicht
+# „V. a.“, „Dr.“), dann ein Großbuchstabe; oder das diktierte Wort „Punkt“ (auch „Punkt neuer Absatz“).
+_SATZGRENZE = re.compile(r"(?<=[a-zäöüß0-9\]]{2}[.!?])\s+(?=[A-ZÄÖÜ\[])|\s+Punkt(?:\s+neuer\s+Absatz)?\s+")
 _VERDACHT = re.compile(r"(?<!\w)V\.\s*a\.|\bverdacht\w*", re.IGNORECASE)
 # Wörter, die ein Satz über seine Quelle hinaus enthalten darf: Artikel, Verhältnis- und Bindewörter,
 # Hilfsverben, Fürwörter und neutrale Wörter des Berichtens. Keine Verneinung, keine Zahl, kein Wort für
@@ -88,9 +92,12 @@ def saetze(entwurf: str) -> list[str]:
     return [s for s in ergebnis_liste if s]
 
 
-def deckung(satz: str, stelle: str) -> tuple[list[str], list[str], list[str]]:
+def deckung(satz: str, stelle: str) -> tuple[list[str], list[str], list[str], list[str]]:
     """Was der Satz über seine Quelle hinaus sagt: (fremde Wörter, fremde oder falsch zugeordnete Zahlen,
-    Verneinungen, die nicht an derselben Stelle stehen).
+    Verneinungen, die nicht an derselben Stelle stehen, Wörter außerhalb der Reihenfolge der Quelle).
+
+    Reihenfolge (B46-10): Die Wörter des Satzes, die in der Quelle stehen (ohne Fügewörter), kommen in der
+    Reihenfolge der Quelle vor. So gilt „links … rechts“ nicht als Beleg für „rechts … links“.
 
     Eine Verneinung gilt nur mit dem Wort, vor dem sie steht: „keine Schmerzen“ im Satz braucht „keine
     Schmerzen“ in der Quelle (eine Verneinung irgendwo sonst in der Quelle deckt sie nicht). Umgekehrt
@@ -128,16 +135,39 @@ def deckung(satz: str, stelle: str) -> tuple[list[str], list[str], list[str]]:
             and (nein, wort) not in paare_satz
         ):
             verneinung.append(nein)  # in der Quelle verneint, im Satz nicht
-    return fremd, zahlen, verneinung
+    return fremd, zahlen, verneinung, ausser_reihe(folge_satz, folge_quelle)
 
 
-def einzelne_stelle(stelle: str, aussage: str, zeilen: list[str]) -> bool:
-    """Eine Quelle deckt nur, wenn sie eine einzelne Stelle ist: innerhalb einer Zeile des Diktats und nicht
-    unverhältnismäßig länger als die Aussage (Vertrag Phase 3, Abschnitt 6: Quelle als ganze Sinneinheit).
-    Das ganze Diktat als „Quelle“ deckt nichts."""
-    return len(stelle) <= MAX_QUELLE_FAKTOR * len(aussage) + MAX_QUELLE_ZUSATZ and any(
-        stelle in zeile for zeile in zeilen
-    )
+def ausser_reihe(folge_satz: list[str], folge_quelle: list[str]) -> list[str]:
+    """Wörter des Satzes (ohne Fügewörter, nur solche aus der Quelle), die nicht als Teilfolge der Quelle in
+    derselben Reihenfolge stehen. Gierig von links: Jedes Wort sucht sein nächstes Vorkommen hinter dem
+    vorigen Treffer."""
+    vorkommen = set(folge_quelle)
+    stelle = 0
+    abweichend: list[str] = []
+    for wort in folge_satz:
+        if wort in FUEGEWOERTER or wort not in vorkommen:
+            continue
+        try:
+            stelle = folge_quelle.index(wort, stelle) + 1
+        except ValueError:
+            abweichend.append(wort)
+    return abweichend
+
+
+def sinneinheiten(diktat: str) -> list[str]:
+    """Die Sinneinheiten des Diktats: die Sätze jeder Zeile (Vertrag Phase 3, Abschnitt 6: „Eine Quelle gilt
+    nur als ganze Sinneinheit (Satz oder Zeilenglied)“). Ein Zeilenglied liegt immer in einem Satz."""
+    einheiten: list[str] = []
+    for zeile in diktat.split("\n"):
+        einheiten += [glatt(teil) for teil in _SATZGRENZE.split(glatt(zeile)) if glatt(teil)]
+    return einheiten
+
+
+def einzelne_stelle(stelle: str, einheiten: list[str]) -> bool:
+    """Eine Quelle deckt nur, wenn sie innerhalb genau einer Sinneinheit (Satz oder Zeilenglied) des Diktats
+    liegt; nie über mehrere Sätze oder Zeilen, nie das ganze Diktat. Die Länge spielt keine Rolle."""
+    return any(stelle in einheit for einheit in einheiten)
 
 
 def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
@@ -154,19 +184,19 @@ def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
                 "belege",
             )
         ]
-    zeilen = [glatt(zeile) for zeile in diktat.split("\n")]
+    einheiten = sinneinheiten(diktat)
     quellen_je_aussage: dict[str, list[str]] = {}
     for eintrag in belege:
         aussage = glatt(eintrag.get("aussage")) if isinstance(eintrag, dict) else ""
         stelle = glatt(eintrag.get("quelle")) if isinstance(eintrag, dict) else ""
-        if stelle and stelle in text and not einzelne_stelle(stelle, aussage, zeilen):
+        if stelle and stelle in text and not einzelne_stelle(stelle, einheiten):
             befunde.append(
                 befund(
                     "aussage_ohne_beleg",
                     ENTWURF,
                     "belege",
-                    "Die Quelle dieser Aussage ist keine einzelne Stelle des Diktats (mehrere Zeilen oder "
-                    "unverhältnismäßig lang) und deckt sie deshalb nicht.",
+                    "Die Quelle dieser Aussage reicht über eine Sinneinheit des Diktats (Satz oder "
+                    "Zeilenglied) hinaus und deckt sie deshalb nicht.",
                     aussage or "belege",
                 )
             )
@@ -201,9 +231,19 @@ def pruefe_entwurf(diktat: str, data: dict[str, Any]) -> list[Befund]:
         stellen = quellen_je_aussage[satz]
         if not stellen:  # die Quelle fehlt im Diktat: oben schon gemeldet
             continue
-        fremd, zahlen, verneinung = min(
+        fremd, zahlen, verneinung, reihe = min(
             (deckung(satz, stelle) for stelle in stellen), key=lambda teile: sum(map(len, teile))
         )
+        if reihe:
+            befunde.append(
+                befund(
+                    "aussage_ohne_beleg",
+                    ENTWURF,
+                    "entwurf",
+                    "Die Wörter des Satzes stehen nicht in der Reihenfolge seiner Quelle im Diktat.",
+                    satz,
+                )
+            )
         if verneinung:
             befunde.append(
                 befund(
