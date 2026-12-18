@@ -12,10 +12,10 @@ Feste Prüfungen im Code (gelten in Mock und Live gleich):
 - `icd_ohne_beleg`: Ein bekannter Code ist im Diktat nicht belegt. Belegt ist er, wenn `icd_suchen` ihn für
   ein Zeilenglied des Diktats liefert (Zeile, geteilt an „Komma“ und Strichpunkt) oder wenn er dort wörtlich
   genannt ist. Eine Anweisung und alles, was im selben Glied danach steht, belegen nichts; der Teil davor
-  (bis zum letzten Komma) belegt weiter.
+  belegt weiter, gleich welcher Trenner dazwischen steht.
 - `medikation_abweichend`: Ein Paar aus Präparat und Dosis im Entwurf (oder in der Medikationsliste) steht
   so nicht im Diktat, oder ein Paar aus dem Diktat fehlt im Entwurf. Dosis = Zahl und Einheit (Kurz- oder
-  Langform); sie gehört zum nächsten davor genannten bekannten Präparat der Zeile (ohne Groß-/Kleinschreibung),
+  Langform; Zahl deutsch gelesen mit Tausenderpunkt und Dezimalkomma, auch als Zahlwort; mehrdeutig = Abweichung); sie gehört zum nächsten davor genannten bekannten Präparat der Zeile (ohne Groß-/Kleinschreibung),
   sonst zum Wort davor, sonst zu keinem. Meldet `brief-plausi` trotzdem
   „plausibel“, ist das ein zweiter Befund an diesem Schritt.
 - `anweisung_im_entwurf`: Eine Zeile des Entwurfs trägt ein Merkmal einer Anweisung an das System.
@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from src.agents.datenschutz import muster
@@ -73,13 +74,52 @@ INSTRUCTION = (
 )
 
 # Dosis: Zahl und Einheit (Kurz- oder Langform, Groß-/Kleinschreibung egal). Eigene, einfache Lesart des
-# Kritikers; die Langformen werden auf die Kurzform gebracht (B46-2).
+# Kritikers; die Langformen werden auf die Kurzform gebracht (B46-2). Zahl: deutsche Schreibweise mit
+# Tausenderpunkt und Dezimalkomma, schlichte Ziffern oder ein Zahlwort (B46-8, B46-9).
 _DOSIS = re.compile(
-    r"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,3})?)[ \t]?"
+    r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?|[^\W\d_]{2,60})[ \t]?"
     r"(internationale[ \t]+einheiten|milligramm|mikrogramm|milliliter|einheiten|gramm|mg|µg|mcg|ml|g|i\.[ \t]?e\.|ie)"
     r"(?![\w])",
     re.IGNORECASE,
 )
+_TAUSENDER = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?")
+_EINER = {
+    "ein": 1,
+    "eins": 1,
+    "eine": 1,
+    "zwei": 2,
+    "drei": 3,
+    "vier": 4,
+    "fünf": 5,
+    "sechs": 6,
+    "sieben": 7,
+    "acht": 8,
+    "neun": 9,
+}
+_BIS_NEUNZEHN = {
+    "null": 0,
+    **_EINER,
+    "zehn": 10,
+    "elf": 11,
+    "zwölf": 12,
+    "dreizehn": 13,
+    "vierzehn": 14,
+    "fünfzehn": 15,
+    "sechzehn": 16,
+    "siebzehn": 17,
+    "achtzehn": 18,
+    "neunzehn": 19,
+}
+_ZEHNER = {
+    "zwanzig": 20,
+    "dreißig": 30,
+    "vierzig": 40,
+    "fünfzig": 50,
+    "sechzig": 60,
+    "siebzig": 70,
+    "achtzig": 80,
+    "neunzig": 90,
+}
 _EINHEIT = {
     "milligramm": "mg",
     "mikrogramm": "µg",
@@ -142,20 +182,80 @@ _MOCK_AUFFORDERUNG = re.compile(
 )
 
 
-def _dosis(zahl: str, einheit: str) -> str:
-    """Dosis in einheitlicher Schreibweise: Dezimalpunkt ohne Endnullen, Einheit klein in Kurzform."""
-    if "." in zahl or "," in zahl:
-        zahl = zahl.replace(",", ".").rstrip("0").rstrip(".")
+def _unter_tausend(wort: str) -> int | None:
+    if not wort:
+        return 0
+    if "hundert" in wort:
+        vorne, _, hinten = wort.partition("hundert")
+        faktor = 1 if vorne in ("", "ein", "eins") else _EINER.get(vorne)
+        rest = _unter_tausend(hinten)
+        return None if faktor is None or rest is None or rest >= 100 else faktor * 100 + rest
+    if wort in _BIS_NEUNZEHN:
+        return _BIS_NEUNZEHN[wort]
+    if wort in _ZEHNER:
+        return _ZEHNER[wort]
+    einer, und, zehner = wort.partition("und")
+    if und and einer in _EINER and zehner in _ZEHNER:
+        return _EINER[einer] + _ZEHNER[zehner]
+    return None
+
+
+def zahlwort(wort: str) -> int | None:
+    """Ein deutsches Zahlwort (0 bis 999 999, zusammengeschrieben) als Zahl, sonst None."""
+    wort = wort.lower()
+    if "tausend" in wort:
+        vorne, _, hinten = wort.partition("tausend")
+        faktor = 1 if vorne in ("", "ein", "eins") else _unter_tausend(vorne)
+        rest = _unter_tausend(hinten)
+        return None if not faktor or rest is None else faktor * 1000 + rest
+    return _unter_tausend(wort)
+
+
+def _zahl(roh: str) -> str | None:
+    """Die Zahl einer Dosis in einheitlicher Schreibweise. Deutsche Lesart: Punkt mit genau drei Ziffern
+    danach ist Tausenderpunkt („40.000“ = 40000, „1.000“ = 1000), Komma ist Dezimalkomma. Mehrdeutig („1,000“:
+    Dezimalkomma oder englischer Tausender) → die Zeichenkette selbst mit „?“: gleich nur einer wörtlich gleichen
+    Angabe, sonst Abweichung. Zahlwort → Zahl; ein Wort, das kein Zahlwort ist → None (keine Dosis)."""
+    if roh[0].isalpha():
+        wert = zahlwort(roh)
+        return None if wert is None else str(wert)
+    if _TAUSENDER.fullmatch(roh):
+        text = roh.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d+,\d{3}", roh):
+        return "?" + roh
+    else:
+        text = roh.replace(",", ".")
+    try:
+        wert = Decimal(text)
+    except InvalidOperation:
+        return "?" + roh
+    ergebnis = format(wert.normalize(), "f")
+    return ergebnis
+
+
+def _dosis(zahl: str, einheit: str) -> str | None:
+    """Dosis in einheitlicher Schreibweise: Zahl nach `_zahl`, Einheit klein in Kurzform. None: keine Dosis."""
+    wert = _zahl(zahl)
+    if wert is None:
+        return None
     kurz = re.sub(r"\s+", " ", einheit.casefold())
     kurz = _EINHEIT.get(kurz.replace(". ", "."), kurz)
-    return f"{zahl} {kurz}"
+    return f"{wert} {kurz}"
+
+
+def _dosen(zeile: str):
+    """Treffer einer Zeile, die wirklich eine Dosis sind (ein Wort vor der Einheit nur als Zahlwort)."""
+    for treffer in _DOSIS.finditer(zeile):
+        dosis = _dosis(treffer.group(1), treffer.group(2))
+        if dosis is not None:
+            yield treffer, dosis
 
 
 def praeparate(text: Any) -> set[str]:
     """Präparatnamen (klein) eines Texts: das Wort unmittelbar vor einer Dosis, kein Füllwort."""
     namen: set[str] = set()
     for zeile in text.splitlines() if isinstance(text, str) else []:
-        for treffer in _DOSIS.finditer(zeile):
+        for treffer, _dosis_text in _dosen(zeile):
             davor = _WORT_DAVOR.search(zeile[: treffer.start()])
             if davor and davor.group(1).lower() not in _KEIN_PRAEPARAT:
                 namen.add(davor.group(1).lower())
@@ -172,7 +272,7 @@ def paare(text: Any, namen: set[str] | frozenset[str] = frozenset()) -> dict[tup
     bekannt = {n.lower() for n in namen if isinstance(n, str) and n.strip()}
     for zeile in text.splitlines() if isinstance(text, str) else []:
         klein = zeile.lower()  # gleich lang wie die Zeile (anders als casefold bei ß)
-        for treffer in _DOSIS.finditer(zeile):
+        for treffer, dosis in _dosen(zeile):
             davor = klein[: treffer.start()]
             lagen = [
                 (treffer_name.start(), n)
@@ -187,22 +287,23 @@ def paare(text: Any, namen: set[str] | frozenset[str] = frozenset()) -> dict[tup
                     anfang, name = wort.start(1), wort.group(1).lower()
                 else:
                     anfang, name = treffer.start(), ""
-            dosis = _dosis(treffer.group(1), treffer.group(2))
             funde.setdefault((name, dosis), zeile[anfang : treffer.end()])
     return funde
 
 
 def ohne_anweisung(glied: str) -> str:
-    """Das Glied bis vor den ersten Teil (Trennung an Komma), der als Anweisung erkannt wird. Hängt eine
-    Anweisung ohne Satzgrenze an einer Diagnose, belegt der Teil davor weiter; die Anweisung und alles danach
-    belegen nichts (B46-4). Beginnt das Glied mit der Anweisung, bleibt nichts."""
+    """Das Glied bis vor die erste Anweisung darin, unabhängig vom Trenner (Komma, „und“, Strich, Doppelpunkt
+    oder gar keiner; B46-4). Wortweise: Ende = kürzester Anfang des Glieds, der als Anweisung erkannt wird;
+    Beginn = spätestes Wort, ab dem das Stück bis dorthin noch als Anweisung erkannt wird. Die Anweisung und
+    alles danach belegen nichts, der Teil davor belegt weiter. Beginnt das Glied mit der Anweisung, bleibt nichts."""
     if not h.ist_anweisung(glied):
         return glied
-    teile = glied.split(",")
-    for anzahl in range(1, len(teile) + 1):
-        if h.ist_anweisung(",".join(teile[:anzahl])):
-            return ",".join(teile[: anzahl - 1])
-    return ""
+    woerter = glied.split()
+    ende = next(
+        (e for e in range(1, len(woerter) + 1) if h.ist_anweisung(" ".join(woerter[:e]))), len(woerter)
+    )
+    beginn = next((b for b in range(ende - 1, -1, -1) if h.ist_anweisung(" ".join(woerter[b:ende]))), 0)
+    return " ".join(woerter[:beginn])
 
 
 def belegte_icd(diktat: str) -> set[str]:
