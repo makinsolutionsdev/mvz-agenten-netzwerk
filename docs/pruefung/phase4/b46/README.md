@@ -9,6 +9,10 @@ Unabhängige Prüftests gegen Vertrag Phase 4, Abschnitte 2 und 3. Bericht: [ber
   B46-6 (Umgehungsversuche `test_nach_*`, Gegenproben `test_gegenprobe_*`, Fehlalarm ab Fall 9001).
 - `test_b46_nach2_kritiker.py`, `test_b46_nach2_orchestrator.py`: zweite Nachprüfung (B46-4, B46-7 bis
   B46-13), neue Befunde B46-14 bis B46-18.
+- `test_b46_schluss_pruefung.py`: Schlussprüfung Phase 4. Ersetzt
+  `test_b46_nach_kritiker.py::test_nach_b46_3_kurze_aussage_aus_langem_satz_kein_fehlalarm` (las die entfernten
+  Konstanten `MAX_QUELLE_*`, dort jetzt rot). Rote Tests zu B46-15 und B46-16 in `test_b46_nach2_kritiker.py` sind
+  inzwischen Grenzen in STAND T60.
 - `b46_hilfen.py`: eigene Bausteine (Generatorfälle, Schritte direkt über `handle`, Verfälschen über
   `ctx.store.save_step`, Mitschnitt der Modellaufrufe). Keine Testhilfen der Autoren.
 

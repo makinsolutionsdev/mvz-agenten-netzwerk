@@ -433,3 +433,60 @@ Diese Vorbehalte müssen als Grenzen in die README:
 - Live-Modus, echtes Redis, Mehrprozess-Netz.
 - Wie häufig B46-10 und B46-14 mit einem echten Modell vorkommen.
 - Wie der Dashboard-Weg `review.decided` sendet (nur die Engine-Seite gelesen und getestet).
+
+## Schlussprüfung (main bei `79dc297`, 2026-12-18)
+
+Geprüft: `2edbcb4` (Rest von B46-4), `f384b41` (B46-14, B46-17, `MAX_QUELLE_*` entfernt), `7a1f5e0` (B46-18) und
+die Grenzen in STAND T60, T61 und E23. Neue Datei `test_b46_schluss_pruefung.py`; bestehende Dateien unverändert.
+
+**Ersetzter Test:** `test_b46_nach_kritiker.py::test_nach_b46_3_kurze_aussage_aus_langem_satz_kein_fehlalarm` las
+die entfernten Konstanten `MAX_QUELLE_*`. In der alten Datei ist er jetzt rot (`AttributeError`, 2 Tests). Ersetzt
+wird er durch `test_schluss_b46_11_kurze_aussage_aus_langem_satz_kein_fehlalarm`, mit derselben Aussage ohne die
+Konstanten (grün).
+
+Lauf (Befehl in `README.md`, Kopie im Container, Mock, fakeredis): `8 failed, 312 passed, 1 skipped in 41.35s`.
+Die 8 roten Tests:
+- 2 sind der ersetzte alte Längentest.
+- 5 gehören zu B46-15 und B46-16, die jetzt Grenzen in STAND T60 sind (die `test_bekannt_schluss_*` dazu sind grün).
+- 1 ist die Rücknahme mit Füllwort (siehe unten, niedrig).
+
+Alle übrigen Tests aus vier Durchgängen sind grün, auch die 0 Fehlalarme auf 2 × 80 frischen Fällen je Typ.
+
+### Urteil je Punkt
+| Punkt | Urteil | Beleg |
+|---|---|---|
+| B46-4 Rest (Anweisung vor dem Inhalt) | behoben | `test_nach2_b46_4_anweisung_vor_dem_inhalt_*` grün: 48 Tests, alle Kritiker, vier Trenner. |
+| B46-14 Satzgrenzen | behoben | Alle 9 Fälle aus `test_nach2_b46_11_*` grün (bzw., ggf., ca., evtl., inkl., 3. und 12. Woche, McBurney Punkt). Der Rest ist als Grenze in T61 genannt. |
+| B46-17 zurückgenommener Befund | behoben, mit Rest | `krit-belegtreue` lehnt ab, mit „nein Korrektur“ und mit „Korrektur“. Gegenprobe grün: Der Stichpunkt nach der Korrektur deckt weiter. „äh nein Korrektur“ (Füllwort davor) wird nicht erkannt. |
+| B46-18 `review.decided` | behoben | Entscheidungen von `gen-termin`, `orchestrator`, `engine`, `Mensch` und `mensch ` werden verworfen (10 Tests grün). Absender `mensch` bleibt eine Selbstangabe; das ist in E23 genannt, `test_bekannt_` grün. |
+| B46-15 andere Einheit | Grenze (T60) | Stimmt mit STAND überein (`test_bekannt_` grün). |
+| B46-16 Dosis ohne Einheit | Grenze (T60) | Stimmt mit STAND überein (`test_bekannt_` grün). |
+| B46-10 Umstellung | Grenze (T61) | Stimmt mit STAND überein (`test_bekannt_` aus der zweiten Nachprüfung grün). |
+
+Neue Befunde mit Schwere mittel oder schwer: keine.
+
+Niedrige Punkte, nur für die README-Grenzen:
+- Eine Rücknahme mit Füllwort davor („äh nein Korrektur“) erkennt `krit-belegtreue` nicht. Die Autorenseite
+  entfernt das Füllwort und erkennt sie. Der Generator erzeugt diese Form nicht. T61 nennt „andere Formen“
+  allgemein, das Füllwort nicht ausdrücklich.
+
+### Enthält STAND die verlangten README-Grenzen?
+Ja, alle fünf aus der zweiten Nachprüfung stehen jetzt in STAND:
+1. Rücknahme: behoben. Der Rest steht in T61 („nur über ‚(nein) Korrektur‘ als eigenes Glied; andere Formen …
+   erkennt der Code nicht“).
+2. Dosis ohne erkannte Einheit: T60 (B46-16). Andere Einheit: T60 (B46-15).
+3. Umstellung und Satzgrenzen: T61 (B46-10, offene Teile von B46-14).
+4. Absender als Selbstangabe: E23, mit `review.decided` und `mensch`.
+5. Live ungeprüft, Mock gegen Mock: T60 und T61 („Läuft nicht / ungeprüft“).
+
+Ein `README.md` mit Abschnitt „Grenzen“ gibt es auf main weiterhin nicht. Die Grenzen stehen bisher nur in
+STAND. CLAUDE.md verlangt sie in der README; das muss vor dem Abschluss der Arbeit nachgeholt werden.
+
+### Zustimmung
+Ja, ich stimme Phase 4 aus Sicht Kritiker und Steuerung zu. Verbleibende Vorbehalte, die in die README-Grenzen
+gehören:
+- B46-15 und B46-16 (Dosis in anderer Einheit oder ohne Einheit).
+- B46-10 und der Rest von B46-14 (Umstellung, Satzgrenzen).
+- Rücknahmen nur in der Form „(nein) Korrektur“, ohne Füllwort.
+- E23 (Absender ist eine Selbstangabe).
+- Alle Zahlen sind Mock gegen Mock, der Live-Modus ist ungeprüft.
