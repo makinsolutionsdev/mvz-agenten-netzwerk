@@ -1,0 +1,2948 @@
+{
+  "bericht": "dauerlauf",
+  "erzeugt": "2026-12-18T09:09:47+00:00",
+  "befehl": "DAUERLAUF_MINUTES=60 DAUERLAUF_INTERVALL_S=60 DAUERLAUF_SETTLE_S=180 make dauerlauf",
+  "aufruf_im_container": "python -m src.dauerlauf",
+  "parameter": {
+    "dauerlauf_minutes": 60.0,
+    "dauerlauf_intervall_s": 60.0,
+    "dauerlauf_settle_s": 180.0,
+    "commit": "4ff77d6"
+  },
+  "einstellungen_des_netzes": {
+    "llm_mode": "mock",
+    "time_factor": 168.0,
+    "cases_per_hour": 30.0,
+    "stale_after_s": 8.0,
+    "backpressure_max_len": 200
+  },
+  "vorbedingung": "11 Modellaufrufe im Fenster, alle im Mock; 40 Agenten laufen",
+  "bestanden": true,
+  "rueckgabewert": 0,
+  "commit": "4ff77d6",
+  "commit_hinweis": "eingecheckter Stand",
+  "beginn": "2026-12-18T08:09:37+00:00",
+  "ende_fenster": "2026-12-18T09:09:37+00:00",
+  "ende": "2026-12-18T09:09:47+00:00",
+  "dauer_fenster_s": 3600.0,
+  "dauer_gesamt_s": 3610.1,
+  "beruhigung": {
+    "hoechstens_s": 180.0,
+    "gebraucht_s": 10.1,
+    "beobachtungen": 2,
+    "abstand_s": 5.0,
+    "vorzeitig_beendet": true,
+    "stillstand_ab_s": 60.0,
+    "ueberfaellig_ab_simulierte_s": 10080.0,
+    "mindestens_neu_regulaer_beendet": 3
+  },
+  "pruefungen": [
+    {
+      "nr": 1,
+      "name": "Alle Agenten laufen",
+      "bestanden": true,
+      "zahlen": {
+        "erwartet": 40,
+        "frisch_und_laufend": 40,
+        "nicht_in_ordnung": 0,
+        "davon_stubs": 0,
+        "grenze_lebenszeichen_s": 8.0
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 2,
+      "name": "Keine Nachricht verloren",
+      "bestanden": true,
+      "zahlen": {
+        "faelle_gesamt": 555,
+        "ohne_zustand": 0,
+        "ohne_zustand_in_schonfrist": 0,
+        "in_laeuft": 51,
+        "mit_ergebnis": 0,
+        "auftrag_im_stream": 5,
+        "auftrag_zurueckgestellt": 46,
+        "zurueckgestellt_ueberfaellig": 0,
+        "in_angelegt_ueber_schonfrist": 0,
+        "im_dead_letter": 0,
+        "ohne_auftrag_beobachtet": 0,
+        "verloren": 0
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 3,
+      "name": "Kein Ergebnis doppelt",
+      "bestanden": true,
+      "zahlen": {
+        "schritt_ergebnisse": 4856,
+        "doppelte_schritt_ergebnisse": 0,
+        "offene_freigaben": 274,
+        "faelle_mit_mehreren_offenen_freigaben": 0,
+        "ueberweisungen_mit_versand": 61,
+        "ueberweisungen_mit_mehrfachem_versand": 0,
+        "nachricht_kennungen_in_mehreren_faellen": 0,
+        "quartale": 1,
+        "in_quartalssummen_gezaehlte_faelle": 183,
+        "quartale_mit_abweichung": 0,
+        "strukturell": {
+          "schritt_ergebnis_je_fall_und_schritt": true,
+          "eine_offene_freigabe_je_fall": true,
+          "ein_versand_je_ueberweisung": false,
+          "quartalssummen": false
+        }
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 4,
+      "name": "Jeder Fall läuft im Playbook weiter",
+      "bestanden": true,
+      "zahlen": {
+        "faelle_vor_ende_der_stoerungen": 3,
+        "davon_bei_ende_offen": 3,
+        "seitdem_bewegt": 2,
+        "wartet_auf_simulierte_zeit": 46,
+        "in_warteschlange_eines_taetigen_agenten": 0,
+        "in_arbeit_zugestellt": 0,
+        "zustellung_haengt": 0,
+        "zurueckgestellt_ueberfaellig": 0,
+        "neue_faelle_nach_den_stoerungen": 552,
+        "davon_offen": 50,
+        "davon_regulaer_beendet": 460,
+        "stehend_beobachtet": 0,
+        "stehend": 0,
+        "davon_neue_faelle": 0,
+        "mindestens_regulaer_beendet": 3,
+        "stillstand_ab_s": 60.0,
+        "warteschlange_hoechstens_s": 300.0,
+        "beobachtet_seit_ende_s": 3610.1,
+        "beobachtung_mindestens_s": 60.0,
+        "neue_faelle_je_typ": {
+          "abrechnung": 184,
+          "arztbrief": 92,
+          "termin": 184,
+          "ueberweisung": 92
+        },
+        "davon_beendet_oder_wartend_je_typ": {
+          "abrechnung": 182,
+          "arztbrief": 80,
+          "termin": 183,
+          "ueberweisung": 60
+        },
+        "typen_ohne_neuen_fall": []
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 5,
+      "name": "Jedes Playbook erreicht sein Ende",
+      "bestanden": true,
+      "zahlen": {
+        "je_playbook": {
+          "termin_standard": "183 von 184 erreicht",
+          "ueberweisung_standard": "60 von 92 erreicht",
+          "arztbrief_standard": "80 von 92 erreicht",
+          "abrechnung_quartal": "182 von 184 erreicht"
+        },
+        "eskaliert": 11,
+        "neue_faelle_ohne_bekanntes_playbook": 0
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 6,
+      "name": "Kein Dead Letter im Lauf",
+      "bestanden": true,
+      "zahlen": {
+        "dead_letter": 0,
+        "je_agent": {}
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    },
+    {
+      "nr": 7,
+      "name": "Nur Mock, kein Eingriff eines Menschen",
+      "bestanden": true,
+      "zahlen": {
+        "modellaufrufe_nach_modus": {
+          "mock": 4523
+        },
+        "simulierte_kosten_usd": 4.440328,
+        "freigaben_im_lauf_entschieden": 0,
+        "modus": "4523 Modellaufrufe im Fenster, alle im Mock"
+      },
+      "befunde": [],
+      "befunde_gesamt": 0
+    }
+  ],
+  "playbooks": {
+    "termin_standard": {
+      "neu": 184,
+      "erreicht": 183,
+      "erwartet": "abgeschlossen",
+      "zustaende": {
+        "abgeschlossen": 183,
+        "laeuft": 1
+      }
+    },
+    "ueberweisung_standard": {
+      "neu": 92,
+      "erreicht": 60,
+      "erwartet": "abgeschlossen oder wartet_nach_versand",
+      "zustaende": {
+        "abgeschlossen": 15,
+        "laeuft": 1,
+        "wartet_auf_rueckfrage": 31,
+        "wartet_nach_versand": 45
+      }
+    },
+    "arztbrief_standard": {
+      "neu": 92,
+      "erreicht": 80,
+      "erwartet": "wartet_auf_freigabe",
+      "zustaende": {
+        "eskaliert": 11,
+        "laeuft": 1,
+        "wartet_auf_freigabe": 80
+      }
+    },
+    "abrechnung_quartal": {
+      "neu": 184,
+      "erreicht": 182,
+      "erwartet": "wartet_auf_freigabe",
+      "zustaende": {
+        "laeuft": 2,
+        "wartet_auf_freigabe": 182
+      }
+    }
+  },
+  "stichproben": [
+    {
+      "t": 0.0,
+      "zeit": "2026-12-18T08:09:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 0,
+        "je_agent": {
+          "abr-alters-geschlecht": 1,
+          "intake-router-standort": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {},
+      "faelle_offen_gesamt": 3,
+      "dead_letter": 0,
+      "eskalationen": 0,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {},
+      "simulierte_kosten_usd": 0
+    },
+    {
+      "t": 60.1,
+      "zeit": "2026-12-18T08:10:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 2,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 3
+        },
+        "arztbrief_standard": {
+          "eskaliert": 1,
+          "wartet_auf_freigabe": 1
+        },
+        "termin_standard": {
+          "abgeschlossen": 3
+        },
+        "ueberweisung_standard": {
+          "laeuft": 1
+        }
+      },
+      "faelle_offen_gesamt": 2,
+      "dead_letter": 0,
+      "eskalationen": 1,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 87
+      },
+      "simulierte_kosten_usd": 0.087027
+    },
+    {
+      "t": 120.1,
+      "zeit": "2026-12-18T08:11:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 3,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 6
+        },
+        "arztbrief_standard": {
+          "eskaliert": 1,
+          "wartet_auf_freigabe": 2
+        },
+        "termin_standard": {
+          "abgeschlossen": 6
+        },
+        "ueberweisung_standard": {
+          "laeuft": 2,
+          "wartet_auf_rueckfrage": 1
+        }
+      },
+      "faelle_offen_gesamt": 3,
+      "dead_letter": 0,
+      "eskalationen": 1,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 158
+      },
+      "simulierte_kosten_usd": 0.152051
+    },
+    {
+      "t": 180.1,
+      "zeit": "2026-12-18T08:12:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "ueb-parser",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 4,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "krit-eingang": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 9
+        },
+        "arztbrief_standard": {
+          "eskaliert": 1,
+          "wartet_auf_freigabe": 4
+        },
+        "termin_standard": {
+          "abgeschlossen": 9,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "laeuft": 4,
+          "wartet_auf_rueckfrage": 1
+        }
+      },
+      "faelle_offen_gesamt": 7,
+      "dead_letter": 0,
+      "eskalationen": 1,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 247
+      },
+      "simulierte_kosten_usd": 0.238125
+    },
+    {
+      "t": 240.0,
+      "zeit": "2026-12-18T08:13:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 5,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 13
+        },
+        "arztbrief_standard": {
+          "eskaliert": 2,
+          "wartet_auf_freigabe": 5
+        },
+        "termin_standard": {
+          "abgeschlossen": 13
+        },
+        "ueberweisung_standard": {
+          "laeuft": 4,
+          "wartet_auf_rueckfrage": 2
+        }
+      },
+      "faelle_offen_gesamt": 5,
+      "dead_letter": 0,
+      "eskalationen": 2,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 330
+      },
+      "simulierte_kosten_usd": 0.317484
+    },
+    {
+      "t": 300.1,
+      "zeit": "2026-12-18T08:14:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 5,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 16
+        },
+        "arztbrief_standard": {
+          "eskaliert": 2,
+          "wartet_auf_freigabe": 6
+        },
+        "termin_standard": {
+          "abgeschlossen": 16
+        },
+        "ueberweisung_standard": {
+          "laeuft": 4,
+          "wartet_auf_rueckfrage": 4
+        }
+      },
+      "faelle_offen_gesamt": 5,
+      "dead_letter": 0,
+      "eskalationen": 2,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 397
+      },
+      "simulierte_kosten_usd": 0.374721
+    },
+    {
+      "t": 360.1,
+      "zeit": "2026-12-18T08:15:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 2,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 6,
+        "je_agent": {
+          "abr-diagnose-pflicht": 1,
+          "intake-router-standort": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 19
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 7
+        },
+        "termin_standard": {
+          "abgeschlossen": 19,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "laeuft": 5,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 8,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 481
+      },
+      "simulierte_kosten_usd": 0.445382
+    },
+    {
+      "t": 420.1,
+      "zeit": "2026-12-18T08:16:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 7,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 23
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 9
+        },
+        "termin_standard": {
+          "abgeschlossen": 23
+        },
+        "ueberweisung_standard": {
+          "laeuft": 6,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 7,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 569
+      },
+      "simulierte_kosten_usd": 0.541708
+    },
+    {
+      "t": 480.1,
+      "zeit": "2026-12-18T08:17:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 9,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 26
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 10
+        },
+        "termin_standard": {
+          "abgeschlossen": 26
+        },
+        "ueberweisung_standard": {
+          "laeuft": 8,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 9,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 644
+      },
+      "simulierte_kosten_usd": 0.616581
+    },
+    {
+      "t": 540.1,
+      "zeit": "2026-12-18T08:18:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "intake-router-fachrichtung",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 10,
+        "je_agent": {
+          "abr-diagnose-pflicht": 1,
+          "intake-router-fachrichtung": 1,
+          "krit-ueberweisung": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 29
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 12
+        },
+        "termin_standard": {
+          "abgeschlossen": 29,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "laeuft": 10,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 13,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 732
+      },
+      "simulierte_kosten_usd": 0.704146
+    },
+    {
+      "t": 600.1,
+      "zeit": "2026-12-18T08:19:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 12,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 33
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 14
+        },
+        "termin_standard": {
+          "abgeschlossen": 33
+        },
+        "ueberweisung_standard": {
+          "laeuft": 11,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 12,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 824
+      },
+      "simulierte_kosten_usd": 0.811777
+    },
+    {
+      "t": 660.1,
+      "zeit": "2026-12-18T08:20:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 14,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 36
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 15
+        },
+        "termin_standard": {
+          "abgeschlossen": 36
+        },
+        "ueberweisung_standard": {
+          "laeuft": 13,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 14,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 899
+      },
+      "simulierte_kosten_usd": 0.888706
+    },
+    {
+      "t": 720.1,
+      "zeit": "2026-12-18T08:21:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 4,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 15,
+        "je_agent": {
+          "abr-doppelabrechnung": 1,
+          "intake-router-standort": 1,
+          "krit-eingang": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 39
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 17
+        },
+        "termin_standard": {
+          "abgeschlossen": 39,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "laeuft": 15,
+          "wartet_auf_rueckfrage": 5
+        }
+      },
+      "faelle_offen_gesamt": 18,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 987
+      },
+      "simulierte_kosten_usd": 0.971982
+    },
+    {
+      "t": 780.1,
+      "zeit": "2026-12-18T08:22:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 16,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 43
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 19
+        },
+        "termin_standard": {
+          "abgeschlossen": 43
+        },
+        "ueberweisung_standard": {
+          "laeuft": 15,
+          "wartet_auf_rueckfrage": 6
+        }
+      },
+      "faelle_offen_gesamt": 16,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1075
+      },
+      "simulierte_kosten_usd": 1.067695
+    },
+    {
+      "t": 840.1,
+      "zeit": "2026-12-18T08:23:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 17,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 46
+        },
+        "arztbrief_standard": {
+          "eskaliert": 3,
+          "wartet_auf_freigabe": 20
+        },
+        "termin_standard": {
+          "abgeschlossen": 46
+        },
+        "ueberweisung_standard": {
+          "laeuft": 16,
+          "wartet_auf_rueckfrage": 7
+        }
+      },
+      "faelle_offen_gesamt": 17,
+      "dead_letter": 0,
+      "eskalationen": 3,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1146
+      },
+      "simulierte_kosten_usd": 1.134514
+    },
+    {
+      "t": 900.1,
+      "zeit": "2026-12-18T08:24:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 17,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 49
+        },
+        "arztbrief_standard": {
+          "eskaliert": 4,
+          "wartet_auf_freigabe": 21
+        },
+        "termin_standard": {
+          "abgeschlossen": 49
+        },
+        "ueberweisung_standard": {
+          "laeuft": 16,
+          "wartet_auf_rueckfrage": 8
+        }
+      },
+      "faelle_offen_gesamt": 17,
+      "dead_letter": 0,
+      "eskalationen": 4,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1216
+      },
+      "simulierte_kosten_usd": 1.194522
+    },
+    {
+      "t": 960.1,
+      "zeit": "2026-12-18T08:25:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 19,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 53
+        },
+        "arztbrief_standard": {
+          "eskaliert": 4,
+          "wartet_auf_freigabe": 23
+        },
+        "termin_standard": {
+          "abgeschlossen": 53
+        },
+        "ueberweisung_standard": {
+          "laeuft": 18,
+          "wartet_auf_rueckfrage": 8
+        }
+      },
+      "faelle_offen_gesamt": 19,
+      "dead_letter": 0,
+      "eskalationen": 4,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1318
+      },
+      "simulierte_kosten_usd": 1.300962
+    },
+    {
+      "t": 1020.0,
+      "zeit": "2026-12-18T08:26:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 21,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 56
+        },
+        "arztbrief_standard": {
+          "eskaliert": 4,
+          "wartet_auf_freigabe": 24
+        },
+        "termin_standard": {
+          "abgeschlossen": 56
+        },
+        "ueberweisung_standard": {
+          "laeuft": 20,
+          "wartet_auf_rueckfrage": 8
+        }
+      },
+      "faelle_offen_gesamt": 21,
+      "dead_letter": 0,
+      "eskalationen": 4,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1393
+      },
+      "simulierte_kosten_usd": 1.377092
+    },
+    {
+      "t": 1080.1,
+      "zeit": "2026-12-18T08:27:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 22,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 59
+        },
+        "arztbrief_standard": {
+          "eskaliert": 4,
+          "wartet_auf_freigabe": 26
+        },
+        "termin_standard": {
+          "abgeschlossen": 59
+        },
+        "ueberweisung_standard": {
+          "laeuft": 21,
+          "wartet_auf_rueckfrage": 8
+        }
+      },
+      "faelle_offen_gesamt": 22,
+      "dead_letter": 0,
+      "eskalationen": 4,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1471
+      },
+      "simulierte_kosten_usd": 1.463955
+    },
+    {
+      "t": 1140.1,
+      "zeit": "2026-12-18T08:28:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 24,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 63
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 27
+        },
+        "termin_standard": {
+          "abgeschlossen": 63
+        },
+        "ueberweisung_standard": {
+          "laeuft": 23,
+          "wartet_auf_rueckfrage": 8
+        }
+      },
+      "faelle_offen_gesamt": 24,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1569
+      },
+      "simulierte_kosten_usd": 1.555294
+    },
+    {
+      "t": 1200.1,
+      "zeit": "2026-12-18T08:29:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 25,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 66
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 28
+        },
+        "termin_standard": {
+          "abgeschlossen": 66
+        },
+        "ueberweisung_standard": {
+          "laeuft": 24,
+          "wartet_auf_rueckfrage": 9
+        }
+      },
+      "faelle_offen_gesamt": 25,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1640
+      },
+      "simulierte_kosten_usd": 1.623439
+    },
+    {
+      "t": 1260.1,
+      "zeit": "2026-12-18T08:30:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 25,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 69
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 30
+        },
+        "termin_standard": {
+          "abgeschlossen": 69
+        },
+        "ueberweisung_standard": {
+          "laeuft": 24,
+          "wartet_auf_rueckfrage": 10
+        }
+      },
+      "faelle_offen_gesamt": 25,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1714
+      },
+      "simulierte_kosten_usd": 1.699764
+    },
+    {
+      "t": 1320.1,
+      "zeit": "2026-12-18T08:31:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 27,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 73
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 32
+        },
+        "termin_standard": {
+          "abgeschlossen": 73
+        },
+        "ueberweisung_standard": {
+          "laeuft": 26,
+          "wartet_auf_rueckfrage": 10
+        }
+      },
+      "faelle_offen_gesamt": 27,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1816
+      },
+      "simulierte_kosten_usd": 1.807947
+    },
+    {
+      "t": 1380.1,
+      "zeit": "2026-12-18T08:32:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 27,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 76
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 33
+        },
+        "termin_standard": {
+          "abgeschlossen": 76
+        },
+        "ueberweisung_standard": {
+          "laeuft": 26,
+          "wartet_auf_rueckfrage": 12
+        }
+      },
+      "faelle_offen_gesamt": 27,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1883
+      },
+      "simulierte_kosten_usd": 1.865851
+    },
+    {
+      "t": 1440.1,
+      "zeit": "2026-12-18T08:33:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 2,
+        "groesster_agent": "abr-ebm-pruefer",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 27,
+        "je_agent": {
+          "abr-ebm-pruefer": 1,
+          "krit-eingang": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 79
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 35
+        },
+        "termin_standard": {
+          "abgeschlossen": 79,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 1,
+          "laeuft": 26,
+          "wartet_auf_rueckfrage": 13
+        }
+      },
+      "faelle_offen_gesamt": 29,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 1972
+      },
+      "simulierte_kosten_usd": 1.95037
+    },
+    {
+      "t": 1500.0,
+      "zeit": "2026-12-18T08:34:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 27,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 83
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 37
+        },
+        "termin_standard": {
+          "abgeschlossen": 83
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 2,
+          "laeuft": 26,
+          "wartet_auf_rueckfrage": 13
+        }
+      },
+      "faelle_offen_gesamt": 27,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2061
+      },
+      "simulierte_kosten_usd": 2.048899
+    },
+    {
+      "t": 1560.1,
+      "zeit": "2026-12-18T08:35:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 29,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 86
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 38
+        },
+        "termin_standard": {
+          "abgeschlossen": 86
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 2,
+          "laeuft": 28,
+          "wartet_auf_rueckfrage": 13
+        }
+      },
+      "faelle_offen_gesamt": 29,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2136
+      },
+      "simulierte_kosten_usd": 2.124733
+    },
+    {
+      "t": 1620.0,
+      "zeit": "2026-12-18T08:36:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 29,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "intake-router-standort": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 89
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 40
+        },
+        "termin_standard": {
+          "abgeschlossen": 89,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 2,
+          "laeuft": 29,
+          "wartet_auf_rueckfrage": 14
+        }
+      },
+      "faelle_offen_gesamt": 32,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2221
+      },
+      "simulierte_kosten_usd": 2.200973
+    },
+    {
+      "t": 1680.1,
+      "zeit": "2026-12-18T08:37:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 31,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 93
+        },
+        "arztbrief_standard": {
+          "eskaliert": 5,
+          "wartet_auf_freigabe": 42
+        },
+        "termin_standard": {
+          "abgeschlossen": 93
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 2,
+          "laeuft": 30,
+          "wartet_auf_rueckfrage": 14
+        }
+      },
+      "faelle_offen_gesamt": 31,
+      "dead_letter": 0,
+      "eskalationen": 5,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2312
+      },
+      "simulierte_kosten_usd": 2.304188
+    },
+    {
+      "t": 1740.1,
+      "zeit": "2026-12-18T08:38:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 31,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 96
+        },
+        "arztbrief_standard": {
+          "eskaliert": 6,
+          "wartet_auf_freigabe": 42
+        },
+        "termin_standard": {
+          "abgeschlossen": 96
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 30,
+          "wartet_auf_rueckfrage": 15
+        }
+      },
+      "faelle_offen_gesamt": 31,
+      "dead_letter": 0,
+      "eskalationen": 6,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2380
+      },
+      "simulierte_kosten_usd": 2.355837
+    },
+    {
+      "t": 1800.1,
+      "zeit": "2026-12-18T08:39:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "ueb-parser",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 32,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "krit-eingang": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 99
+        },
+        "arztbrief_standard": {
+          "eskaliert": 6,
+          "wartet_auf_freigabe": 44
+        },
+        "termin_standard": {
+          "abgeschlossen": 99,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 32,
+          "wartet_auf_rueckfrage": 15
+        }
+      },
+      "faelle_offen_gesamt": 35,
+      "dead_letter": 0,
+      "eskalationen": 6,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2469
+      },
+      "simulierte_kosten_usd": 2.440903
+    },
+    {
+      "t": 1860.1,
+      "zeit": "2026-12-18T08:40:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 34,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 103
+        },
+        "arztbrief_standard": {
+          "eskaliert": 6,
+          "wartet_auf_freigabe": 46
+        },
+        "termin_standard": {
+          "abgeschlossen": 103
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 33,
+          "wartet_auf_rueckfrage": 15
+        }
+      },
+      "faelle_offen_gesamt": 34,
+      "dead_letter": 0,
+      "eskalationen": 6,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2560
+      },
+      "simulierte_kosten_usd": 2.546171
+    },
+    {
+      "t": 1920.1,
+      "zeit": "2026-12-18T08:41:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 35,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 106
+        },
+        "arztbrief_standard": {
+          "eskaliert": 7,
+          "wartet_auf_freigabe": 46
+        },
+        "termin_standard": {
+          "abgeschlossen": 106
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 34,
+          "wartet_auf_rueckfrage": 16
+        }
+      },
+      "faelle_offen_gesamt": 35,
+      "dead_letter": 0,
+      "eskalationen": 7,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2627
+      },
+      "simulierte_kosten_usd": 2.59847
+    },
+    {
+      "t": 1980.1,
+      "zeit": "2026-12-18T08:42:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "ueb-facharzt-matcher",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 35,
+        "je_agent": {
+          "abr-ebm-pruefer": 1,
+          "krit-eingang": 1,
+          "ueb-facharzt-matcher": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 109
+        },
+        "arztbrief_standard": {
+          "eskaliert": 7,
+          "wartet_auf_freigabe": 48
+        },
+        "termin_standard": {
+          "abgeschlossen": 109,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 35,
+          "wartet_auf_rueckfrage": 17
+        }
+      },
+      "faelle_offen_gesamt": 38,
+      "dead_letter": 0,
+      "eskalationen": 7,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2711
+      },
+      "simulierte_kosten_usd": 2.674798
+    },
+    {
+      "t": 2040.1,
+      "zeit": "2026-12-18T08:43:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 36,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 113
+        },
+        "arztbrief_standard": {
+          "eskaliert": 8,
+          "wartet_auf_freigabe": 49
+        },
+        "termin_standard": {
+          "abgeschlossen": 113
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 35,
+          "wartet_auf_rueckfrage": 18
+        }
+      },
+      "faelle_offen_gesamt": 36,
+      "dead_letter": 0,
+      "eskalationen": 8,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2795
+      },
+      "simulierte_kosten_usd": 2.754868
+    },
+    {
+      "t": 2100.1,
+      "zeit": "2026-12-18T08:44:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 37,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 116
+        },
+        "arztbrief_standard": {
+          "eskaliert": 8,
+          "wartet_auf_freigabe": 50
+        },
+        "termin_standard": {
+          "abgeschlossen": 116
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 36,
+          "wartet_auf_rueckfrage": 19
+        }
+      },
+      "faelle_offen_gesamt": 37,
+      "dead_letter": 0,
+      "eskalationen": 8,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2866
+      },
+      "simulierte_kosten_usd": 2.823156
+    },
+    {
+      "t": 2160.0,
+      "zeit": "2026-12-18T08:45:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 2,
+        "groesster_agent": "intake-router-fachrichtung",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 38,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "intake-router-fachrichtung": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 119
+        },
+        "arztbrief_standard": {
+          "eskaliert": 9,
+          "wartet_auf_freigabe": 51
+        },
+        "termin_standard": {
+          "abgeschlossen": 119,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 37,
+          "wartet_auf_rueckfrage": 20
+        }
+      },
+      "faelle_offen_gesamt": 40,
+      "dead_letter": 0,
+      "eskalationen": 9,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 2951
+      },
+      "simulierte_kosten_usd": 2.894969
+    },
+    {
+      "t": 2220.1,
+      "zeit": "2026-12-18T08:46:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 39,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 123
+        },
+        "arztbrief_standard": {
+          "eskaliert": 9,
+          "wartet_auf_freigabe": 53
+        },
+        "termin_standard": {
+          "abgeschlossen": 123
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 3,
+          "laeuft": 38,
+          "wartet_auf_rueckfrage": 20
+        }
+      },
+      "faelle_offen_gesamt": 39,
+      "dead_letter": 0,
+      "eskalationen": 9,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3038
+      },
+      "simulierte_kosten_usd": 2.989574
+    },
+    {
+      "t": 2280.1,
+      "zeit": "2026-12-18T08:47:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 38,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 126
+        },
+        "arztbrief_standard": {
+          "eskaliert": 9,
+          "wartet_auf_freigabe": 54
+        },
+        "termin_standard": {
+          "abgeschlossen": 126
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 4,
+          "laeuft": 37,
+          "wartet_auf_rueckfrage": 22
+        }
+      },
+      "faelle_offen_gesamt": 38,
+      "dead_letter": 0,
+      "eskalationen": 9,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3106
+      },
+      "simulierte_kosten_usd": 3.047258
+    },
+    {
+      "t": 2340.0,
+      "zeit": "2026-12-18T08:48:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 38,
+        "je_agent": {
+          "abr-ebm-pruefer": 1,
+          "intake-router-standort": 1,
+          "krit-ueberweisung": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 129
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 55
+        },
+        "termin_standard": {
+          "abgeschlossen": 129,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 5,
+          "laeuft": 38,
+          "wartet_auf_rueckfrage": 22
+        }
+      },
+      "faelle_offen_gesamt": 41,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3191
+      },
+      "simulierte_kosten_usd": 3.118036
+    },
+    {
+      "t": 2400.0,
+      "zeit": "2026-12-18T08:49:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 39,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 133
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 57
+        },
+        "termin_standard": {
+          "abgeschlossen": 133
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 6,
+          "laeuft": 38,
+          "wartet_auf_rueckfrage": 22
+        }
+      },
+      "faelle_offen_gesamt": 39,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3284
+      },
+      "simulierte_kosten_usd": 3.222724
+    },
+    {
+      "t": 2460.1,
+      "zeit": "2026-12-18T08:50:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 40,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 136
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 58
+        },
+        "termin_standard": {
+          "abgeschlossen": 136
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 6,
+          "laeuft": 39,
+          "wartet_auf_rueckfrage": 23
+        }
+      },
+      "faelle_offen_gesamt": 40,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3355
+      },
+      "simulierte_kosten_usd": 3.288716
+    },
+    {
+      "t": 2520.1,
+      "zeit": "2026-12-18T08:51:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 40,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "intake-router-standort": 1,
+          "ueb-vollstaendigkeit": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 139
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 60
+        },
+        "termin_standard": {
+          "abgeschlossen": 139,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 6,
+          "laeuft": 40,
+          "wartet_auf_rueckfrage": 24
+        }
+      },
+      "faelle_offen_gesamt": 43,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3440
+      },
+      "simulierte_kosten_usd": 3.365797
+    },
+    {
+      "t": 2580.0,
+      "zeit": "2026-12-18T08:52:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 39,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 143
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 62
+        },
+        "termin_standard": {
+          "abgeschlossen": 143
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 8,
+          "laeuft": 38,
+          "wartet_auf_rueckfrage": 25
+        }
+      },
+      "faelle_offen_gesamt": 39,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3529
+      },
+      "simulierte_kosten_usd": 3.464467
+    },
+    {
+      "t": 2640.1,
+      "zeit": "2026-12-18T08:53:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 40,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 146
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 63
+        },
+        "termin_standard": {
+          "abgeschlossen": 146
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 8,
+          "laeuft": 39,
+          "wartet_auf_rueckfrage": 26
+        }
+      },
+      "faelle_offen_gesamt": 40,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3600
+      },
+      "simulierte_kosten_usd": 3.532736
+    },
+    {
+      "t": 2700.1,
+      "zeit": "2026-12-18T08:54:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 41,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 149
+        },
+        "arztbrief_standard": {
+          "eskaliert": 10,
+          "wartet_auf_freigabe": 65
+        },
+        "termin_standard": {
+          "abgeschlossen": 149
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 8,
+          "laeuft": 40,
+          "wartet_auf_rueckfrage": 26
+        }
+      },
+      "faelle_offen_gesamt": 41,
+      "dead_letter": 0,
+      "eskalationen": 10,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3678
+      },
+      "simulierte_kosten_usd": 3.613362
+    },
+    {
+      "t": 2760.0,
+      "zeit": "2026-12-18T08:55:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 43,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 153
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 66
+        },
+        "termin_standard": {
+          "abgeschlossen": 153
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 8,
+          "laeuft": 42,
+          "wartet_auf_rueckfrage": 26
+        }
+      },
+      "faelle_offen_gesamt": 43,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3776
+      },
+      "simulierte_kosten_usd": 3.704887
+    },
+    {
+      "t": 2820.0,
+      "zeit": "2026-12-18T08:56:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 44,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 156
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 67
+        },
+        "termin_standard": {
+          "abgeschlossen": 156
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 8,
+          "laeuft": 43,
+          "wartet_auf_rueckfrage": 27
+        }
+      },
+      "faelle_offen_gesamt": 44,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3847
+      },
+      "simulierte_kosten_usd": 3.770336
+    },
+    {
+      "t": 2880.1,
+      "zeit": "2026-12-18T08:57:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 3,
+        "groesster_agent": "ueb-facharzt-matcher",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 44,
+        "je_agent": {
+          "abr-diagnose-pflicht": 1,
+          "krit-eingang": 1,
+          "ueb-facharzt-matcher": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 159
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 69
+        },
+        "termin_standard": {
+          "abgeschlossen": 159,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 9,
+          "laeuft": 44,
+          "wartet_auf_rueckfrage": 27
+        }
+      },
+      "faelle_offen_gesamt": 47,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 3937
+      },
+      "simulierte_kosten_usd": 3.855507
+    },
+    {
+      "t": 2940.1,
+      "zeit": "2026-12-18T08:58:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 45,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 163
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 71
+        },
+        "termin_standard": {
+          "abgeschlossen": 163
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 9,
+          "laeuft": 44,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 45,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4024
+      },
+      "simulierte_kosten_usd": 3.950741
+    },
+    {
+      "t": 3000.1,
+      "zeit": "2026-12-18T08:59:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 46,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 165
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 9,
+          "laeuft": 45,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 46,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": "2026-12-18T09:04:11+00:00",
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4075
+      },
+      "simulierte_kosten_usd": 4.005566
+    },
+    {
+      "t": 3060.0,
+      "zeit": "2026-12-18T09:00:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 45,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 165
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 10,
+          "laeuft": 44,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 45,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": "2026-12-18T09:04:11+00:00",
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4076
+      },
+      "simulierte_kosten_usd": 4.005726
+    },
+    {
+      "t": 3120.0,
+      "zeit": "2026-12-18T09:01:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 44,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 165
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 11,
+          "laeuft": 43,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 44,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": "2026-12-18T09:04:11+00:00",
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4077
+      },
+      "simulierte_kosten_usd": 4.005885
+    },
+    {
+      "t": 3180.0,
+      "zeit": "2026-12-18T09:02:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 44,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 165
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 11,
+          "laeuft": 43,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 44,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": "2026-12-18T09:04:11+00:00",
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4077
+      },
+      "simulierte_kosten_usd": 4.005885
+    },
+    {
+      "t": 3240.0,
+      "zeit": "2026-12-18T09:03:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 0,
+        "groesster_agent": "",
+        "groesster_rueckstau": 0,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 42,
+        "je_agent": {}
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 165
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 13,
+          "laeuft": 41,
+          "wartet_auf_rueckfrage": 28
+        }
+      },
+      "faelle_offen_gesamt": 42,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": "2026-12-18T09:04:11+00:00",
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4079
+      },
+      "simulierte_kosten_usd": 4.006205
+    },
+    {
+      "t": 3300.1,
+      "zeit": "2026-12-18T09:04:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 4,
+        "groesster_agent": "intake-klassifizierer",
+        "groesster_rueckstau": 3,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 42,
+        "je_agent": {
+          "intake-klassifizierer": 3,
+          "krit-abrechnung": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 2,
+          "wartet_auf_freigabe": 165
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 72
+        },
+        "termin_standard": {
+          "abgeschlossen": 166,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 13,
+          "laeuft": 41,
+          "wartet_auf_rueckfrage": 29
+        }
+      },
+      "faelle_offen_gesamt": 46,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4100
+      },
+      "simulierte_kosten_usd": 4.014749
+    },
+    {
+      "t": 3360.1,
+      "zeit": "2026-12-18T09:05:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 4,
+        "groesster_agent": "intake-router-standort",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 43,
+        "je_agent": {
+          "abr-ebm-pruefer": 1,
+          "ds-policy-pruefer": 1,
+          "intake-router-standort": 1,
+          "ueb-facharzt-matcher": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 169
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 73
+        },
+        "termin_standard": {
+          "abgeschlossen": 169,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 13,
+          "laeuft": 43,
+          "wartet_auf_rueckfrage": 29
+        }
+      },
+      "faelle_offen_gesamt": 47,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4185
+      },
+      "simulierte_kosten_usd": 4.108685
+    },
+    {
+      "t": 3420.0,
+      "zeit": "2026-12-18T09:06:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 2,
+        "groesster_agent": "brief-entwurf",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 45,
+        "je_agent": {
+          "abr-doppelabrechnung": 1,
+          "brief-entwurf": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 1,
+          "wartet_auf_freigabe": 172
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 75
+        },
+        "termin_standard": {
+          "abgeschlossen": 173
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 13,
+          "laeuft": 44,
+          "wartet_auf_rueckfrage": 29
+        }
+      },
+      "faelle_offen_gesamt": 47,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4266
+      },
+      "simulierte_kosten_usd": 4.190359
+    },
+    {
+      "t": 3480.1,
+      "zeit": "2026-12-18T09:07:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 5,
+        "groesster_agent": "intake-klassifizierer",
+        "groesster_rueckstau": 3,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 45,
+        "je_agent": {
+          "abr-ausschluesse": 1,
+          "intake-klassifizierer": 3,
+          "krit-konsistenz": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 2,
+          "wartet_auf_freigabe": 175
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 77
+        },
+        "termin_standard": {
+          "abgeschlossen": 176,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 13,
+          "laeuft": 45,
+          "wartet_auf_rueckfrage": 30
+        }
+      },
+      "faelle_offen_gesamt": 50,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4345
+      },
+      "simulierte_kosten_usd": 4.269969
+    },
+    {
+      "t": 3540.1,
+      "zeit": "2026-12-18T09:08:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 5,
+        "groesster_agent": "intake-klassifizierer",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 46,
+        "je_agent": {
+          "abr-korrektur-vorschlag": 1,
+          "intake-klassifizierer": 1,
+          "intake-router-standort": 1,
+          "krit-konsistenz": 1,
+          "ueb-parser": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 2,
+          "wartet_auf_freigabe": 178
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 78
+        },
+        "termin_standard": {
+          "abgeschlossen": 179,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 14,
+          "laeuft": 46,
+          "wartet_auf_rueckfrage": 30
+        }
+      },
+      "faelle_offen_gesamt": 51,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4429
+      },
+      "simulierte_kosten_usd": 4.353993
+    },
+    {
+      "t": 3600.0,
+      "zeit": "2026-12-18T09:09:37+00:00",
+      "agenten_frisch": 40,
+      "agenten_erwartet": 40,
+      "agenten_befunde": [],
+      "queues": {
+        "summe_agenten": 4,
+        "groesster_agent": "intake-router-fachrichtung",
+        "groesster_rueckstau": 1,
+        "ereignisse_engine": 0,
+        "zurueckgestellt": 46,
+        "je_agent": {
+          "abr-doppelabrechnung": 1,
+          "brief-icd-vorschlag": 1,
+          "intake-router-fachrichtung": 1,
+          "krit-abrechnung": 1
+        }
+      },
+      "faelle_neu_je_playbook": {
+        "abrechnung_quartal": {
+          "laeuft": 2,
+          "wartet_auf_freigabe": 181
+        },
+        "arztbrief_standard": {
+          "eskaliert": 11,
+          "laeuft": 1,
+          "wartet_auf_freigabe": 80
+        },
+        "termin_standard": {
+          "abgeschlossen": 182,
+          "laeuft": 1
+        },
+        "ueberweisung_standard": {
+          "abgeschlossen": 15,
+          "laeuft": 45,
+          "wartet_auf_rueckfrage": 31
+        }
+      },
+      "faelle_offen_gesamt": 50,
+      "dead_letter": 0,
+      "eskalationen": 11,
+      "neustarts_watchdog": 0,
+      "einspeisepause_bis": null,
+      "rueckstau": false,
+      "modellaufrufe": {
+        "mock": 4508
+      },
+      "simulierte_kosten_usd": 4.427488
+    }
+  ],
+  "stichproben_zusammenfassung": {
+    "stichproben": 61,
+    "agenten_frisch_min": 40,
+    "agenten_erwartet": 40,
+    "stichproben_mit_fehlenden_agenten": 0,
+    "rueckstau_summe_max": 5,
+    "rueckstau_einzelagent_max": 3,
+    "ereignisse_engine_max": 0,
+    "stichproben_mit_rueckstau_ueber_grenze": 0,
+    "stichproben_mit_einspeisepause": 5,
+    "faelle_offen_max": 51,
+    "dead_letter_am_ende": 0,
+    "neustarts_watchdog_am_ende": 0,
+    "eskalationen_am_ende": 11,
+    "simulierte_kosten_usd_am_ende": 4.427488
+  },
+  "einspeisepausen": [
+    {
+      "gesehen": "2026-12-18T08:59:37+00:00",
+      "bis": "2026-12-18T09:04:11+00:00"
+    }
+  ],
+  "betrieb": {
+    "dead_letter": 0,
+    "eskalationen": 11,
+    "neustarts_vom_watchdog_angeordnet": 0,
+    "neustarts_ereignis_agent_restarted": 0,
+    "davon_selbstheilung_des_watchdogs_durch_den_supervisor": 0,
+    "modellaufrufe_nach_status": {
+      "ok": 4523
+    },
+    "entscheidungen_des_orchestrators": {
+      "einspeisung_pausieren": 1
+    },
+    "ereignisse": {
+      "case.completed": 199,
+      "case.created": 555,
+      "case.escalated": 11,
+      "case.review_pending": 263,
+      "case.rueckfrage": 31,
+      "ops.alert": 2,
+      "ops.alert:budget-drossel": 1,
+      "ops.alert:orchestrator-hinweis": 1,
+      "orchestrator.decision": 1,
+      "orchestrator.entscheidung": 1,
+      "step.completed": 4856,
+      "step.dispatched": 4907
+    },
+    "ereignisse_quelle": "Tabelle audit (ts_real ab Beginn des Laufs)",
+    "audit_bei_zaehlung_eingeholt": true,
+    "luecken_im_audit": 0
+  },
+  "faelle": {
+    "vor_dem_lauf_vorhanden": 3,
+    "im_lauf_angelegt": 552,
+    "davon_im_fenster": 549,
+    "gemessene_einspeisung_je_stunde_im_fenster": 549,
+    "im_lauf_angelegt_nach_typ": {
+      "abrechnung": 184,
+      "arztbrief": 92,
+      "termin": 184,
+      "ueberweisung": 92
+    },
+    "im_lauf_angelegt_nach_status_am_ende": {
+      "abgeschlossen": 198,
+      "eskaliert": 11,
+      "laeuft": 50,
+      "wartet_auf_freigabe": 262,
+      "wartet_auf_rueckfrage": 31
+    }
+  },
+  "nicht_gezeigt": [
+    "Mock gegen Mock: Alle Agenten antworten im Mock-Modus deterministisch, kein Modell und keine API sind beteiligt. Über Qualität, Laufzeit oder Kosten im Live-Modus sagt der Lauf nichts. Die Kosten im Bericht sind vom Mock simuliert (Preise der Modelle `mock-*` in `config/preise.yaml`), nicht bezahlt.",
+    "Simulierte Zeit: Fachliche Fristen laufen nach TIME_FACTOR (Wert unter „Parameter“). Eine Stunde echter Zeit ist bei TIME_FACTOR 168 eine simulierte Woche; eine Überweisung schließt nach bis zu 14 simulierten Tagen ab und zählt deshalb schon als erreicht, wenn sie nach dem (Mock-)Versand auf den Befund wartet.",
+    "Arztbrief und Abrechnung enden in `wartet_auf_freigabe`. Freigeben kann nur ein Mensch; das wäre ein Eingriff und kommt im Lauf nicht vor. Was nach einer Freigabe geschieht, zeigt dieser Lauf nicht.",
+    "Die Last ist die eingestellte Fallrate (CASES_PER_HOUR); die gemessene Einspeisung steht unter „Fälle“. Höhere Last, längere Läufe oder ein Netz mit Altdaten aus vielen Stunden sind damit nicht belegt.",
+    "Kein Eingriff heißt: Dieser Lauf schreibt nichts. Ob jemand anderes während des Laufs eingegriffen hat, sieht er nur teilweise: Freigaben durch Menschen und Modellaufrufe außerhalb des Mock (Prüfung 7). Befehle über die Steuerlisten `control:` und Eingriffe direkt in Redis oder die Datenbank sieht er nicht.",
+    "Neustarts durch den Watchdog gehören zum Netz und sind kein Eingriff; sie werden gezählt, nicht bewertet. Ein Neustart eines Containers durch Docker ist nur sichtbar, wenn danach Agenten fehlen (Stichproben).",
+    "Stichproben sind Momentaufnahmen im Abstand DAUERLAUF_INTERVALL_S. Was zwischen zwei Stichproben geschieht (kurzer Ausfall, kurzer Rückstau), sieht der Lauf nur, wenn es Spuren hinterlässt (Neustart-Zähler, Dead Letter, Ereignisse im Audit).",
+    "Prüfung 2 und 4 beobachten ein laufendes Netz. Verloren oder stehend ist nur, was in zwei aufeinanderfolgenden Beobachtungen der Endprüfung so gesehen wurde; ein Verlust in den letzten Sekunden kann unentdeckt bleiben.",
+    "Engine, Redis und Dashboard werden nur über ihre Wirkung beobachtet (Fälle bewegen sich, Lebenszeichen). Ob das Dashboard 40 aktive Agenten zeigt, prüft dieser Lauf nicht (Definition of Done 1).",
+    "Festlegungen ohne Messgrundlage, übernommen aus dem Chaos-Test: Stillstand ab 60 s ohne Zustandswechsel (kürzere Beruhigung: ein Drittel davon), überfällig 60 s echter Zeit nach der Fälligkeit, mindestens 3 im Lauf angelegte Fälle regulär beendet."
+  ]
+}

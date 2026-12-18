@@ -2993,7 +2993,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
   `<repo-url>` ersetzen.
 
 ### T71 1-h-Mock-Lauf, Session-Export, Schlussprüfung
-- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: offen
+- Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: Lauf bestanden, Auflagen B37 bearbeitet (siehe „Abnahme Phase 5“)
 - Akzeptanz: Definition of Done 1–5 einzeln belegt; frischer Klon startet in 3 Befehlen.
 - B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
   README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
@@ -3023,7 +3023,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
   - Weiter ungeprüft: jeder echte API-Aufruf (A03, A06, A09).
 
 ### T72 Dauerlauf-Messung
-- Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: in Prüfung
+- Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: fertig, B37 Zustimmung mit Auflagen (B37-2 bis -4 als Grenze)
   (Code 9741f0f)
 - Ziel: `python -m src.dauerlauf` beobachtet das laufende Mock-Netz `DAUERLAUF_MINUTES` lang (Standard 60) **ohne
   Eingriff**, sammelt Stichproben (Agenten, Queues, Fälle je Playbook und Zustand, Dead Letter, Neustarts) und prüft am
@@ -3102,6 +3102,26 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
     ```
     dazu `dauerlauf` in `.PHONY`. Der Bericht nennt als Befehl `… make dauerlauf`.
   - Neutraler Text in `mock_urteil` („läuft nur im Mock“ statt „der Chaos-Test …“), Besitzer `src/chaos`.
+
+### Abnahme Phase 5 (Lead, 2026-12-18)
+- 1-h-Lauf (DoD 2): `COMPOSE_PROJECT_NAME=lauf1h DASHBOARD_PORT=8082 DAUERLAUF_CASES_PER_HOUR=600 make dauerlauf` auf `4ff77d6`
+  ohne „-dirty“, frisches Volume, 08:09–09:09 UTC → **bestanden**, 7/7 Prüfungen, 61 Stichproben je 40/40 Agenten, 549 Fälle,
+  0 Dead Letter, 0 Watchdog-Neustarts, 4523 Mock-Aufrufe. Bericht `docs/dauerlauf-report.*`, Zahlen in README Abschnitt 10.
+- Auswertung des Leads zu B37-2/-3 aus den Stichproben: in 56 von 60 Minuten neue Fälle; die vier Minuten ohne neuen Fall
+  (08:59–09:04 UTC) decken sich mit der Einspeisepause des Orchestrators nach `budget-drossel` (simulierte Mock-Kosten über 80 %
+  von 5 USD). B37-2 bis B37-4 bleiben Grenze der Messung (README Abschnitt 6 und 10), kein Umbau vor der Abgabe.
+- L5-3: Der Bericht zeigt unter „Netz“ `CASES_PER_HOUR=30` (Einstellung des beobachtenden Containers; das Netz lief mit 600)
+  und als Befehl nur `make dauerlauf` ohne Projekt und Fallrate. In README Abschnitt 10 richtiggestellt.
+- Handtest Dashboard (Port 8082, nach dem Lauf): 40/40 aktiv, 0 Stubs, 8/8 Prozesse, 0 Dead Letter, 277 offene Freigaben,
+  Budget 90,4 % „Drossel“, Meldungen `budget-drossel` und `orchestrator-hinweis`. L5-4: Kachel „Modus MOCK – keine
+  Modellaufrufe“ steht neben 4,52 $ Tagesbudget; dass Mock-Kosten simuliert sind, sagt die Oberfläche nicht (Grenze).
+- Auflagen B37: B37-9 behoben (`affb6a1`), B37-7 und B37-8 behoben (`0cd97a2`), B37-5 und B37-6 als Grenze, B37-1 durch
+  Umschreiben der Autorenangaben vor der Veröffentlichung (Anweisung des Auftraggebers 2026-12-18: „Ja mach mal“).
+- Live ohne Key (DoD 3) siehe T71, L5-1/L5-2. Ein echter API-Aufruf fehlt weiterhin.
+- Suite nach allen Behebungen (Code `0cd97a2`): `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, ruff sauber;
+  `make test-int` → `3247 passed, 2 skipped, 7 xfailed, 1 xpassed`.
+- Session-Export (`make sessions`): 63 Session-Dateien; Leak-Suche über 705 versionierte Dateien: 0 Namen, 0 Keys,
+  E-Mail-Treffer nur Dekoratoren und Platzhalter-Domains.
 
 ---
 

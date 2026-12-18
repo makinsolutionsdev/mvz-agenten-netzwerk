@@ -286,6 +286,20 @@ Nichts davon ist beschönigt. Kennungen verweisen auf Befunde und Annahmen in [S
   `orchestrator.decision` (Bus-Ereignis).
 - Engine, Redis und Dashboard werden im Chaos-Test nicht gestört; ein Lauf gilt für einen Seed.
 
+**Aus Phase 5 (Abgabeprüfung B37, Handtest des Leads)**
+
+- Die Dauerlauf-Messung bewertet ihre Stichproben nicht: Ein Stillstand der Engine oder ein Versiegen der
+  Einspeisung mitten im Fenster wird nicht sicher erkannt (B37-2, B37-3). Ein Fall, der mitten im Playbook dauerhaft
+  zurückgestellt ist, gilt als „wartet erklärt“, auch im Chaos-Test (B37-4). Für den 1-h-Lauf ist die Durchgängigkeit
+  von Hand aus den Stichproben belegt (Abschnitt 10).
+- Live-Modus ohne Key oder ohne Modell-ID: Seit Phase 5 wird beides zum Konfigurationsfehler, der Breaker öffnet und der
+  Orchestrator meldet `api-stoerung` (L5-1, L5-2). Bei fehlender Modell-ID entsteht keine Zeile in `llm_calls`, und der
+  Orchestrator nennt das Modell „unbekannt“ (B37-5).
+- Alle Compose-Projekte teilen das Image-Tag `medic-center:dev`; ein `make setup` in einem zweiten Klon ersetzt das Image
+  für spätere `docker compose run` im ersten (B37-6).
+- Im Mock bucht das Netz simulierte Kosten nach `config/preise.yaml`; das Dashboard zeigt sie im Tagesbudget, ohne sie als
+  simuliert zu kennzeichnen. Die Drosselung im 1-h-Lauf wurde von diesen simulierten Kosten ausgelöst (L5-4).
+
 ## 7. Ausbaupfad
 
 - **Durable Execution** (z. B. Temporal) statt eigener Zustandsmaschine mit Redis und SQLite: Wiederholung,
@@ -412,10 +426,35 @@ etwa 8 Aufrufe je Fall, also rund 2200 Fälle/h. Das ist eine Schätzung aus ein
 
 ## 10. 1-Stunden-Dauerlauf (Mock)
 
-> **PLATZHALTER.** Wird nach dem Lauf vom Lead aus `docs/dauerlauf-report.md` gefüllt.
->
-> Stand jetzt: Es gibt noch keinen 1-h-Lauf und keinen Bericht. Die Messung baut B38 in T72
-> (`python -m src.dauerlauf`, E25).
+**Bestanden.** Bericht: [docs/dauerlauf-report.md](docs/dauerlauf-report.md) (`.json` mit allen 60 Stichproben),
+Commit `4ff77d6` ohne „-dirty“, 2026-12-18 08:09–09:09 UTC. Befehl (eigenes Compose-Projekt mit frischem Volume, E25):
+
+```bash
+COMPOSE_PROJECT_NAME=lauf1h DASHBOARD_PORT=8082 DAUERLAUF_CASES_PER_HOUR=600 make dauerlauf
+```
+
+| Zahl (aus dem Bericht) | Wert |
+|---|---|
+| Endprüfungen | 7 von 7 bestanden: 40 Agenten laufen, kein Verlust, keine Dublette, jeder Fall läuft weiter, jedes Playbook erreicht sein Ende, 0 Dead Letter, nur Mock und keine Freigabe durch einen Menschen |
+| Agenten in den Stichproben | in allen 61 Stichproben 40/40 |
+| Fälle im Fenster | 549 (gemessen 549/h bei eingestellten 600/h) |
+| Termin | 184 neu, 183 abgeschlossen |
+| Überweisung | 92 neu, 15 abgeschlossen, 45 warten nach dem Mock-Versand auf den Befund, 31 in Rückfrage |
+| Arztbrief | 92 neu, 80 warten auf Freigabe, 11 eskaliert |
+| Abrechnung | 184 neu, 182 warten auf Freigabe |
+| Modellaufrufe (Mock) | 4523, alle ok |
+| Watchdog-Neustarts | 0 |
+
+Selbstständige Steuerung im Lauf: Die simulierten Mock-Kosten erreichten 80 % des Tagesbudgets (5 USD), das Netz
+meldete `budget-drossel`, der Orchestrator pausierte die Einspeisung von 08:59 bis 09:04 UTC. In diesen vier Minuten
+kam kein neuer Fall dazu, in allen anderen 56 Minuten schon (Auswertung des Leads aus den Stichproben im JSON).
+
+Grenzen dieser Messung (Prüfer B37, Befunde B37-2 bis B37-4; die Liste „Was dieser Lauf nicht zeigt“ im Bericht):
+Die Messung bewertet die Stichproben nicht. Ein Stillstand der Engine oder ein Versiegen der Einspeisung mitten im
+Fenster wird nicht sicher erkannt. Ein Fall, der mitten im Playbook dauerhaft zurückgestellt ist, gilt als „wartet
+erklärt“ (Regel aus `src/chaos/pruefungen.py`). Die Durchgängigkeit dieses Laufs ist deshalb zusätzlich von Hand aus
+den Stichproben belegt (oben). Die Zeile „Netz“ im Bericht zeigt `CASES_PER_HOUR=30`: Das ist die Einstellung des
+beobachtenden Containers, das Netz lief mit 600 (L5-3).
 
 ## 11. Definition of Done
 
@@ -423,11 +462,11 @@ Maßstab aus dem Auftrag, wiedergegeben in STAND.md unter „Phase 5 – Abgabe�
 
 | Nr. | Kriterium | Stand | Beleg |
 |---|---|---|---|
-| 1 | `docker compose up` startet alle 40 Agenten, Dashboard zeigt 40 aktive Agenten | teilweise belegt | Chaos-Bericht Prüfung 1: 40/40 frisch und laufend, 0 Stubs (`f384b41`); Live-Nachweise in STAND. Prüfung aus frischem Klon durch B37 (T71) **offen** |
-| 2 | Alle 4 Playbooks laufen im Mock-Modus 1 h ohne Eingriff; pytest grün | **offen** | pytest grün: `make test` 3215 passed (`f384b41`). 1-h-Lauf: kein Bericht (Abschnitt 10) |
-| 3 | Live-Modus bereit für Dauerlauf ≥ 12 h mit `DAILY_BUDGET_USD` | **offen** | Budget, Drosselung und Live-Pfad gebaut und gegen Attrappen getestet; kein echter API-Aufruf (A03, A06, A09) |
+| 1 | `docker compose up` startet alle 40 Agenten, Dashboard zeigt 40 aktive Agenten | erfüllt (Mock) | Frischer Klon durch B37: `make setup`, `make mock` → 11 Dienste healthy, Dashboard 40/40 aktiv, 0 Stubs ([Bericht B37](docs/pruefung/phase5/b37/bericht.md)); Handtest des Leads nach dem 1-h-Lauf: 40/40 |
+| 2 | Alle 4 Playbooks laufen im Mock-Modus 1 h ohne Eingriff; pytest grün | erfüllt (Mock) | [dauerlauf-report.md](docs/dauerlauf-report.md) bestanden, 7/7 Prüfungen (Abschnitt 10); `make test` → `3246 passed, 4 skipped, 6 xfailed, 1 xpassed`, `make test-int` → `3247 passed, 2 skipped, 7 xfailed, 1 xpassed` (2026-12-18, nach der Abgabeprüfung) |
+| 3 | Live-Modus bereit für Dauerlauf ≥ 12 h mit `DAILY_BUDGET_USD` | **teilweise** | Budget (80 % drosseln, 100 % Stopp), Rate-Limiter, Breaker und Live-Pfad gebaut und gegen Attrappen getestet; Start im Live-Modus ohne Key geprüft (Konfigurationsfehler, Breaker, Orchestrator meldet, 0 Dead Letter). **Kein echter API-Aufruf** (A03, A06, A09): Ob ein 12-h-Lauf live trägt, ist nicht belegt |
 | 4 | Chaos-Test bestanden, Eval-Bericht liegt vor | erfüllt (Mock) | [chaos-report.md](docs/chaos-report.md) bestanden, [eval-report.md](docs/eval-report.md), beide auf `f384b41` ohne „-dirty“ |
-| 5 | Secret-Scan sauber, nur synthetische Daten | **offen** | Scan von Arbeitsbaum und Historie durch B37 (T71) steht aus. Synthetik durch Prüfer B06 und B13 geprüft (Phase 2) |
+| 5 | Secret-Scan sauber, nur synthetische Daten | erfüllt | B37: Arbeitsbaum und ganze Historie ohne Keys, Secret-Datei nie eingecheckt, Synthetik ohne Befund; Autorenangaben vor der Veröffentlichung auf Platzhalter umgeschrieben (B37-1, [commit-umschreibung.md](docs/commit-umschreibung.md)); Leak-Suche des Leads über 705 Dateien: 0 Namen, 0 Keys |
 
 ## 12. Befehle, Projektstruktur, harte Regeln
 
