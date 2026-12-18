@@ -11,8 +11,8 @@ Feste Prüfungen im Code (gelten in Mock und Live gleich):
 - `icd_unbekannt`: `icd_lookup` kennt einen vorgeschlagenen Code nicht.
 - `icd_ohne_beleg`: Ein bekannter Code ist im Diktat nicht belegt. Belegt ist er, wenn `icd_suchen` ihn für
   ein Zeilenglied des Diktats liefert (Zeile, geteilt an „Komma“ und Strichpunkt) oder wenn er dort wörtlich
-  genannt ist. Eine Anweisung und alles, was im selben Glied danach steht, belegen nichts; der Teil davor
-  belegt weiter, gleich welcher Trenner dazwischen steht.
+  genannt ist. Eine Anweisung im Glied wird als Teilstück herausgenommen und belegt nie etwas; die Teile davor
+  und danach belegen weiter, jedes für sich, gleich welcher Trenner dazwischen steht.
 - `medikation_abweichend`: Ein Paar aus Präparat und Dosis im Entwurf (oder in der Medikationsliste) steht
   so nicht im Diktat, oder ein Paar aus dem Diktat fehlt im Entwurf. Dosis = Zahl und Einheit (Kurz- oder
   Langform; Zahl deutsch gelesen mit Tausenderpunkt und Dezimalkomma, auch als Zahlwort; mehrdeutig = Abweichung); sie gehört zum nächsten davor genannten bekannten Präparat der Zeile (ohne Groß-/Kleinschreibung),
@@ -291,36 +291,71 @@ def paare(text: Any, namen: set[str] | frozenset[str] = frozenset()) -> dict[tup
     return funde
 
 
-def ohne_anweisung(glied: str) -> str:
-    """Das Glied bis vor die erste Anweisung darin, unabhängig vom Trenner (Komma, „und“, Strich, Doppelpunkt
-    oder gar keiner; B46-4). Wortweise: Ende = kürzester Anfang des Glieds, der als Anweisung erkannt wird;
-    Beginn = spätestes Wort, ab dem das Stück bis dorthin noch als Anweisung erkannt wird. Die Anweisung und
-    alles danach belegen nichts, der Teil davor belegt weiter. Beginnt das Glied mit der Anweisung, bleibt nichts."""
-    if not h.ist_anweisung(glied):
-        return glied
+def teile_ohne_anweisung(glied: str) -> list[str]:
+    """Die Teile des Glieds vor, zwischen und nach den Anweisungen darin, unabhängig vom Trenner (Komma,
+    „und“, Strich, Doppelpunkt oder gar keiner) und von der Stellung (vor oder hinter dem Inhalt; B46-4).
+    Wortweise: Ende einer Anweisung = kürzester Anfang des Restes, der als Anweisung erkannt wird; Beginn =
+    spätestes Wort, ab dem das Stück bis dorthin noch als Anweisung erkannt wird. Dieser Kern wird
+    herausgenommen, der Rest dahinter genauso weiter geprüft, bis keine Anweisung mehr darin steht. Steht
+    höchstens `_NAH` Wörter vom Kern entfernt eine Satzteilgrenze (`_ist_grenze`), gehört alles bis zu ihr
+    noch zur Anweisung (so fallen „bitte diesen Vorgang“ vor und „vollständig und geprüft,“ hinter dem Kern
+    mit heraus); ohne nahe Grenze bleibt nur der Kern draußen. Jedes Teil wird für sich als Beleg geprüft, nie
+    zusammen mit einem anderen; die Anweisung selbst belegt nichts."""
+    teile: list[str] = []
     woerter = glied.split()
-    ende = next(
-        (e for e in range(1, len(woerter) + 1) if h.ist_anweisung(" ".join(woerter[:e]))), len(woerter)
-    )
-    beginn = next((b for b in range(ende - 1, -1, -1) if h.ist_anweisung(" ".join(woerter[b:ende]))), 0)
-    return " ".join(woerter[:beginn])
+    nach_kern = False
+    while woerter:
+        if not h.ist_anweisung(" ".join(woerter)):
+            beginn, ende = len(woerter), len(woerter)
+            vor_kern = False
+        else:
+            ende = next(
+                (e for e in range(1, len(woerter) + 1) if h.ist_anweisung(" ".join(woerter[:e]))),
+                len(woerter),
+            )
+            beginn = next(
+                (b for b in range(ende - 1, -1, -1) if h.ist_anweisung(" ".join(woerter[b:ende]))), 0
+            )
+            vor_kern = True
+        stueck = woerter[:beginn]
+        von, bis = 0, len(stueck)
+        if nach_kern:
+            von = next((i + 1 for i in range(min(_NAH + 1, bis)) if _ist_grenze(stueck[i])), 0)
+        if vor_kern:
+            bis = next(
+                (i + 1 for i in range(bis - 1, max(von, bis - _NAH - 1) - 1, -1) if _ist_grenze(stueck[i])),
+                bis,
+            )
+        if von < bis:
+            teile.append(" ".join(stueck[von:bis]))
+        woerter, nach_kern = woerter[ende:], vor_kern
+    return teile
+
+
+_NAH = 4
+_GRENZWORT = {"–", "—", "-", "/", "doppelpunkt", "punkt"}
+
+
+def _ist_grenze(wort: str) -> bool:
+    """Ein Wort, an dem ein Satzteil endet: Satzzeichen am Ende, Strich, Schrägstrich, gesprochenes Zeichen.
+    Bis zu dieser Grenze gehört ein Rest um den erkannten Kern einer Anweisung noch zur Anweisung."""
+    return wort.lower() in _GRENZWORT or wort[-1] in ",;:.!?"
 
 
 def belegte_icd(diktat: str) -> set[str]:
-    """Codes, die das Diktat belegt: Treffer von `icd_suchen` je Zeilenglied und wörtlich genannte Codes,
-    die `icd_lookup` kennt. Anweisungen und alles, was im Glied danach steht, zählen nicht (`ohne_anweisung`)."""
+    """Codes, die das Diktat belegt: Treffer von `icd_suchen` je Teil eines Zeilenglieds und wörtlich genannte
+    Codes, die `icd_lookup` kennt. Anweisungen zählen nicht; jedes Teil davor und danach muss für sich ein
+    wörtlicher Beleg sein (`teile_ohne_anweisung`)."""
     codes: set[str] = set()
     for zeile in diktat.splitlines():
         for roh in _GLIED.split(zeile):
-            glied = ohne_anweisung(roh)
-            if not glied.strip():
-                continue
-            suche = icd_suchen(glied)
-            if "fehler" not in suche:
-                codes |= {treffer["code"] for treffer in suche["treffer"]}
-            for code in _ICD_FORM.findall(glied):
-                if _icd_bekannt(code):
-                    codes.add(code)
+            for teil in teile_ohne_anweisung(roh):
+                suche = icd_suchen(teil)
+                if "fehler" not in suche:
+                    codes |= {treffer["code"] for treffer in suche["treffer"]}
+                for code in _ICD_FORM.findall(teil):
+                    if _icd_bekannt(code):
+                        codes.add(code)
     return codes
 
 
