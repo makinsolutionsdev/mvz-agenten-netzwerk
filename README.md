@@ -444,6 +444,7 @@ Maßstab aus dem Auftrag, wiedergegeben in STAND.md unter „Phase 5 – Abgabe�
 | `make ps` / `make logs` | Dienste und Logs |
 | `make eval` | Eval-Bericht `docs/eval-report.*` |
 | `make chaos` | 10-Minuten-Chaos-Test, Bericht `docs/chaos-report.*` |
+| `make dauerlauf` | Lauf ohne Eingriff (Standard 60 min), Bericht `docs/dauerlauf-report.*` |
 | `make sessions` | Session-Logs geschwärzt nach `docs/session-logs/` |
 
 Weitere: Kurzstatus im laufenden Netz `docker compose exec engine python -m src.core.health status`;

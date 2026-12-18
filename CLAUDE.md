@@ -58,7 +58,8 @@ Befehle (alles im Container, lokal wird nur Docker gebraucht):
 - `make setup` Image bauen · `make test` ruff + pytest im Mock (fakeredis) · `make test-int` dieselbe
   Suite gegen echtes Redis · `make mock` / `make up` Netzwerk starten · `make down` · `make ps` ·
   `make sessions` Session-Logs exportieren · `make eval` Eval-Bericht (`docs/eval-report.*`) ·
-  `make chaos` 10-Minuten-Chaos-Test (`docs/chaos-report.*`). Beide schreiben den Commit in den Bericht,
+  `make chaos` 10-Minuten-Chaos-Test (`docs/chaos-report.*`) · `make dauerlauf` Lauf ohne Eingriff, Standard
+  60 min (`docs/dauerlauf-report.*`). Alle drei schreiben den Commit in den Bericht,
   „-dirty“, wenn Code außerhalb von docs/ und den Wurzel-Markdown-Dateien vom Commit abweicht. Parallele
   Läufe in eigenem Projekt: `COMPOSE_PROJECT_NAME=<name> DASHBOARD_PORT=<port> make chaos`.
 - Einzelner Test: `docker compose --profile test run --rm --no-deps test pytest -q tests/test_agent.py`
