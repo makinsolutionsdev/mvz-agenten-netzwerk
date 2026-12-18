@@ -394,12 +394,14 @@ def test_commit_aus_git_verzeichnis(tmp_path, monkeypatch):
 def test_commit_aus_eval_commit_mit_kennzeichen(monkeypatch):
     monkeypatch.setenv("EVAL_COMMIT", "abc1234-dirty")
     angabe = commit()
-    assert angabe.startswith("abc1234-dirty (ungesicherte Änderungen im Arbeitsbaum")
+    assert angabe.startswith("abc1234-dirty (-dirty: Code im Arbeitsbaum weicht vom Commit ab")
+    assert "describe" not in angabe
     monkeypatch.setenv("EVAL_COMMIT", "abc1234")
     angabe = commit()
     assert (
-        angabe.startswith("abc1234 (Arbeitsbaum ohne ungesicherte Änderungen") and "ungeprüft" not in angabe
+        angabe.startswith("abc1234 (Code im Arbeitsbaum entspricht dem Commit") and "ungeprüft" not in angabe
     )
+    assert "describe" not in angabe
 
 
 # -- echtes Redis (make test-int) -------------------------------------------------------------

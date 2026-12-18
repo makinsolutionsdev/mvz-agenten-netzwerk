@@ -145,7 +145,15 @@ SOLL_AGENTEN = {
     "termin": (KLASSIFIZIERER, ROUTER_FACH, ROUTER_ORT),
     "ueberweisung": (KLASSIFIZIERER, PARSER, VOLLSTAENDIGKEIT, MATCHER),
     "arztbrief": (KLASSIFIZIERER, STRUKTUR, ICD_VORSCHLAG, MEDIKATION),
-    "abrechnung": (KLASSIFIZIERER, KORREKTUR),
+    "abrechnung": (
+        KLASSIFIZIERER,
+        KORREKTUR,
+        "abr-ebm-pruefer",
+        "abr-diagnose-pflicht",
+        "abr-doppelabrechnung",
+        "abr-ausschluesse",
+        "abr-alters-geschlecht",
+    ),
 }
 
 
@@ -281,13 +289,29 @@ def routing(akten: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # -- 2. Recall und Precision je Abrechnungsfehlerart ------------------------------------------
+# Prüfschritt der Abrechnung, dessen Fund `abr-korrektur-vorschlag` für die jeweilige Fehlerart übernimmt.
+PRUEFER_JE_ART = {
+    "unbekannte_ziffer": "abr-ebm-pruefer",
+    "diagnose_fehlt": "abr-diagnose-pflicht",
+    "doppelabrechnung": "abr-doppelabrechnung",
+    "ausschluss": "abr-ausschluesse",
+    "alter": "abr-alters-geschlecht",
+    "geschlecht": "abr-alters-geschlecht",
+}
+
+
 def abrechnung_fehler(akten: list[dict[str, Any]]) -> dict[str, Any]:
     """Einheit: (Fall, Art, sortierte Ziffern). Vergleich `abr-korrektur-vorschlag.fehler` gegen `soll.fehler`.
     Recall = richtig gefunden / im Soll; Precision = richtig gefunden / gemeldet. Fehlt das Ergebnis des
-    Korrekturschritts, zählen die Soll-Einheiten des Falls als nicht gefunden."""
+    Korrekturschritts, zählen die Soll-Einheiten des Falls als nicht gefunden.
+
+    Stub (B47-2, B47-13): Lief der Korrekturschritt als Stub, fällt der ganze Fall heraus. Lief der Prüfschritt
+    einer Fehlerart (`PRUEFER_JE_ART`) als Stub, fallen die Einheiten dieser Art im Fall heraus, gemeldete wie
+    erwartete. Bleibt für eine Quote nichts übrig, weil nur Stubs liefen: „nicht gemessen (Stub)“."""
     tp: Counter[str] = Counter()
     fp: Counter[str] = Counter()
     fn: Counter[str] = Counter()
+    stub_je_art: Counter[str] = Counter()
     faelle = ohne_ergebnis = stubs = 0
     for akte in akten:
         if akte.get("type") != "abrechnung":
@@ -296,11 +320,14 @@ def abrechnung_fehler(akten: list[dict[str, Any]]) -> dict[str, Any]:
         if stub_bei(akte, KORREKTUR):  # Stub: nicht messbar, weder gefunden noch verfehlt (B47-2)
             stubs += 1
             continue
-        soll = _einheiten(_soll(akte).get("fehler"))
+        stub_arten = {art for art, pruefer in PRUEFER_JE_ART.items() if stub_bei(akte, pruefer)}
+        for art in stub_arten:
+            stub_je_art[art] += 1
+        soll = {e for e in _einheiten(_soll(akte).get("fehler")) if e[0] not in stub_arten}
         roh = _feld(akte, KORREKTUR, "fehler")
         if not isinstance(roh, list):
             ohne_ergebnis += 1
-        ist = _einheiten(roh)
+        ist = {e for e in _einheiten(roh) if e[0] not in stub_arten}
         for art, _ziffern in soll & ist:
             tp[art] += 1
         for art, _ziffern in ist - soll:
@@ -308,14 +335,21 @@ def abrechnung_fehler(akten: list[dict[str, Any]]) -> dict[str, Any]:
         for art, _ziffern in soll - ist:
             fn[art] += 1
     arten = [*FEHLERARTEN, *sorted((set(tp) | set(fp) | set(fn)) - set(FEHLERARTEN))]
-    hinweis = "Stub" if stubs and stubs == faelle else ""
+
+    def hinweis(nenner: int, art: str | None = None) -> str:
+        if nenner:
+            return ""
+        gestubt = stubs + (stub_je_art[art] if art else sum(stub_je_art.values()))
+        return "Stub" if gestubt else ""
+
     je_art = {
         art: {
             "richtig": tp[art],
             "zu_viel": fp[art],
             "verfehlt": fn[art],
-            "recall": quote(tp[art], tp[art] + fn[art], hinweis),
-            "precision": quote(tp[art], tp[art] + fp[art], hinweis),
+            "faelle_pruefer_stub": stub_je_art[art],
+            "recall": quote(tp[art], tp[art] + fn[art], hinweis(tp[art] + fn[art], art)),
+            "precision": quote(tp[art], tp[art] + fp[art], hinweis(tp[art] + fp[art], art)),
         }
         for art in arten
     }
@@ -329,8 +363,8 @@ def abrechnung_fehler(akten: list[dict[str, Any]]) -> dict[str, Any]:
             "richtig": t,
             "zu_viel": p,
             "verfehlt": n,
-            "recall": quote(t, t + n, hinweis),
-            "precision": quote(t, t + p, hinweis),
+            "recall": quote(t, t + n, hinweis(t + n)),
+            "precision": quote(t, t + p, hinweis(t + p)),
         },
     }
 

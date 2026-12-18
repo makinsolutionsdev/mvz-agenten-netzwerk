@@ -64,23 +64,26 @@ def befehl() -> str:
     return " ".join([*teile, BEFEHL])
 
 
-UNGESICHERT = "ungesicherte Änderungen im Arbeitsbaum"
-UNGEPRUEFT = "Arbeitsbaum ungeprüft: ohne `EVAL_COMMIT` lässt sich nicht feststellen, ob ungesicherte Änderungen vorlagen"
+PRUEFUNG = "Prüfung über `make`, ohne docs/ und STAND/README/CLAUDE"
+UNGESICHERT = f"Code im Arbeitsbaum weicht vom Commit ab ({PRUEFUNG})"
+UNGEPRUEFT = (
+    "Arbeitsbaum ungeprüft: ohne `EVAL_COMMIT` lässt sich nicht feststellen, ob der Code vom Commit abwich"
+)
 
 
-def commit_angabe(beschreibung: str) -> str:
-    """Wortlaut für den Kopf aus `git describe --always --dirty` (B47-1): Endet die Angabe auf `-dirty`,
-    sagt der Bericht ausdrücklich, dass ungesicherter Code gemessen wurde; sonst, dass der Arbeitsbaum
-    sauber war."""
-    beschreibung = beschreibung.strip()
-    if beschreibung.endswith("-dirty"):
-        return f"{beschreibung} ({UNGESICHERT}; gemessen wurde nicht genau dieser Commit)"
-    return f"{beschreibung} (Arbeitsbaum ohne ungesicherte Änderungen laut `git describe --dirty`)"
+def commit_angabe(kennung: str) -> str:
+    """Wortlaut für den Kopf aus der Commit-Kennung, die `make` übergibt (B47-1, B47-9): Endet sie auf
+    `-dirty`, sagt der Bericht ausdrücklich, dass der gemessene Code vom Commit abweicht; sonst, dass die
+    Prüfung keine Abweichung fand. Wie `make` prüft, steht im Makefile, nicht hier."""
+    kennung = kennung.strip()
+    if kennung.endswith("-dirty"):
+        return f"{kennung} (-dirty: {UNGESICHERT}; gemessen wurde nicht genau dieser Commit)"
+    return f"{kennung} (Code im Arbeitsbaum entspricht dem Commit; {PRUEFUNG})"
 
 
 def commit(root: Path = ROOT) -> str:
-    """Commit des Laufs. Mit `EVAL_COMMIT` (von `make eval` aus `git describe --always --dirty`) samt
-    Kennzeichen für ungesicherte Änderungen. Ohne `EVAL_COMMIT` wird der Commit aus `.git` gelesen, ohne
+    """Commit des Laufs. Mit `EVAL_COMMIT` (von `make eval` übergeben) samt Kennzeichen `-dirty`, wenn der Code
+    im Arbeitsbaum vom Commit abweicht. Ohne `EVAL_COMMIT` wird der Commit aus `.git` gelesen, ohne
     Git aufzurufen; ob der Arbeitsbaum dem Commit entspricht, ist dann nicht feststellbar und steht so im
     Bericht (kein stilles „sauber“). In einem Worktree zeigt `.git` auf einen Pfad außerhalb des Repos; ist er
     nicht lesbar (z. B. im Container), steht das so im Bericht."""

@@ -555,3 +555,27 @@ def test_belegtreue_fail_ist_nicht_bestanden():
     b = k.belegtreue([brief("B1", "ok"), brief("B2", "fail"), brief("B3", "reject")])
     assert zn(b["briefe_ohne_ablehnung"]) == (1, 3)
     assert b["kritiker_nicht_pruefbar"] == 1
+
+
+def test_stub_eines_abrechnungspruefers_ist_nicht_gemessen():
+    """B47-13: Läuft der Prüfschritt einer Fehlerart als Stub, zählt diese Art im Fall nicht."""
+    soll = {
+        "falltyp": "abrechnung",
+        "fehler": [
+            {"art": "doppelabrechnung", "ziffern": ["03000"]},
+            {"art": "ausschluss", "ziffern": ["01", "02"]},
+        ],
+    }
+    results = {
+        "abr-doppelabrechnung": STUB,
+        "abr-korrektur-vorschlag": {"fehler": [{"art": "ausschluss", "ziffern": ["02", "01"]}]},
+    }
+    a = k.abrechnung_fehler([akte(f"A{i}", "abrechnung", soll, results) for i in range(3)])
+    doppel = a["je_art"]["doppelabrechnung"]
+    assert k.quote_text(doppel["recall"]) == "nicht gemessen (Stub)" and doppel["faelle_pruefer_stub"] == 3
+    assert zn(a["je_art"]["ausschluss"]["recall"]) == (3, 3)
+    assert zn(a["gesamt"]["recall"]) == (3, 3)  # Doppelabrechnung fällt heraus, kein Fehlgriff
+    # Ohne Stub bleibt die verfehlte Doppelabrechnung ein Fehlgriff.
+    echt = {**results, "abr-doppelabrechnung": {"funde": []}}
+    a = k.abrechnung_fehler([akte("A9", "abrechnung", soll, echt)])
+    assert zn(a["je_art"]["doppelabrechnung"]["recall"]) == (0, 1)
