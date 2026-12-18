@@ -6,7 +6,7 @@ fertig meldet. Struktur und Entscheidungslog pflegt der Lead.
 Status: `offen` · `läuft` · `in Prüfung` · `Nacharbeit` · `fertig` · `gestrichen`
 Fertig heißt: ruff sauber, pytest grün im Mock-Modus, Block hier aktualisiert, Prüfer hat zugestimmt.
 
-Aktuelle Phase: **5 – Abgabe, läuft seit 2026-12-18 (T70–T72, Bau B36 und B38, Prüfung B37). Davor: 4 – seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
+Aktuelle Phase: **5 – Abgabe, abgeschlossen 2026-12-18; Repo öffentlich unter https://github.com/makinsolutionsdev/mvz-agenten-netzwerk (E26). Davor: 4 – seit 2026-12-17 (Vertrag `docs/vertraege-phase4.md`, Bau B41–B45). Phase 3 ist gebaut, geprüft (eine Ablehnung, drei Zustimmungen mit Auflagen) und nachgearbeitet; die Nacharbeit ist nicht unabhängig nachgeprüft. Der Auftraggeber wird mit dem Bericht zu Phase 3 benachrichtigt** (2026-12-17)
 
 ## Übergabe (Stand 2026-12-17, nach Phase 1)
 
@@ -3155,6 +3155,7 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 | E24 | 2026-12-18 | Eine Quelle in `krit-belegtreue` deckt eine Aussage nur innerhalb genau einer Sinneinheit (Satz oder Zeilenglied), in der Reihenfolge der Quelle; zurückgenommene Stellen („nein Korrektur“) decken nichts | B46-3, B46-10, B46-11, B46-17; Vertrag Phase 3, Abschnitt 5 | umgesetzt (2e903ce, dritte Runde) |
 
 | E25 | 2026-12-18 | Phase 5 bekommt einen dritten Bau-Agenten B38 für die Dauerlauf-Messung (`src/dauerlauf`, `make dauerlauf`); der 1-h-Lauf läuft in eigenem Compose-Projekt mit frischem Volume | DoD 2 verlangt 1 h ohne Eingriff, es gab dafür nur den Chaos-Test (mit Eingriffen). Eigenes Projekt, damit Altdaten (eskalierte Fälle von Playbook-Wechseln) die Messung nicht verfälschen und kein Volume gelöscht wird | entschieden |
+| E26 | 2026-12-18 | Autor- und Committer-Angaben aller Commits ohne Platzhalter auf `Lead (B00)` umgeschrieben (216 Kennungen neu, Inhalt je Commit gleich, Zuordnung `docs/commit-umschreibung.md`); Repo öffentlich unter dem Konto `makinsolutionsdev` als `mvz-agenten-netzwerk` | B37-1; Anweisung des Auftraggebers „Ja mach mal. Kannst du von hier aus ein repo erstellen? Und mach es öffentlich“, Konto per Rückfrage gewählt | umgesetzt |
 
 ## Annahmen
 

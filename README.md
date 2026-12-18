@@ -53,7 +53,7 @@ Voraussetzungen: Docker mit Compose v2, `git`, `make`, `curl` und `python3` (nur
 ruff, die die Entwicklungs-Hooks brauchen; Tests und Netz laufen im Container mit Python 3.12).
 
 ```sh
-git clone <repo-url> medic-center && cd medic-center
+git clone https://github.com/makinsolutionsdev/mvz-agenten-netzwerk.git && cd mvz-agenten-netzwerk
 make setup      # Image bauen, .env aus .env.example anlegen
 make mock       # 11 Dienste starten (Redis, Engine, 8 Agentengruppen, Dashboard), LLM_MODE=mock
 ```
