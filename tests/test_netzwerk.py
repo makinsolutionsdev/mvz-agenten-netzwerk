@@ -184,7 +184,8 @@ async def _feed(ctx, engine, case_id, step, outcome="ok", type_=m.STEP_COMPLETED
     case = ctx.store.get_case(case_id)
     if agent is None:
         # Befehle nimmt die Engine nur vom Orchestrator an (B46-6); als Standard kommen sie von dort.
-        agent = "orchestrator" if type_ == m.ORCHESTRATOR_COMMAND else ""
+        # Entscheidungen nur vom reservierten Absender „mensch“ (B46-18).
+        agent = {m.ORCHESTRATOR_COMMAND: "orchestrator", m.REVIEW_DECIDED: "mensch"}.get(type_, "")
     await engine.process_event(
         Event(
             case_id=case_id,

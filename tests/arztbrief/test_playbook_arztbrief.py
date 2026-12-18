@@ -73,7 +73,7 @@ async def _entscheide(ctx, case_id: str, entscheidung: str) -> None:
             playbook="",
             step="",
             type=m.REVIEW_DECIDED,
-            agent="test",
+            agent="mensch",
             data={"entscheidung": entscheidung, "von": "pruefer-test"},
             ts_sim=ctx.clock.now(),
             ts_real=time.time(),

@@ -386,7 +386,7 @@ async def test_freigabe_nach_rueckfrage_bringt_nichts_zum_versand_und_keinen_bef
                 playbook="",
                 step="",
                 type=m.REVIEW_DECIDED,
-                agent="test",
+                agent="mensch",
                 data={"entscheidung": "freigegeben", "von": "test-b29"},
                 ts_sim=ctx.clock.now(),
                 ts_real=0.0,

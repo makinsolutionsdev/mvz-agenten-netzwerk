@@ -158,7 +158,7 @@ async def test_abrechnungsfaelle_laufen_durch_das_ganze_playbook(net, ctx):
             playbook="",
             step="",
             type=m.REVIEW_DECIDED,
-            agent="test",
+            agent="mensch",
             data={"entscheidung": "freigegeben"},
         )
     )

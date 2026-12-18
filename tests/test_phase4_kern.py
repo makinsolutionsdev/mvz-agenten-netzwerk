@@ -81,6 +81,35 @@ async def test_befehle_nimmt_die_engine_nur_vom_orchestrator_an(settings, redis)
     assert ctx.store.get_case_state(case_id)["status"] == "eskaliert"
 
 
+async def test_entscheidungen_nimmt_die_engine_nur_vom_menschen_an(settings, redis):
+    """B46-18: Kein Agent kann einen eskalierten Fall freigeben oder ablehnen. Gegenprobe: Der
+    reservierte Absender „mensch“ wirkt; er ist kein Name der Registry."""
+    ctx, engine, _ = _engine(settings, redis)
+    assert "mensch" not in {s.name for s in ctx.registry.agents}
+    case_id = await _start(ctx, engine, 2)
+    await _feed(
+        ctx, engine, case_id, "", type_=m.ORCHESTRATOR_COMMAND, outcome=None, data={"command": "eskalieren"}
+    )
+    assert ctx.store.get_case_state(case_id)["status"] == "eskaliert"
+    for absender in ("", "gen-termin", "orchestrator", "Mensch"):
+        for entscheidung in ("freigegeben", "abgelehnt"):
+            await _feed(
+                ctx,
+                engine,
+                case_id,
+                "",
+                type_=m.REVIEW_DECIDED,
+                outcome=None,
+                data={"entscheidung": entscheidung},
+                agent=absender,
+            )
+            assert ctx.store.get_case_state(case_id)["status"] == "eskaliert"
+    await _feed(
+        ctx, engine, case_id, "", type_=m.REVIEW_DECIDED, outcome=None, data={"entscheidung": "freigegeben"}
+    )
+    assert ctx.store.get_case_state(case_id)["status"] == "laeuft"
+
+
 def test_kritiker_sicht_entfernt_die_begruendung_des_autors():
     results = {
         "a": {"code": "X", "begruendung": "weil", "liste": [{"hinweis": "h", "wert": 1}], "geprueft": ["x"]},

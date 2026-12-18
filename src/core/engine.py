@@ -61,6 +61,7 @@ DEFAULT_HANDLER = {"action": "eskalation"}
 HB_KEY = "hb:engine"
 HANDLER_TIMEOUT_S = 86400.0  # simulierte Sekunden: Auch ein Behandler darf nicht ewig schweigen
 ORCHESTRATOR_AGENT = "orchestrator"  # einziger zulässiger Absender von orchestrator.command (B46-6)
+HUMAN_AGENT = "mensch"  # einziger zulässiger Absender von review.decided (B46-18); kein Agent der Registry
 MAX_REPEATS = 2  # Wiederholungen eines Schritts auf Anordnung des Orchestrators
 REPEAT_COUNTER_TTL_S = 7 * 86400  # echte Sekunden; so lange merkt sich die Engine die Zählung
 ORPHAN_REPEAT_S = 60.0  # echte Sekunden, bevor ein Fall ein zweites Mal nachgeholt wird
@@ -564,7 +565,13 @@ class Engine:
         - Fall wurde unterwegs eskaliert oder wartet auf Rückfrage: freigegeben heißt „das Hindernis
           ist geklärt“, der Ablauf geht mit dem nächsten Schritt weiter. Kann die Engine den Fall
           nicht einordnen (kein oder geändertes Playbook), wird nichts übersprungen, siehe unten.
-        - Alles andere als „freigegeben“ bricht ab (fail-closed)."""
+        - Alles andere als „freigegeben“ bricht ab (fail-closed).
+
+        Nur der reservierte Absender HUMAN_AGENT darf entscheiden (B46-18). Er steht in keiner Registry;
+        kein Agent des Netzes sendet ihn. Der Absender bleibt eine Selbstangabe (Grenze, STAND)."""
+        if event.agent != HUMAN_AGENT:
+            log.warning("review.decided von %r verworfen (Fall %s)", event.agent, event.case_id)
+            return
         store = self.ctx.store
         state = store.get_case_state(event.case_id)
         case = store.get_case(event.case_id)
