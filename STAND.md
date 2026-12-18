@@ -2921,22 +2921,43 @@ Gestartet am 2026-12-17 auf Anweisung des Auftraggebers („Starte Phase 4“).
   belegbar machen; Kern).
 
 ### T65 Prüfung Kritiker/Steuerung
-- Besitzer: B46 · Abhängig von: T60–T62 · Status: zwei Nachprüfungen, Zustimmung mit Vorbehalten; Schlussprüfung offen
+- Besitzer: B46 · Abhängig von: T60–T62 · Status: fertig, Schlussprüfung: Zustimmung (c641a85)
 - Bericht und Tests: `docs/pruefung/phase4/b46/` (Befunde B46-1 bis B46-18)
 - Dritte Runde: B46-4 Rest (B41, 2edbcb4), B46-14 und B46-17 (B42), B46-18 (Lead, 7a1f5e0)
 - Als Grenze statt Behebung: B46-15, B46-16 (T60), B46-10 und offene Teile von B46-14 (T61), Absender als Selbstangabe (E23)
 
 ### T66 Prüfung Messung
-- Besitzer: B47 · Abhängig von: T63, T64 · Status: Nachprüfung, Zustimmung unter Bedingungen; Schlussprüfung offen
+- Besitzer: B47 · Abhängig von: T63, T64 · Status: fertig, Bedingungen erfüllt, Schlussprüfung: Zustimmung (2624282)
 - Bericht und Tests: `docs/pruefung/phase4/b47/` (Befunde B47-1 bis B47-13)
-- Bedingungen: B47-12 behoben (B45, f6ec810); Eval und 10-Minuten-Chaos-Lauf auf dem committeten Endstand ohne „-dirty“ (offen)
+- Bedingungen: B47-12 behoben (B45, f6ec810); Eval und 10-Minuten-Chaos-Lauf auf f384b41 ohne „-dirty“ (erfüllt)
 - Dritte Runde: B47-9 (Lead, 7a1f5e0; Berichtstexte B44, B45), B47-10 bis B47-12 (B45, f6ec810), B47-13 (B44, 9344bf6)
+
+### Abnahme Phase 4 (Lead, 2026-12-18)
+- Endstand Code f384b41; volle Suite: `make test` 3215 passed, `make test-int` 3216 passed, `runner --check` OK (40 Agenten, 4 Playbooks).
+- Berichte auf f384b41 ohne „-dirty“: `docs/eval-report.*` (1fc1979), `docs/chaos-report.*` (10 Minuten, bestanden, 79dc297).
+- Prüfer: B46 stimmt zu (c641a85), B47 stimmt zu (2624282); beide mit Grenzen für die README, Liste unten.
+- Handtest (`DASHBOARD_PORT=8081 make mock`, Port 8080 auf dem Rechner belegt; Bestand aus früheren Läufen):
+  - Freigabe per `review.decided`: Absender `gen-termin` von der Engine verworfen (Log-Warnung, Fall bleibt in Freigabe), Absender `mensch` schließt den Fall ab; Dashboard zeigt „durch Mensch freigegeben“.
+  - `docker compose kill kritiker`: Watchdog meldet nach etwa 13 s `prozess-ausgefallen`, Dashboard „Störung“ mit 6 Kritikern ohne Lebenszeichen, Orchestrator entscheidet nach Runbook `agent-fehlerhaeufung` „Mensch informieren“ mit Begründung. Docker startet den so beendeten Container nicht neu (bekannt, B01-3); von Hand gestartet.
+  - Absturz von innen (`control:kritiker` crash): Docker startet die Gruppe in unter 4 s neu, keine Meldung (unter der Ausfallgrenze).
+  - Einzelner Agent beendet: `agent.stale` und `agent.restarted` nach 9,6 s, Agent wieder „bereit“.
+  - Auffällig: eval-runner meldet `eval-abweichung` (Abrechnungs-Recall 30/34). Ursache: vier alte Fälle vom 2026-12-17, die beim Wechsel der Playbook-Version eskaliert wurden, den Korrekturschritt nie erreichten und als „nicht gefunden“ zählen. Kein Fehler von Phase 4, aber Grenze (unten). `eval-abweichung` hat kein Runbook (Vertrag), steht nur im Dashboard.
+  - Nicht ausprobiert: Freigabe über das Dashboard (es kann nur anzeigen), Live-Modus (kein Key), `kritiker-widerspruch` und `fall-ohne-playbook` im laufenden Netz (nur in Tests und im Chaos-Lauf).
+- Für die README „Grenzen“ (T70), gesammelt aus B46, B47 und dem Handtest:
+  - Alle Kennzahlen Mock gegen Mock; Live-Modus ungeprüft.
+  - Absender von Ereignissen sind Selbstangaben (E23).
+  - `krit-arztbrief`: gleiche Dosis in anderer Einheit gilt als Abweichung; Dosis ohne erkannte Einheit wird nicht verglichen (B46-15, B46-16).
+  - `krit-belegtreue`: sinngleiche Umstellung wird abgelehnt (B46-10); Satzgrenzen-Reste (B46-14); Rücknahme nur als „(nein) Korrektur“ ohne Füllwort.
+  - Kritiker-Befundquote nur über den Katalog der Verfälschungen; Schwellen des eval-runner vom Bauenden gesetzt.
+  - eval-runner zählt eskalierte Fälle ohne Prüfschritt als „nicht gefunden“.
+  - Chaos-Test: Ereigniszahlen nach Schreibzeit des Audits (164 statt 161 `case.created`); zugestellter Auftrag gilt nach 60 s als hängend (live mit langen Modellaufrufen womöglich Fehlalarm); „wartet auf simulierte Zeit“ zählt je Typ als erreicht; Absturz eines Gruppenprozesses nur im Chaos-Bericht festgehalten (NP16-2).
+  - Zwei Namen für eine Orchestrator-Entscheidung: `orchestrator.entscheidung` (Audit-Eintrag) und `orchestrator.decision` (Bus-Ereignis).
 
 ## Phase 5 – Abgabe
 
 ### T70 README und Architektur
 - Besitzer: B36 · Ordner: `README.md`, `docs` · Abhängig von: Phase 4 · Status: offen
-- Akzeptanz: alle geforderten Abschnitte; Kennzahlen stammen aus den Berichten.
+- Akzeptanz: alle geforderten Abschnitte; Kennzahlen stammen aus den Berichten; Abschnitt „Grenzen“ enthält mindestens die Liste aus „Abnahme Phase 4“.
 
 ### T71 1-h-Mock-Lauf, Session-Export, Schlussprüfung
 - Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70 · Status: offen

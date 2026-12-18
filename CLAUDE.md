@@ -52,12 +52,15 @@ Besetzung: [docs/build-agenten.md](docs/build-agenten.md)
   Zusätzliche Schwärzungsmuster liegen lokal in `.claude/redact.local` (ignoriert).
 
 ## Konventionen und Befehle
-Stand nach Phase 3. Hier steht nur, was läuft.
+Stand nach Phase 4. Hier steht nur, was läuft.
 
 Befehle (alles im Container, lokal wird nur Docker gebraucht):
 - `make setup` Image bauen · `make test` ruff + pytest im Mock (fakeredis) · `make test-int` dieselbe
   Suite gegen echtes Redis · `make mock` / `make up` Netzwerk starten · `make down` · `make ps` ·
-  `make sessions` Session-Logs exportieren. `make chaos` und `make eval` kommen in Phase 4.
+  `make sessions` Session-Logs exportieren · `make eval` Eval-Bericht (`docs/eval-report.*`) ·
+  `make chaos` 10-Minuten-Chaos-Test (`docs/chaos-report.*`). Beide schreiben den Commit in den Bericht,
+  „-dirty“, wenn Code außerhalb von docs/ und den Wurzel-Markdown-Dateien vom Commit abweicht. Parallele
+  Läufe in eigenem Projekt: `COMPOSE_PROJECT_NAME=<name> DASHBOARD_PORT=<port> make chaos`.
 - Einzelner Test: `docker compose --profile test run --rm --no-deps test pytest -q tests/test_agent.py`
 - Kurzstatus im laufenden Netz: `docker compose exec engine python -m src.core.health status`
 - Registry und Playbooks prüfen: `docker compose --profile test run --rm --no-deps test python -m src.core.runner --check`
@@ -94,8 +97,8 @@ Seit Phase 3:
 - Vier Playbooks: `termin_standard`, `ueberweisung_standard` (Version 2, neun Schritte), `arztbrief_standard`,
   `abrechnung_quartal`. Arztbrief und Abrechnung enden immer in `wartet_auf_freigabe`. Vertrag mit den
   Ergebnisfeldern je Agent: `docs/vertraege-phase3.md` (Abschnitt 5 ist der Nachtrag nach dem Zusammenführen).
-- Noch Stub: die sechs Kritiker, `orchestrator`, `eval-runner`. Tests, die einen hängenden oder getöteten
-  Agenten brauchen, nehmen einen Stub (`STUB_OPFER` in `tests/test_netzwerk.py`).
+- Tests, die einen hängenden oder getöteten Agenten brauchen, nehmen das Opfer aus `OPFER` in
+  `tests/test_netzwerk.py` (`opfer_klasse(ctx)`).
 - Fachagenten: Das Modell schlägt vor, der Code entscheidet. Jede Kennung (ICD, EBM, Fachrichtung, Standort) im
   Ergebnis ist über ein Lookup-Tool bestätigt, jede Aussage hat einen wörtlichen Beleg im Fall; Abgelehntes steht
   in `verworfen`. Diagnosetext → Code nur über `icd_suchen`. Injection-Verdacht wird gemeldet
@@ -107,6 +110,16 @@ Seit Phase 3:
 - Trefferquoten aus dem Mock messen Mock-Agent gegen Mock-Generator, nicht ein Modell. So benennen.
 - Viele Worktrees erschöpfen die Docker-Adresspools. Jeder Agent räumt nach seinen Läufen auf
   (`docker compose --profile test down`).
+
+Seit Phase 4:
+- Alle 40 Agenten sind gebaut, kein Stub mehr im Netz. Vertrag: `docs/vertraege-phase4.md`.
+- Kritiker sind nie Autor, sehen keine Begründung des Autors und entscheiden im Code; das Modell kann einen
+  Befund des Codes nicht aufheben. Grenzen je Kritiker in STAND T60/T61.
+- Der Orchestrator wählt aus einem geschlossenen Katalog (sieben Runbooks unter `runbooks/`, Auslöser
+  fest in `src/agents/betrieb/orchestrator_runbooks.py`), kein Abbruch, kein Neustart. Die Engine nimmt `orchestrator.command` nur vom
+  Absender `orchestrator` an (`eskalieren`, `wiederholen` höchstens zweimal) und `review.decided` nur vom
+  reservierten Absender `mensch` (E23). Tests senden Entscheidungen mit `agent="mensch"`.
+- Prüfertests der Phase 4: `docs/pruefung/phase4/b46/` und `b47/` (Befehl im jeweiligen README).
 
 Tests: `tests/conftest.py` liefert `ctx` (fakeredis + SQLite in tmp) und `net` (alle 40 Agenten
 plus Engine in einem Prozess). Warten mit `wait_for(...)`, nie mit festem `sleep`.
