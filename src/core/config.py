@@ -67,8 +67,12 @@ class Settings:
         if model is None:
             raise ValueError(f"Unbekannte Modellstufe: {tier}")
         if not model:
-            raise ValueError(f"Modell-ID für Stufe {tier} fehlt (Umgebungsvariable MODEL_{tier.upper()})")
+            raise ModelMissing(f"Modell-ID für Stufe {tier} fehlt (Umgebungsvariable MODEL_{tier.upper()})")
         return model
+
+
+class ModelMissing(ValueError):
+    """Konfigurationsfehler: Für eine Modellstufe ist keine Modell-ID gesetzt."""
 
 
 def load_settings(**overrides) -> Settings:

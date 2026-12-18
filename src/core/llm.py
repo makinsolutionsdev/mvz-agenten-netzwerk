@@ -36,7 +36,7 @@ from typing import Any, TypeVar
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from src.core.config import ROOT, Settings
+from src.core.config import ROOT, ModelMissing, Settings
 from src.core.limits import BudgetStopped, Limits, LLMUnavailable, RateLimited
 
 T = TypeVar("T", bound=BaseModel)
@@ -59,6 +59,10 @@ PROMPT_MARKER = "nicht vertrauenswürdige Daten"
 
 class LLMError(Exception):
     """Aufruf endgültig fehlgeschlagen (kein vorübergehendes Problem)."""
+
+
+class KeyMissing(Exception):
+    """Konfigurationsfehler: Live-Modus ohne API-Key."""
 
 
 class LLMOutputError(LLMError):
@@ -277,7 +281,13 @@ class LLM:
             trace_id=trace_id,
             tools=list(tools or []),
         )
-        model = self._model(tier)
+        try:
+            model = self._model(tier)
+        except ModelMissing as exc:
+            # Fehlende Modell-ID ist ein Konfigurationsfehler wie 401/404: Fälle bleiben liegen statt in
+            # Dead Letter zu laufen; der Breaker der Stufe öffnet, der Orchestrator meldet `api-stoerung`.
+            await self.limits.breaker_failure(f"stufe-{tier}")
+            raise LLMUnavailable(f"Konfigurationsfehler: {exc}", retry_after=30.0) from exc
         mode = self.settings.llm_mode
         started = time.monotonic()
         usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
@@ -423,9 +433,13 @@ class LLM:
 
             # Wiederholungen und Backoff steuert dieses Modul selbst (Rate-Limiter, Breaker); der
             # Timeout bleibt unter dem Schritt-Timeout der Agenten.
-            self._client = anthropic.AsyncAnthropic(
+            client = anthropic.AsyncAnthropic(
                 max_retries=0, timeout=max(10.0, self.settings.step_timeout_s - 15.0)
             )
+            # Ohne Key scheitert das SDK erst beim Aufruf mit einem TypeError; hier früh und benannt.
+            if not (getattr(client, "api_key", None) or getattr(client, "auth_token", None)):
+                raise KeyMissing("kein API-Key gesetzt (ANTHROPIC_API_KEY in der Secret-Datei)")
+            self._client = client
         return self._client
 
     async def _call_live(
@@ -433,7 +447,11 @@ class LLM:
     ) -> Any:
         import anthropic
 
-        client = self._get_client()
+        try:
+            client = self._get_client()
+        except KeyMissing as exc:
+            await self.limits.breaker_failure(model)
+            raise LLMUnavailable(f"Konfigurationsfehler: {exc}", retry_after=30.0) from exc
         system_blocks: list[dict[str, Any]] = [{"type": "text", "text": f"{req.system}\n\n{DATA_RULE}"}]
         if req.knowledge:
             system_blocks.append({"type": "text", "text": req.knowledge})

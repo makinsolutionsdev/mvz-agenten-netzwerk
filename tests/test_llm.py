@@ -241,3 +241,36 @@ async def test_live_pfad_ablehnung_des_modells(settings, redis, tmp_path):
     _ctx, llm = _live(settings, redis, tmp_path, client)
     with pytest.raises(LLMOutputError, match="abgelehnt"):
         await _call(llm)
+
+
+# -- Live-Modus ohne Konfiguration (Handtest Phase 5): Konfigurationsfehler statt unbehandelter Ausnahme --
+
+
+async def test_live_ohne_modell_id_ist_konfigurationsfehler_und_oeffnet_breaker(settings, redis, tmp_path):
+    from src.core.limits import LLMUnavailable
+
+    live = type(settings)(**{**settings.__dict__, "llm_mode": "live", "model_worker": ""})
+    ctx = make_ctx(live, redis)
+    llm = LLM(live, ctx.store, ctx.limits, client=FakeClient([]))
+    for _ in range(5):
+        with pytest.raises(LLMUnavailable, match="Konfigurationsfehler.*MODEL_WORKER"):
+            await _call(llm)
+    assert await redis.get("cb:stufe-worker:open_until")  # sichtbar für den Orchestrator (api-stoerung)
+
+
+async def test_live_ohne_api_key_ist_konfigurationsfehler_und_oeffnet_breaker(
+    settings, redis, tmp_path, monkeypatch
+):
+    from src.core.limits import LLMUnavailable
+
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    live = type(settings)(**{**settings.__dict__, "llm_mode": "live", "model_worker": "modell-aus-umgebung"})
+    ctx = make_ctx(live, redis)
+    llm = LLM(live, ctx.store, ctx.limits)  # echter SDK-Client, ohne Key
+    for _ in range(5):
+        with pytest.raises(LLMUnavailable, match="Konfigurationsfehler.*API-Key"):
+            await _call(llm)
+    assert await redis.get("cb:modell-aus-umgebung:open_until")
+    row = ctx.store.query("SELECT status, error FROM llm_calls")[0]
+    assert row["status"] == "gedrosselt" and "API-Key" in row["error"]

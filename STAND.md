@@ -2998,6 +2998,14 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 - B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
   README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
 - Befunde: –
+- Handtest Lead zu DoD 3 (Live ohne Key, kostenfrei; eigenes Projekt `livecheck`, danach `down -v`):
+  - L5-1: Ohne `MODEL_*` scheiterten die Generatoren in jedem Takt mit `ValueError` und Traceback, nur im Log sichtbar.
+  - L5-2: Mit Modell-IDs, ohne Key, warf das SDK bei jedem Aufruf `TypeError` (nicht wie 401 behandelt); Breaker blieb zu,
+    Dashboard zeigte „40 aktiv, 0 Fälle“ ohne Warnung. Verloren ging nichts (0 Dead Letter).
+  - Behoben im Kern (`src/core/config.py` `ModelMissing`, `src/core/llm.py` `KeyMissing`): beides wird `LLMUnavailable`
+    „Konfigurationsfehler …“ und öffnet den Breaker. Zwei Tests in `tests/test_llm.py`. Nachher live: 0 Tracebacks,
+    Breaker offen, Orchestrator entscheidet nach `api-stoerung` (Einspeisung 60 s pausiert, Begründung nennt den fehlenden Key).
+  - Weiter ungeprüft: jeder echte API-Aufruf (A03, A06, A09).
 
 ### T72 Dauerlauf-Messung
 - Besitzer: B38 · Ordner: `src/dauerlauf/`, `tests/dauerlauf/` · Abhängig von: Phase 4 · Status: läuft
