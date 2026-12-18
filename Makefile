@@ -8,7 +8,7 @@ RUN_TEST = $(COMPOSE) --profile test run --rm --no-deps test
 KENNUNG_PFADE = . ':(exclude)docs' ':(exclude)STAND.md' ':(exclude)README.md' ':(exclude)CLAUDE.md'
 COMMIT_KENNUNG = $$(git rev-parse --short HEAD 2>/dev/null)$$(test -z "$$(git status --porcelain --untracked-files=all -- $(KENNUNG_PFADE) 2>/dev/null)" || echo -dirty)
 
-.PHONY: setup test test-int lint mock up down logs ps chaos eval sessions
+.PHONY: setup test test-int lint mock up down logs ps chaos eval sessions dauerlauf
 
 setup: ## Image bauen, .env aus Vorlage anlegen, ruff für die Hooks lokal bereitstellen
 	@test -f .env || cp .env.example .env
@@ -69,6 +69,17 @@ chaos: ## Chaos-Test gegen das Mock-Netz, Bericht in docs/chaos-report.md
 	CHAOS_COMMIT=$(COMMIT_KENNUNG) LLM_MODE=mock $(COMPOSE) run --rm --no-deps -T \
 		-e CHAOS_COMMIT -e CHAOS_MINUTES -e CHAOS_SEED -e CHAOS_SETTLE_S \
 		-e CHAOS_SABOTAGE -v "$(CURDIR)/docs:/app/docs" engine python -m src.chaos
+
+# Dauerlauf (T72): startet das Mock-Netz, falls es nicht läuft, und beobachtet es DAUERLAUF_MINUTES lang
+# (Standard 60) ohne Eingriff. Danach Prüfung auf Verlust, Dubletten, Fortschritt je Playbook.
+# Für einen sauberen Nachweis in eigenem Projekt mit frischem Volume starten (COMPOSE_PROJECT_NAME).
+dauerlauf: ## 1-h-Lauf ohne Eingriff gegen das Mock-Netz, Bericht in docs/dauerlauf-report.md
+	$(COMPOSE) build engine
+	LLM_MODE=mock CASES_PER_HOUR=$${DAUERLAUF_CASES_PER_HOUR:-120} $(COMPOSE) up -d
+	$(DASHBOARD_PRUEFEN)
+	DAUERLAUF_COMMIT=$(COMMIT_KENNUNG) LLM_MODE=mock $(COMPOSE) run --rm --no-deps -T \
+		-e DAUERLAUF_COMMIT -e DAUERLAUF_MINUTES -e DAUERLAUF_INTERVALL_S -e DAUERLAUF_SETTLE_S \
+		-v "$(CURDIR)/docs:/app/docs" engine python -m src.dauerlauf
 
 # Eval (T63): eigenes Netz im Prozess, eigener Speicher; berührt kein laufendes Netz.
 eval: ## Kennzahlen gegen den Goldstandard, Bericht in docs/eval-report.md
