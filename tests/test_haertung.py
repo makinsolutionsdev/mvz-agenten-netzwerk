@@ -335,9 +335,11 @@ async def test_b02_21_ungueltiges_budget_und_kaputter_zaehler_stoppen(settings, 
     assert await ctx.limits.throttle_delay() > 0  # Drosselung lässt sich nicht abschalten
 
 
-async def test_b02_16_22_live_pfad_sdk_vorgaben_und_doppelte_ergebnisse(settings, redis):
+async def test_b02_16_22_live_pfad_sdk_vorgaben_und_doppelte_ergebnisse(settings, redis, monkeypatch):
     from tests.test_llm import FakeClient, _resp, _tool
 
+    # Ohne Key verweigert _get_client den Client (L5-2, B37-9); eine Attrappe genügt für die SDK-Vorgaben.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "attrappe-nur-fuer-tests")
     live = type(settings)(**{**settings.__dict__, "llm_mode": "live", "model_worker": "modell-aus-umgebung"})
     ctx = make_ctx(live, redis)
     assert (
