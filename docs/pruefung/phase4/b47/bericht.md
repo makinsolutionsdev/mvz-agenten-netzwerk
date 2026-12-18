@@ -263,3 +263,156 @@ hängen bleibt (B47-5), und wenn alle nach dem Störungsende angelegten Fälle e
 - Injection-Abwehr nicht von Hand nachgerechnet (im eigenen Lauf mit 5 Fällen je Typ keine sichere Zahl an
   Injection-Fällen; die Formel teilt `soll_abweichungen`, die über Abwehr und Fehlalarm mitgeprüft ist).
 - Latenz der Überweisung (Ende = Übergabe an den Befundrücklauf) nicht nachrechenbar, siehe 1a.
+
+---
+
+# Nachprüfung (2026-12-18, main bei `0d3752c`, während des Laufs `51570c4`)
+
+Auftrag: Behebungen von B44 (`b7a8887`), B45 (`8dc8f29`), Makefile (`3606f8c`) unabhängig nachprüfen, Umgehungen
+versuchen, Abweichung der Neustart-Ereignisse klären. Bestehende Testdateien unverändert; neu:
+`test_b47_nach_behebungen.py` (positive Fassungen), `test_b47_nach_umgehungen.py`, `test_b47_nach_neustarts.py`.
+
+Lauf (Befehl in README): **ruff sauber; 7 failed, 31 passed, 4 xfailed in 77.75s**. Die 7 „failed“ sind genau
+die sieben strikten xfail-Tests der ersten Runde, alle als `XPASS(strict)` (B47-2 ×2, B47-3, B47-4, B47-5,
+B47-6, B47-7): Die Mängel bestehen in der gebauten Form nicht mehr. Ihre positiven Fassungen in
+`test_b47_nach_behebungen.py` bestehen (7 passed). Die 4 xfail sind neue Befunde (B47-10 bis B47-13).
+
+## Je Befund
+
+| Befund | Urteil | Beleg |
+|---|---|---|
+| B47-1 Commit | **teilweise** | Kennung im Kopf beider Berichte, `-dirty` bei geänderter Datei unter `src/`, `data/`, `Makefile` (im Wegwerf-Klon nachgestellt, siehe B47-9). Neue, nicht eingecheckte Dateien erkennt sie nicht (B47-9). Eval-Bericht steht auf `3606f8c`; seitdem geändert: Kritiker (`c41328c`, `42bb021`), Orchestrator, Engine. Die Kritiker-Befundquote im Bericht misst also nicht den Endstand |
+| B47-2 Stub = 0 % | **behoben**, Rest B47-13 | Routing, Falltyp, Matcher, Injection, Korrektur selbst: Stub → aus dem Nenner, „nicht gemessen (Stub)“; eval-runner schweigt. Nicht erfasst: Stub eines vorgelagerten Abrechnungsprüfers |
+| B47-3 `fail` als bestanden | **behoben** | nur `ok` zählt, `fail` getrennt unter `kritiker_nicht_pruefbar` |
+| B47-4 überfällige Zurückstellung | **behoben** | Fälligkeit gegen `now_sim`; Toleranz 60 echte Sekunden × Zeitfaktor (10 080 simulierte s im Bericht). Die Engine gibt alle 0,5 s frei; 60 s sind großzügig, decken aber nur Ausfälle der Freigabe ab, die mehr als 60 s vor der Prüfung begannen (Grenze, kein eigener Befund) |
+| B47-5 hängt in `angelegt` | **behoben** | Prüfung 2 meldet `angelegt` über der Schonfrist (45 s), Prüfung 4 jeden alten Fall in `angelegt` |
+| B47-6 neue Fälle nicht einzeln geprüft | **teilweise** | Regel vorhanden (neue Fälle ab 60 s unverändert = stehend; mind. 3 neue regulär beendet). Im 10-Minuten-Lauf greift sie nicht, weil die Beruhigung nach 10 s endet (B47-10) |
+| B47-7 Beginn | **behoben** | Kopf nennt „Beginn des Laufs (t = 0)“ und „erstes Störereignis“ getrennt |
+| B47-8 STAND | **behoben** | STAND T64 nennt 4 neue Fälle und 9 Ereignisse wie der alte Bericht |
+
+## Umgehungsversuche
+
+- **B47-1, `-dirty`:** im Wegwerf-Klon unter dem Scratchpad (kein Eingriff ins Repo) die Makefile-Formel
+  ausgeführt: sauber → `0d3752c`; Zeile an `src/eval/kennzahlen.py` → `0d3752c-dirty`; Änderung an
+  `data/knowledge/*` → `-dirty`; an `Makefile` → `-dirty`; vorgemerkt (staged) unter `src/` → `-dirty`; Änderung
+  unter `docs/` → ohne Kennzeichen (gewollt); **neue, nicht eingecheckte Datei `src/eval/neu_b47.py` → ohne
+  Kennzeichen** (B47-9).
+- **B47-6, neuer Fall, der sich nur scheinbar bewegt:** Die Prüfung vergleicht `updated_real`; ein Fall, dessen
+  Zustand ohne Fortschritt neu geschrieben wird, gälte als bewegt. Im Code schreibt nur die Engine den Zustand,
+  und nur bei Schrittwechseln; ich habe keinen Weg gefunden, der `updated_real` ohne Fortschritt erneuert. Nicht
+  als Befund gewertet.
+- **B47-6, Schwellen 60 s / 3 Fälle:** Mit den Werten des 10-Minuten-Laufs bestehen Prüfung 2 und 4, wenn neun
+  neue Terminfälle seit ihrer Anlage stehen und drei neue Abrechnungsfälle in der Freigabe liegen, sobald die
+  neuen Fälle jünger als 60 s sind. Die Beruhigung endet nach zwei bestandenen Beobachtungen; im Bericht nach
+  10,1 s. Gegenprobe: dieselben Fälle 70 s nach Störungsende → Prüfung 4 meldet alle neun (B47-10).
+- **Ausnahme „Warteschlange eines tätigen Agenten“ (300 s):** Ein Auftrag, der einem Verbraucher zugestellt
+  wurde, der danach verschwand (kill mitten im Schritt), steht in der Pending-Liste und damit „im Stream“. Ist der
+  Agent anderweitig tätig, gilt der seit 200 s unveränderte Fall als wartend; Prüfung 2 zählt ihn ebenfalls als
+  „Auftrag im Stream“. Genau diesen Fehler (Zustellung geht beim kill verloren) soll der Test finden. Gegenprobe:
+  nach 310 s wird er gemeldet (B47-11).
+- **B47-2, vorgelagerter Stub:** `abr-korrektur-vorschlag` führt die Funde von fünf Prüfern zusammen. Ist
+  `abr-doppelabrechnung` ein Stub, ergibt die Doppelabrechnung Recall 0/5 = 0,0 % statt „nicht gemessen“
+  (B47-13).
+
+## Punkt 3: 4 `agent.restarted` gegen 9 angeordnete Neustarts
+
+**Ursache: Zählung im Bericht, keine verlorenen Ereignisse.** `_ereignisse` (`src/chaos/ablauf.py`) zählt am
+Ende des Laufs die Einträge in `stream:events` seit `t0`. Der Audit-Logger kürzt diesen Stream alle 10 s auf die
+neuesten `KEEP_NEWEST = 2000` Einträge, sobald alle Gruppen gelesen haben (`audit_logger.trim`). Im Bericht steht
+also nur der Rest des Streams.
+
+Belege aus `docs/chaos-report.json` (`6e8d807`):
+- Summe aller gezählten Ereignisse 2064 (≈ Grenze 2000 plus Zuwachs seit der letzten Kürzung).
+- `case.created` 103, angelegt wurden im Test 143 Fälle.
+- `agent.stale` 4 und `agent.restarted` 4 gehören zu den letzten vier Kills (t = 312,4 / 314,4 / 454,4 / 477,2 s).
+  Die sechs früheren fehlen.
+- Erwartet wären 10 `agent.restarted`: 9 vom Watchdog angeordnet und 1 Selbstheilung des Watchdogs durch den
+  Supervisor (`_heal_watchdog`, kill bei t = 142,5 s). Diese ist ein Neustart ohne Anordnung des Watchdogs.
+- Das erklärt auch die älteren Zahlen. Sabotage-Lauf (kurz, Stream nicht gekürzt): 11 Ereignisse = 10
+  Anordnungen + 1 Selbstheilung (Watchdog-kill bei t = 22,7 s). Früherer 10-Minuten-Lauf: 9 statt 10, durch die
+  Kürzung.
+- `restart()` meldet bei jedem Neustart auf Befehl, außer wenn der Agent nicht startet. Dann meldet es
+  `ops.alert` „neustart-gescheitert“.
+- Nachgestellt mit der `net`-Fixture (`test_b47_nach_neustarts.py`, `audit_keep_newest = 40`): Kurzlauf mit 10
+  Kills.
+  - Bericht: `neustarts_ereignis_agent_restarted = 0` und `case.created = 4`.
+  - Audit-Trail im selben Lauf: 10 `agent.restarted`.
+  - Watchdog: 10 Anordnungen, 10 beobachtete Neustarts.
+
+Das betrifft den ganzen Block `betrieb.ereignisse` des Berichts, nicht nur die Neustarts (B47-12).
+
+## Neue Befunde
+
+### B47-9 (niedrig) – `-dirty` übersieht neue, nicht eingecheckte Dateien
+- `git diff --quiet HEAD` sieht keine unversionierten Dateien. `make chaos` baut das Image mit `COPY . .`, und
+  `make eval` hängt den Arbeitsbaum ein. Eine neue Datei unter `src/` wirkt also mit, ohne dass die Kennung es
+  zeigt.
+- Kopf und Docstrings nennen `git describe --dirty`, das Makefile nutzt `git diff`. Auch `describe` übersieht
+  neue Dateien.
+- Ablauf: Klon, `echo x=1 > src/eval/neu.py`, Formel aus dem Makefile → Kennung ohne `-dirty`.
+- Vorschlag: zusätzlich `git ls-files --others --exclude-standard -- . ':(exclude)docs'` prüfen; Text an die
+  Formel angleichen.
+
+### B47-10 (mittel) – Die Beruhigung endet, bevor neue Fälle als stehend gelten können (Rest von B47-6)
+- Neue Fälle gelten erst nach 60 s ohne Änderung als stehend. Die Beruhigung endet schon nach zwei bestandenen
+  Beobachtungen (5 s Abstand), im Bericht nach 10,1 s. Alle neuen Fälle sind dann jünger als 60 s. Es bleibt die
+  Bedingung „3 neue Fälle regulär beendet, gleich welchen Typs“. Der Stillstand eines ganzen Falltyps nach den
+  Störungen fällt also im 10-Minuten-Lauf weiterhin nicht auf.
+- Ablauf: `test_neue_faelle_stehen_seit_dem_ende_der_stoerungen_beruhigung_10_s`, mit Gegenprobe nach 70 s.
+- Vorschlag (eine der beiden Regeln):
+  - Vorzeitiges Ende erst, wenn jeder neue offene Fall älter als `stillstand_s` oder beendet ist. Das ist eine
+    Mindest-Beruhigung von `stillstand_s`.
+  - Je Falltyp, der nach den Störungen angelegt wurde, mindestens einen regulär beendeten Fall verlangen.
+
+### B47-11 (mittel) – Die Ausnahme „Warteschlange eines tätigen Agenten“ verdeckt eine hängende Zustellung
+- Prüfung 4 nimmt einen unveränderten Fall bis 300 s aus, wenn sein Auftrag „im Stream“ liegt und der Agent
+  tätig ist. „Im Stream“ umfasst auch Aufträge, die einem anderen Verbraucher zugestellt und nie bestätigt
+  wurden (Pending-Liste). Prüfung 2 zählt sie ebenso.
+- Ein kill mitten im Schritt, nach dem der Auftrag nicht zurückgeholt wird, bleibt so bis 300 s unentdeckt. Im
+  10-Minuten-Lauf liegen 5 der 10 Kills in den letzten 300 s der Störungen.
+- Vor der Behebung hätte Prüfung 4 einen solchen alten Fall gemeldet; die Ausnahme ist neu.
+- Ablauf: `test_haengender_auftrag_bei_taetigem_agenten`, mit Gegenprobe nach 310 s.
+- Vorschlag: Die Ausnahme nur für Aufträge gelten lassen, die noch nicht zugestellt sind (Rückstau). Bei
+  zugestellten Aufträgen die Leerlaufzeit aus `XPENDING` gegen die Zurückhol-Schwelle der Agenten prüfen.
+
+### B47-12 (mittel) – Ereigniszahlen im Chaos-Bericht zählen nur den nicht gekürzten Rest von `stream:events`
+- Ursache und Belege: siehe Punkt 3.
+- Wirkung: `neustarts_ereignis_agent_restarted` und alle Werte unter `ereignisse` (z. B. `case.created`,
+  `step.completed`) sind im 10-Minuten-Lauf zu klein. Der Bericht stellt sie als Zahlen des Laufs dar.
+- Ablauf: `test_bericht_zaehlt_alle_neustart_ereignisse_des_laufs`.
+- Vorschlag: aus dem Audit-Trail zählen (`SELECT action, COUNT(*) FROM audit WHERE ts_real >= t0 GROUP BY
+  action`). Er ist dauerhaft und dedupliziert über die Stream-ID. Dazu die Selbstheilung des Watchdogs getrennt
+  ausweisen.
+
+### B47-13 (niedrig) – Stub eines vorgelagerten Abrechnungsprüfers ergibt 0 % (Rest von B47-2)
+- `abrechnung_fehler` prüft nur `abr-korrektur-vorschlag` auf Stub. Ist einer der fünf Prüfer davor ein Stub,
+  zählt dessen Fehlerart als verfehlt.
+- Ablauf: `test_stub_eines_vorgelagerten_abrechnungspruefers` (0/5 = 0,0 %).
+- Vorschlag: Fehlerart → zuständiger Prüfer; die Art bei Stub aus dem Nenner nehmen.
+- Heute ohne Wirkung, weil keine Abrechnungsprüfer Stubs sind.
+
+## Reicht das Vorgehen des Leads?
+
+- Den 10-Minuten-Lauf am Ende auf dem Endstand zu wiederholen ist nötig. Es reicht aber nur, wenn vorher B47-12
+  behoben ist, sonst stimmen die Ereigniszahlen wieder nicht. Ohne B47-10 und B47-11 beruht das Bestehen von
+  Prüfung 4 weiter auf schwachen Bedingungen.
+- **Auch der Eval-Bericht muss auf dem Endstand neu laufen:** Er steht auf `3606f8c`, seitdem haben sich alle
+  drei geänderten Kritiker und der Orchestrator geändert. Die Kritiker-Befundquote gilt also nicht für den
+  ausgelieferten Code.
+- Den Sabotage-Bericht (`42bb021`) halte ich für ausreichend: Seitdem hat sich nur `src/` außerhalb des
+  Chaos-Codes geändert, und mein eigener Sabotage-Kurzlauf auf dem jetzigen Stand erkennt den Verlust weiterhin.
+
+## Urteil aus Sicht Messung
+
+**Zustimmung zu Phase 4 nur unter Bedingungen.**
+
+Bedingungen vor dem Abschluss:
+1. B47-12 beheben. Ein veröffentlichter Bericht darf keine zu kleinen Ereigniszahlen als Zahlen des Laufs
+   ausweisen.
+2. Eval und 10-Minuten-Chaos-Lauf auf dem eingecheckten Endstand neu erzeugen, beide Köpfe ohne `-dirty`.
+
+Bleiben B47-9, B47-10, B47-11 und B47-13 offen, müssen sie in der README unter „Grenzen“ stehen:
+- Die Commit-Kennung erkennt keine neuen, nicht eingecheckten Dateien.
+- Prüfung 4 erkennt einen Stillstand neuer Fälle erst nach 60 s; die Beruhigung endet aber meist früher.
+- Ein zugestellter, nicht bestätigter Auftrag gilt bei tätigem Agenten bis 300 s als Warten.
+- Der Stub eines vorgelagerten Abrechnungsprüfers zählt als 0 %.
