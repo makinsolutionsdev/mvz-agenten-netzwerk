@@ -2997,7 +2997,22 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 - Akzeptanz: Definition of Done 1–5 einzeln belegt; frischer Klon startet in 3 Befehlen.
 - B37 prüft: frischer Klon bis Dashboard mit 40 Agenten; Secret-Scan (Arbeitsbaum und Git-Historie); Synthetik;
   README-Zahlen gegen Berichte; Session-Logs auf Namen, Keys, E-Mails; `make dauerlauf` kann scheitern.
-- Befunde: –
+- Befunde (B37, 2026-12-18, Stand `4ff77d6`, Bericht `docs/pruefung/phase5/b37/bericht.md`): **Zustimmung mit Auflagen.**
+  Frischer Klon: `make setup`, `make mock` → 11 Dienste healthy, Dashboard 40/40 aktiv, 0 Stubs, nach ~14 min Fälle in
+  allen 4 Playbooks, 0 Tracebacks (DoD 1 erfüllt). Secret-Scan Arbeitsbaum und `git log -p --all`: sauber, Secret-Datei
+  nie eingecheckt. Inhalte (Session-Logs, Aktivitätslog, Historie): 0 Treffer der Schwärzungsmuster. Synthetik, README-Zahlen,
+  Agententabelle (40, 30/10): ohne Abweichung.
+  - B37-1 hoch: 157 von 216 Commits auf `main` tragen als Autor/Committer eine echte Identität (Muster aus `redact.local`,
+    keine Platzhalter-Domain), `935fb39`…`58e37e6`. Vor Veröffentlichung Historie bereinigen; bis dahin DoD 5 offen.
+  - B37-9 mittel: `make test` → `1 failed, 3245 passed, 4 skipped, 6 xfailed, 1 xpassed`; `make test-int` →
+    `1 failed, 3246 passed, 2 skipped, 7 xfailed, 1 xpassed`; rot `tests/test_haertung.py::test_b02_16_22_live_pfad_sdk_vorgaben_und_doppelte_ergebnisse`
+    (`KeyMissing` aus `320149d`, besteht nur mit Key in der Umgebung).
+  - B37-2/-3/-4 mittel: Dauerlauf besteht trotz Engine-Stillstand mitten im Fenster, versiegender Einspeisung und eines
+    dauerhaft zurückgestellten Falls mitten im Playbook (Gegentests `docs/pruefung/phase5/b37/test_b37_dauerlauf.py`:
+    `4 failed, 3 passed`). B38-Tests `tests/dauerlauf`: 29 passed.
+  - B37-5 bis B37-8 niedrig: `ModelMissing` ohne Zeile in `llm_calls`/Breaker `stufe-<tier>`; gemeinsames Image-Tag
+    `medic-center:dev`; Prüferanleitung `docs/pruefung/README.md` entfernt `data/knowledge`; `make dauerlauf` fehlt in
+    README Abschnitt 12 und CLAUDE.md.
 - Handtest Lead zu DoD 3 (Live ohne Key, kostenfrei; eigenes Projekt `livecheck`, danach `down -v`):
   - L5-1: Ohne `MODEL_*` scheiterten die Generatoren in jedem Takt mit `ValueError` und Traceback, nur im Log sichtbar.
   - L5-2: Mit Modell-IDs, ohne Key, warf das SDK bei jedem Aufruf `TypeError` (nicht wie 401 behandelt); Breaker blieb zu,
