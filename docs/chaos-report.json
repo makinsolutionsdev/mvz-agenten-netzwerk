@@ -1,267 +1,274 @@
 {
   "bericht": "chaos-test",
-  "erzeugt": "2026-12-17T22:30:00+00:00",
-  "befehl": "CHAOS_MINUTES=10 CHAOS_SEED=1797545989 CHAOS_SETTLE_S=180 make chaos",
+  "erzeugt": "2026-12-18T00:13:26+00:00",
+  "befehl": "CHAOS_MINUTES=10 CHAOS_SEED=1797552196 CHAOS_SETTLE_S=180 make chaos",
   "aufruf_im_container": "python -m src.chaos",
   "parameter": {
     "chaos_minutes": 10.0,
-    "chaos_seed": 1797545989,
+    "chaos_seed": 1797552196,
     "seed_aus_uhrzeit": true,
     "chaos_settle_s": 180.0,
-    "chaos_sabotage": ""
+    "chaos_sabotage": "",
+    "commit": "6e8d807"
   },
   "modus": "mock",
-  "vorbedingung": "11 Modellaufrufe im Fenster, alle im Mock; 40 Agenten laufen",
+  "vorbedingung": "14 Modellaufrufe im Fenster, alle im Mock; 40 Agenten laufen",
   "bestanden": true,
   "rueckgabewert": 0,
-  "beginn": "2026-12-17T22:20:26+00:00",
-  "dauer_stoerungen_s": 600.2,
-  "dauer_gesamt_s": 610.2,
+  "commit": "6e8d807",
+  "commit_hinweis": "eingecheckter Stand",
+  "beginn": "2026-12-18T00:03:16+00:00",
+  "erstes_ereignis": "2026-12-18T00:04:00+00:00",
+  "dauer_stoerungen_s": 600.0,
+  "dauer_gesamt_s": 610.1,
   "plan": {
-    "seed": 1797545989,
+    "seed": 1797552196,
     "dauer_s": 600.0,
     "kills": [
       {
-        "t": 36.5,
-        "agent": "ueb-vollstaendigkeit"
+        "t": 43.0,
+        "agent": "ueb-befund-ruecklauf"
       },
       {
-        "t": 188.0,
-        "agent": "brief-plausi"
+        "t": 92.4,
+        "agent": "orchestrator"
       },
       {
-        "t": 190.7,
-        "agent": "brief-icd-vorschlag"
+        "t": 142.2,
+        "agent": "watchdog"
       },
       {
-        "t": 259.5,
-        "agent": "krit-ueberweisung"
+        "t": 218.1,
+        "agent": "ueb-fristen-waechter"
       },
       {
-        "t": 316.4,
-        "agent": "brief-medikation-abgleich"
+        "t": 275.0,
+        "agent": "abr-alters-geschlecht"
       },
       {
-        "t": 440.3,
-        "agent": "ueb-facharzt-matcher"
-      },
-      {
-        "t": 464.2,
-        "agent": "intake-router-fachrichtung"
-      },
-      {
-        "t": 470.4,
-        "agent": "eval-runner"
-      },
-      {
-        "t": 472.6,
-        "agent": "ds-pii-scanner"
-      },
-      {
-        "t": 480.6,
+        "t": 276.1,
         "agent": "brief-entwurf"
+      },
+      {
+        "t": 312.0,
+        "agent": "krit-konsistenz"
+      },
+      {
+        "t": 313.9,
+        "agent": "abr-ausschluesse"
+      },
+      {
+        "t": 454.1,
+        "agent": "gen-abrechnung"
+      },
+      {
+        "t": 477.0,
+        "agent": "krit-belegtreue"
       }
     ],
     "crash": {
-      "t": 411.7,
-      "gruppe": "arztbrief"
+      "t": 467.7,
+      "gruppe": "fallstrom"
     },
     "rate_429": {
-      "t": 327.4,
+      "t": 77.8,
       "dauer_s": 120.0
     }
   },
   "zeitleiste": [
     {
-      "t": 36.7,
-      "zeit": "2026-12-17T22:20:26+00:00",
+      "t": 43.5,
+      "zeit": "2026-12-18T00:04:00+00:00",
       "art": "kill",
-      "ziel": "ueb-vollstaendigkeit",
+      "ziel": "ueb-befund-ruecklauf",
       "detail": "Gruppe ueberweisung, Zustand davor: bereit"
     },
     {
-      "t": 46.7,
-      "zeit": "2026-12-17T22:20:36+00:00",
+      "t": 51.6,
+      "zeit": "2026-12-18T00:04:08+00:00",
       "art": "neustart",
-      "ziel": "ueb-vollstaendigkeit",
-      "detail": "10.1 s nach dem kill"
-    },
-    {
-      "t": 188.2,
-      "zeit": "2026-12-17T22:22:58+00:00",
-      "art": "kill",
-      "ziel": "brief-plausi",
-      "detail": "Gruppe arztbrief, Zustand davor: bereit"
-    },
-    {
-      "t": 190.7,
-      "zeit": "2026-12-17T22:23:00+00:00",
-      "art": "kill",
-      "ziel": "brief-icd-vorschlag",
-      "detail": "Gruppe arztbrief, Zustand davor: bereit"
-    },
-    {
-      "t": 196.8,
-      "zeit": "2026-12-17T22:23:06+00:00",
-      "art": "neustart",
-      "ziel": "brief-plausi",
-      "detail": "8.6 s nach dem kill"
-    },
-    {
-      "t": 198.8,
-      "zeit": "2026-12-17T22:23:08+00:00",
-      "art": "neustart",
-      "ziel": "brief-icd-vorschlag",
+      "ziel": "ueb-befund-ruecklauf",
       "detail": "8.1 s nach dem kill"
     },
     {
-      "t": 260.0,
-      "zeit": "2026-12-17T22:24:09+00:00",
-      "art": "kill",
-      "ziel": "krit-ueberweisung",
-      "detail": "Gruppe kritiker, Zustand davor: bereit"
-    },
-    {
-      "t": 266.5,
-      "zeit": "2026-12-17T22:24:16+00:00",
-      "art": "neustart",
-      "ziel": "krit-ueberweisung",
-      "detail": "6.6 s nach dem kill"
-    },
-    {
-      "t": 316.5,
-      "zeit": "2026-12-17T22:25:06+00:00",
-      "art": "kill",
-      "ziel": "brief-medikation-abgleich",
-      "detail": "Gruppe arztbrief, Zustand davor: bereit"
-    },
-    {
-      "t": 324.1,
-      "zeit": "2026-12-17T22:25:14+00:00",
-      "art": "neustart",
-      "ziel": "brief-medikation-abgleich",
-      "detail": "7.6 s nach dem kill"
-    },
-    {
-      "t": 327.7,
-      "zeit": "2026-12-17T22:25:17+00:00",
+      "t": 77.9,
+      "zeit": "2026-12-18T00:04:34+00:00",
       "art": "429-beginn",
       "ziel": "llm.call",
       "detail": "für 120 s"
     },
     {
-      "t": 333.8,
-      "zeit": "2026-12-17T22:25:23+00:00",
+      "t": 81.4,
+      "zeit": "2026-12-18T00:04:38+00:00",
       "art": "einspeisepause",
       "ziel": "Generatoren",
-      "detail": "vom Orchestrator angeordnet, wirkt bis 22:26:23"
+      "detail": "vom Orchestrator angeordnet, wirkt bis 00:05:38"
     },
     {
-      "t": 411.8,
-      "zeit": "2026-12-17T22:26:41+00:00",
-      "art": "crash",
-      "ziel": "arztbrief",
-      "detail": "Gruppenprozess hart beendet"
-    },
-    {
-      "t": 413.4,
-      "zeit": "2026-12-17T22:26:43+00:00",
-      "art": "prozess-zurueck",
-      "ziel": "arztbrief",
-      "detail": "Lebenszeichen des Prozesses wieder frisch nach 1.6 s, größte Lücke 2.1 s (Schwelle 1.5 s)"
-    },
-    {
-      "t": 440.7,
-      "zeit": "2026-12-17T22:27:10+00:00",
+      "t": 92.5,
+      "zeit": "2026-12-18T00:04:49+00:00",
       "art": "kill",
-      "ziel": "ueb-facharzt-matcher",
-      "detail": "Gruppe ueberweisung, Zustand davor: bereit"
+      "ziel": "orchestrator",
+      "detail": "Gruppe betrieb, Zustand davor: bereit"
     },
     {
-      "t": 447.7,
-      "zeit": "2026-12-17T22:27:17+00:00",
+      "t": 101.1,
+      "zeit": "2026-12-18T00:04:57+00:00",
+      "art": "neustart",
+      "ziel": "orchestrator",
+      "detail": "8.6 s nach dem kill"
+    },
+    {
+      "t": 142.5,
+      "zeit": "2026-12-18T00:05:39+00:00",
+      "art": "kill",
+      "ziel": "watchdog",
+      "detail": "Gruppe betrieb, Zustand davor: bereit"
+    },
+    {
+      "t": 158.7,
+      "zeit": "2026-12-18T00:05:55+00:00",
+      "art": "neustart",
+      "ziel": "watchdog",
+      "detail": "16.2 s nach dem kill"
+    },
+    {
+      "t": 197.9,
+      "zeit": "2026-12-18T00:06:34+00:00",
       "art": "429-ende",
       "ziel": "llm.call",
       "detail": "geplantes Ende"
     },
     {
-      "t": 450.3,
-      "zeit": "2026-12-17T22:27:20+00:00",
+      "t": 218.5,
+      "zeit": "2026-12-18T00:06:55+00:00",
+      "art": "kill",
+      "ziel": "ueb-fristen-waechter",
+      "detail": "Gruppe ueberweisung, Zustand davor: bereit"
+    },
+    {
+      "t": 227.1,
+      "zeit": "2026-12-18T00:07:03+00:00",
       "art": "neustart",
-      "ziel": "ueb-facharzt-matcher",
-      "detail": "9.6 s nach dem kill"
-    },
-    {
-      "t": 464.5,
-      "zeit": "2026-12-17T22:27:34+00:00",
-      "art": "kill",
-      "ziel": "intake-router-fachrichtung",
-      "detail": "Gruppe eingang, Zustand davor: bereit"
-    },
-    {
-      "t": 470.5,
-      "zeit": "2026-12-17T22:27:40+00:00",
-      "art": "kill",
-      "ziel": "eval-runner",
-      "detail": "Gruppe betrieb, Zustand davor: bereit"
-    },
-    {
-      "t": 473.1,
-      "zeit": "2026-12-17T22:27:42+00:00",
-      "art": "kill",
-      "ziel": "ds-pii-scanner",
-      "detail": "Gruppe datenschutz, Zustand davor: bereit"
-    },
-    {
-      "t": 473.1,
-      "zeit": "2026-12-17T22:27:42+00:00",
-      "art": "neustart",
-      "ziel": "intake-router-fachrichtung",
+      "ziel": "ueb-fristen-waechter",
       "detail": "8.6 s nach dem kill"
     },
     {
-      "t": 479.2,
-      "zeit": "2026-12-17T22:27:49+00:00",
-      "art": "neustart",
-      "ziel": "eval-runner",
-      "detail": "8.6 s nach dem kill"
+      "t": 275.1,
+      "zeit": "2026-12-18T00:07:51+00:00",
+      "art": "kill",
+      "ziel": "abr-alters-geschlecht",
+      "detail": "Gruppe abrechnung, Zustand davor: bereit"
     },
     {
-      "t": 480.7,
-      "zeit": "2026-12-17T22:27:50+00:00",
+      "t": 276.1,
+      "zeit": "2026-12-18T00:07:52+00:00",
       "art": "kill",
       "ziel": "brief-entwurf",
       "detail": "Gruppe arztbrief, Zustand davor: bereit"
     },
     {
-      "t": 481.2,
-      "zeit": "2026-12-17T22:27:51+00:00",
+      "t": 282.7,
+      "zeit": "2026-12-18T00:07:59+00:00",
       "art": "neustart",
-      "ziel": "ds-pii-scanner",
+      "ziel": "abr-alters-geschlecht",
+      "detail": "7.6 s nach dem kill"
+    },
+    {
+      "t": 282.7,
+      "zeit": "2026-12-18T00:07:59+00:00",
+      "art": "neustart",
+      "ziel": "brief-entwurf",
+      "detail": "6.6 s nach dem kill"
+    },
+    {
+      "t": 312.4,
+      "zeit": "2026-12-18T00:08:29+00:00",
+      "art": "kill",
+      "ziel": "krit-konsistenz",
+      "detail": "Gruppe kritiker, Zustand davor: bereit"
+    },
+    {
+      "t": 314.4,
+      "zeit": "2026-12-18T00:08:31+00:00",
+      "art": "kill",
+      "ziel": "abr-ausschluesse",
+      "detail": "Gruppe abrechnung, Zustand davor: bereit"
+    },
+    {
+      "t": 321.5,
+      "zeit": "2026-12-18T00:08:38+00:00",
+      "art": "neustart",
+      "ziel": "krit-konsistenz",
+      "detail": "9.1 s nach dem kill"
+    },
+    {
+      "t": 323.5,
+      "zeit": "2026-12-18T00:08:40+00:00",
+      "art": "neustart",
+      "ziel": "abr-ausschluesse",
+      "detail": "9.1 s nach dem kill"
+    },
+    {
+      "t": 454.4,
+      "zeit": "2026-12-18T00:10:51+00:00",
+      "art": "kill",
+      "ziel": "gen-abrechnung",
+      "detail": "Gruppe fallstrom, Zustand davor: bereit"
+    },
+    {
+      "t": 462.5,
+      "zeit": "2026-12-18T00:10:59+00:00",
+      "art": "neustart",
+      "ziel": "gen-abrechnung",
       "detail": "8.1 s nach dem kill"
     },
     {
-      "t": 489.3,
-      "zeit": "2026-12-17T22:27:59+00:00",
-      "art": "neustart",
-      "ziel": "brief-entwurf",
-      "detail": "8.6 s nach dem kill"
+      "t": 468.1,
+      "zeit": "2026-12-18T00:11:04+00:00",
+      "art": "crash",
+      "ziel": "fallstrom",
+      "detail": "Gruppenprozess hart beendet"
     },
     {
-      "t": 600.2,
-      "zeit": "2026-12-17T22:29:50+00:00",
+      "t": 469.6,
+      "zeit": "2026-12-18T00:11:06+00:00",
+      "art": "prozess-zurueck",
+      "ziel": "fallstrom",
+      "detail": "Lebenszeichen des Prozesses wieder frisch nach 1.6 s, größte Lücke 2.3 s (Schwelle 1.5 s)"
+    },
+    {
+      "t": 477.2,
+      "zeit": "2026-12-18T00:11:14+00:00",
+      "art": "kill",
+      "ziel": "krit-belegtreue",
+      "detail": "Gruppe kritiker, Zustand davor: bereit"
+    },
+    {
+      "t": 484.8,
+      "zeit": "2026-12-18T00:11:21+00:00",
+      "art": "neustart",
+      "ziel": "krit-belegtreue",
+      "detail": "7.6 s nach dem kill"
+    },
+    {
+      "t": 600.0,
+      "zeit": "2026-12-18T00:13:16+00:00",
       "art": "ende-der-stoerungen",
       "ziel": "",
-      "detail": "144 Fälle im Speicher"
+      "detail": "143 Fälle im Speicher"
     }
   ],
   "beruhigung": {
     "hoechstens_s": 180.0,
-    "gebraucht_s": 10.0,
+    "gebraucht_s": 10.1,
     "beobachtungen": 2,
     "abstand_s": 5.0,
     "vorzeitig_beendet": true,
-    "verlaengert_um_s_wegen_einspeisepause": 0.0
+    "verlaengert_um_s_wegen_einspeisepause": 0.0,
+    "stillstand_ab_s": 60.0,
+    "ueberfaellig_ab_simulierte_s": 10080.0,
+    "mindestens_neu_regulaer_beendet": 3
   },
   "pruefungen": [
     {
@@ -283,13 +290,15 @@
       "name": "Keine Nachricht verloren",
       "bestanden": true,
       "zahlen": {
-        "faelle_gesamt": 148,
+        "faelle_gesamt": 146,
         "ohne_zustand": 0,
         "ohne_zustand_in_schonfrist": 0,
-        "in_laeuft": 19,
+        "in_laeuft": 17,
         "mit_ergebnis": 0,
-        "auftrag_im_stream": 2,
+        "auftrag_im_stream": 0,
         "auftrag_zurueckgestellt": 17,
+        "zurueckgestellt_ueberfaellig": 0,
+        "in_angelegt_ueber_schonfrist": 0,
         "im_dead_letter": 0,
         "ohne_auftrag_beobachtet": 0,
         "verloren": 0
@@ -302,15 +311,15 @@
       "name": "Kein Ergebnis doppelt",
       "bestanden": true,
       "zahlen": {
-        "schritt_ergebnisse": 1263,
+        "schritt_ergebnisse": 1281,
         "doppelte_schritt_ergebnisse": 0,
-        "offene_freigaben": 69,
+        "offene_freigaben": 73,
         "faelle_mit_mehreren_offenen_freigaben": 0,
         "ueberweisungen_mit_versand": 17,
         "ueberweisungen_mit_mehrfachem_versand": 0,
         "nachricht_kennungen_in_mehreren_faellen": 0,
         "quartale": 1,
-        "in_quartalssummen_gezaehlte_faelle": 45,
+        "in_quartalssummen_gezaehlte_faelle": 48,
         "quartale_mit_abweichung": 0,
         "strukturell": {
           "schritt_ergebnis_je_fall_und_schritt": true,
@@ -327,14 +336,21 @@
       "name": "Jeder Fall läuft im Playbook weiter",
       "bestanden": true,
       "zahlen": {
-        "faelle_vor_ende_der_stoerungen": 144,
-        "davon_bei_ende_offen": 20,
-        "seitdem_bewegt": 3,
+        "faelle_vor_ende_der_stoerungen": 143,
+        "davon_bei_ende_offen": 17,
+        "seitdem_bewegt": 0,
         "wartet_auf_simulierte_zeit": 17,
+        "in_warteschlange_eines_taetigen_agenten": 0,
+        "zurueckgestellt_ueberfaellig": 0,
+        "neue_faelle_nach_den_stoerungen": 3,
+        "davon_offen": 0,
+        "davon_regulaer_beendet": 3,
         "stehend_beobachtet": 0,
         "stehend": 0,
-        "neue_faelle_nach_den_stoerungen": 4,
-        "davon_regulaer_beendet": 1
+        "davon_neue_faelle": 0,
+        "mindestens_regulaer_beendet": 3,
+        "stillstand_ab_s": 60.0,
+        "warteschlange_hoechstens_s": 300.0
       },
       "befunde": [],
       "befunde_gesamt": 0
@@ -343,38 +359,34 @@
   "betrieb": {
     "dead_letter": 0,
     "eskalationen": 4,
-    "neustarts_ereignis_agent_restarted": 9,
-    "neustarts_vom_watchdog_angeordnet": 10,
+    "neustarts_ereignis_agent_restarted": 4,
+    "neustarts_vom_watchdog_angeordnet": 9,
     "kills_gesendet": 10,
     "kills_mit_beobachtetem_neustart": 10,
     "neustart_nach_kill_s_min": 6.6,
-    "neustart_nach_kill_s_max": 10.1,
-    "treffer_429_in_rl_hits": 32,
+    "neustart_nach_kill_s_max": 16.2,
+    "treffer_429_in_rl_hits": 35,
     "rl_hits_ist_auf_200_begrenzt": true,
     "modellaufrufe_nach_status": {
-      "abgebrochen": 1,
-      "gedrosselt": 82,
-      "ok": 1171
+      "gedrosselt": 88,
+      "ok": 1181
     },
     "ereignisse": {
-      "agent.restarted": 9,
-      "agent.stale": 9,
-      "case.completed": 38,
-      "case.created": 106,
+      "agent.restarted": 4,
+      "agent.stale": 4,
+      "case.completed": 35,
+      "case.created": 103,
       "case.escalated": 2,
-      "case.review_pending": 47,
+      "case.review_pending": 52,
       "case.rueckfrage": 6,
-      "ops.alert": 12,
-      "ops.alert:rate-backoff": 12,
-      "orchestrator.decision": 1,
-      "step.completed": 898,
-      "step.dispatched": 912
+      "step.completed": 925,
+      "step.dispatched": 933
     },
     "crash": {
-      "gruppe": "arztbrief",
+      "gruppe": "fallstrom",
       "befehl_abgeholt_nach_s": 0.0,
       "ausfall_beobachtet": true,
-      "groesste_luecke_proc_lebenszeichen_s": 2.1,
+      "groesste_luecke_proc_lebenszeichen_s": 2.3,
       "schwelle_s": 1.5,
       "zurueck_nach_s": 1.6
     },
@@ -382,20 +394,20 @@
   },
   "faelle": {
     "vor_dem_test_vorhanden": 3,
-    "im_test_angelegt": 145,
-    "davon_waehrend_der_stoerungen": 141,
-    "gemessene_einspeisung_je_stunde_waehrend_der_stoerungen": 846,
+    "im_test_angelegt": 143,
+    "davon_waehrend_der_stoerungen": 140,
+    "gemessene_einspeisung_je_stunde_waehrend_der_stoerungen": 840,
     "im_test_angelegt_nach_typ": {
-      "abrechnung": 46,
-      "arztbrief": 24,
-      "termin": 51,
+      "abrechnung": 47,
+      "arztbrief": 25,
+      "termin": 47,
       "ueberweisung": 24
     },
     "im_test_angelegt_nach_status_am_ende": {
-      "abgeschlossen": 51,
+      "abgeschlossen": 47,
       "eskaliert": 4,
-      "laeuft": 18,
-      "wartet_auf_freigabe": 64,
+      "laeuft": 16,
+      "wartet_auf_freigabe": 68,
       "wartet_auf_rueckfrage": 8
     }
   },
@@ -404,24 +416,24 @@
     "entscheidungen_des_orchestrators_im_lauf": 1,
     "pausen_entscheidungen": [
       {
-        "zeit": "2026-12-17T22:25:23+00:00",
-        "t": 333.7,
+        "zeit": "2026-12-18T00:04:38+00:00",
+        "t": 81.4,
         "ausloeser": "ops.alert:rate-backoff",
         "runbook": "api-stoerung",
         "massnahme": "einspeisung_pausieren",
         "sekunden": 60,
-        "bis": "2026-12-17T22:26:23+00:00",
+        "bis": "2026-12-18T00:05:38+00:00",
         "mensch_informiert": false
       }
     ],
     "gesehen": [
       {
-        "gesehen": "2026-12-17T22:25:23+00:00",
-        "bis": "2026-12-17T22:26:23+00:00",
-        "bis_ts": 1797546383.6
+        "gesehen": "2026-12-18T00:04:38+00:00",
+        "bis": "2026-12-18T00:05:38+00:00",
+        "bis_ts": 1797552338.2
       }
     ],
-    "letztes_ende": "2026-12-17T22:26:23+00:00",
+    "letztes_ende": "2026-12-18T00:05:38+00:00",
     "wirkte_ueber_ende_der_stoerungen": false
   },
   "grenzen": [
@@ -435,6 +447,7 @@
     "Prüfung 2 und 4 beobachten ein laufendes Netz. Verloren oder stehend ist nur, was in zwei aufeinanderfolgenden Beobachtungen so gesehen wurde; ein Verlust in den letzten Sekunden vor dem Ende des Laufs kann deshalb unentdeckt bleiben.",
     "Prüfung 2 sucht verlorene Aufträge an Agenten. Ob jedes Ereignis auf `stream:events` die Engine erreicht hat, wird nicht einzeln geprüft, sondern nur über den Fortschritt der Fälle (Prüfung 4).",
     "Prüfung 3: Ein doppeltes Schritt-Ergebnis und eine zweite offene Freigabe verhindert SQLite durch eindeutige Schlüssel; diese Teilprüfungen können nur scheitern, wenn der Schlüssel fehlt. Der (Mock-)Versand ist nur als Schritt-Ergebnis sichtbar, es gibt keine Gegenstelle, die mitzählt.",
+    "Festlegungen ohne Messgrundlage: Ein offener Fall gilt nach 60 s ohne Zustandswechsel als stehend (kürzere Läufe: ein Drittel der Beruhigungszeit), ein zurückgestellter Auftrag nach 60 s echter Zeit über seiner Fälligkeit als überfällig, ein Anstehen bei einem tätigen Agenten zählt höchstens fünf Stillstandszeiten, und mindestens 3 neue Fälle müssen regulär enden. Je Falltyp wird kein beendeter Fall verlangt (Überweisungen warten simulierte Tage auf den Befund); ein Stillstand eines Typs fällt über die Einzelprüfung der offenen Fälle auf.",
     "Die Beruhigungszeit endet, sobald die Prüfungen 1, 2 und 4 bestehen. Was danach geschieht, sieht der Test nicht.",
     "Eine Einspeisepause des Orchestrators wird beobachtet, nicht geprüft: Ob sie angemessen war, beurteilt der Test nicht. Er sieht die Pause nur in seinen Beobachtungsabständen (höchstens 5 s); eine kürzere Pause dazwischen steht nur über `orchestrator_decisions` im Bericht.",
     "Fälle aus der Zeit vor dem Test (Volume mit Altdaten) gehen in die Prüfungen ein; ihre Zahl steht unter „Fälle“."

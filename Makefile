@@ -1,9 +1,10 @@
 # Alle Läufe finden im Container statt (lokal wird nur Docker gebraucht).
 COMPOSE ?= docker compose
 RUN_TEST = $(COMPOSE) --profile test run --rm --no-deps test
-# Commit für Berichte; „-dirty“, wenn der Arbeitsbaum ungesicherte Änderungen hat (B47-1). Das laufend
-# fortgeschriebene Aktivitätsprotokoll zählt nicht, es ist kein gemessener Code.
-COMMIT_KENNUNG = $$(git rev-parse --short HEAD 2>/dev/null)$$(git diff --quiet HEAD -- . ':(exclude)docs/dev-activity.jsonl' 2>/dev/null || echo -dirty)
+# Commit für Berichte; „-dirty“, wenn der gemessene Code ungesicherte Änderungen hat (B47-1). Nicht mit
+# gezählt werden docs/ (Berichte, Protokolle) und die Markdown-Dateien im Wurzelordner (STAND, README,
+# CLAUDE): Sie sind kein Code und werden während der Läufe laufend geschrieben.
+COMMIT_KENNUNG = $$(git rev-parse --short HEAD 2>/dev/null)$$(git diff --quiet HEAD -- . ':(exclude)docs' ':(exclude)STAND.md' ':(exclude)README.md' ':(exclude)CLAUDE.md' 2>/dev/null || echo -dirty)
 
 .PHONY: setup test test-int lint mock up down logs ps chaos eval sessions
 
