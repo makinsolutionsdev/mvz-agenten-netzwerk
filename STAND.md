@@ -2965,11 +2965,32 @@ Maßstab ist die Definition of Done aus dem Auftrag (erste Session, `docs/sessio
 5. Secret-Scan sauber, nur synthetische Daten.
 
 ### T70 README und Architektur
-- Besitzer: B36 · Ordner: `README.md`, `docs/architektur*` · Abhängig von: Phase 4 · Status: läuft
+- Besitzer: B36 · Ordner: `README.md`, `docs/architektur*` · Abhängig von: Phase 4 · Status: in Prüfung (2026-12-18, Prüfer B37)
 - Akzeptanz: alle im Auftrag für Phase 5 geforderten Abschnitte (Architekturbild der drei Ebenen, Tabelle der 40 Agenten
   mit Trennungsbegründung, Entscheidungen, Grenzen, Ausbaupfad, wie das System mit Agenten gebaut wurde, Start in
   3 Befehlen, Kennzahlen); jede Zahl nennt Bericht und Befehl; „Grenzen“ enthält mindestens die Listen aus der Übergabe
   und aus „Abnahme Phase 4“. Abschnitt zum 1-h-Lauf bleibt Platzhalter, bis T72 einen Bericht liefert (füllt der Lead).
+- Geschrieben: `README.md` mit den 12 Abschnitten des Auftrags (Nachweisziele mit Code und Beleg, Start in 3 Befehlen,
+  Mermaid-Bild der drei Ebenen, Tabelle der 40 Agenten mit Spalte „Warum eigener Agent“, Entscheidungen mit E-Nummern,
+  Grenzen, Ausbaupfad, Bau mit Agenten, Kennzahlen, Platzhalter 1-h-Lauf, DoD-Tabelle, Befehle/Struktur/Regeln);
+  `docs/architektur.md` (Ebenen, Durchlauf eines Falls als Sequenzdiagramm, Basisklasse, Engine-Regeln, Playbooks,
+  Selbstheilung in Stufen, Kosten, Kritiker mit Befundarten, Datenschutz, Runbooks, Freigabe, Sichtbarkeit, Mock/Live).
+- Selbst geprüft (nicht unabhängig): Agententabelle per Skript gegen `registry.yaml` (40 Zeilen, Name, Gruppe, Art und
+  Zweck gleich, 30 LLM / 10 regelbasiert); alle relativen Links zeigen auf vorhandene Dateien; Grenzen-Listen Zeile für
+  Zeile übernommen (Übergabe: alle 22 Punkte, „Diktate ohne Playbook“ als erledigt markiert; Abnahme Phase 4: alle 8;
+  dazu A02, A03, A05, A06, A07, A08, A09). Zahlen nur aus `docs/eval-report.md`, `docs/chaos-report.md`,
+  `docs/chaos-report.sabotage.md` und STAND (Abnahme Phase 4, L3-1), je mit Datei, Befehl und Commit.
+- Gezählt statt geschätzt: 44 vergebene Kennungen (1 Lead, 30 Bauende davon 5 Nacharbeit, 13 Prüfer) aus
+  `docs/build-agenten.md` und STAND; 59 Sessions laut `docs/session-logs/INDEX.md` (Export nach Phase 4); 27 Einträge
+  im Fehlerprotokoll.
+- Offen / ungeprüft: Mermaid-Syntax nur von Hand geprüft (kein Renderer lokal, keine Pakete geladen). Abschnitt 10
+  (1-h-Lauf) ist Platzhalter; DoD 2, 3, 5 stehen auf „offen“, DoD 1 auf „teilweise belegt“, bis T71/T72 Belege liefern.
+  `<repo-url>` im Startbefehl ist ein Platzhalter (Repo noch nicht veröffentlicht). Die Spalte „Warum eigener Agent“
+  sind Entwurfsgründe, keine Messung. Sessions der Phase 5 sind in den Zahlen nicht enthalten.
+- Hinweis für den Lead: Der Kopf von `src/core/engine.py` nennt `tests/test_engine.py` und
+  `tests/test_engine_nachpruefung.py`; beide Dateien gibt es nicht. Die README zitiert sie deshalb nicht.
+- Wünsche an den Lead: nach T72 Abschnitt 10 und DoD 2 füllen, nach T71 DoD 1 und 5; nach dem Veröffentlichen
+  `<repo-url>` ersetzen.
 
 ### T71 1-h-Mock-Lauf, Session-Export, Schlussprüfung
 - Besitzer: B00 (Lauf, Export), B37 (Prüfung) · Abhängig von: T70, T72 · Status: offen
